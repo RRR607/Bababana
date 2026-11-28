@@ -616,18 +616,164 @@
     return applied;
   }
 
-  function overviewRows() {
-    var H1 = ['ID', 'Дата', 'Кличка', 'Вид', 'Порода', 'Вік', 'Вага, кг', 'Стать', 'Власник', 'Ділянки тіла', 'З контрастом', 'Вид контрасту', 'Висновок', 'К-сть діагнозів', 'Діагнози', 'Заключення (посилання)'];
-    var H2 = ['ID дослідження', 'Кличка', 'ID діагнозу', 'Категорія', 'Діагноз', 'Локалізація', 'Примітки'];
-    var a = [H1], b = [H2];
-    studiesArr().forEach(function (s) {
-      var p = s.pathologies || [], pf = s.protocolFile;
-      a.push([s.id, s.date || '', s.patientName || '', s.species || '', s.breed || '', s.age || '', s.weight || '', s.sex || '', s.owner || '',
-        (s.bodyParts || []).join('; '), s.withContrast ? 'ТАК' : 'НІ', s.contrastType || '', s.conclusion || '', String(p.length),
-        p.map(function (x) { return x.diagnosis; }).filter(Boolean).join('; '), (pf && pf.docUrl) || '']);
-      p.forEach(function (x, i) { b.push([s.id, s.patientName || '', x.shortId || ('D-' + (i + 1)), x.category || '', x.diagnosis || '', x.location || '', x.notes || '']); });
+  // ── Оглядові аркуші «Дослідження» (тварини з діагнозами в згорнутих групах) і «Діагнози» (плоский, для фільтрів) ──
+  var FMT_VERSION = 'v2';
+  var STUDY_COLS = ['ID', 'Дата', 'Кличка', 'Вид', 'Порода', 'Вік', 'Вага, кг', 'Стать', 'Власник', 'Ділянки тіла', 'Контраст', 'Діагнози', 'Категорія', 'Локалізація', 'Примітки', 'Висновок', 'Протокол'];
+  var STUDY_W = [80, 92, 110, 80, 150, 70, 70, 110, 150, 150, 130, 280, 170, 190, 220, 260, 90];
+  var DX_COLS = ['ID', 'Дата', 'Кличка', 'Вид', 'Порода', 'Власник', '№', 'Діагноз', 'Категорія', 'Локалізація', 'Примітки', 'Протокол'];
+  var DX_W = [80, 92, 110, 80, 150, 150, 50, 280, 170, 200, 240, 90];
+  var CAT_COLORS = {
+    'Загальні / Онкоскринінг': ['#afa9ec', '#26215c'], 'Новоутворення': ['#f0997b', '#4a1b0c'], 'Метастазування': ['#ed93b1', '#4b1528'],
+    'Голова та ЦНС': ['#cecbf6', '#3c3489'], 'Хребет та спинний мозок': ['#f4c0d1', '#72243e'], 'Грудна клітка': ['#b5d4f4', '#0c447c'],
+    'Черевна порожнина': ['#f5c4b3', '#712b13'], 'Сечостатева система': ['#fac775', '#633806'], 'Опорно-руховий апарат': ['#d3d1c7', '#444441'],
+    "М'які тканини": ['#c0dd97', '#27500a'], 'Лімфатична система': ['#9fe1cb', '#085041'], 'Судини та серце': ['#f7c1c1', '#791f1f'],
+    'Онкоскринінг': ['#afa9ec', '#26215c'], 'Інше': ['#e7eaed', '#3d4650']
+  };
+  function rgb(hex) { var n = parseInt(hex.slice(1), 16); return { red: (n >> 16 & 255) / 255, green: (n >> 8 & 255) / 255, blue: (n & 255) / 255 }; }
+  function dateSerial(d) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || '');
+    return m ? Math.round((Date.UTC(+m[1], +m[2] - 1, +m[3]) - Date.UTC(1899, 11, 30)) / 86400000) : null;
+  }
+  function plDx(n) {
+    var a = n % 10, b = n % 100;
+    return n + ' ' + (a === 1 && b !== 11 ? 'діагноз' : a >= 2 && a <= 4 && (b < 12 || b > 14) ? 'діагнози' : 'діагнозів');
+  }
+  // Клітинка для updateCells: рядок, число, дата або посилання «Відкрити».
+  function cell(v) {
+    if (v === null || v === undefined || v === '') return {};
+    if (typeof v === 'number') return { userEnteredValue: { numberValue: v } };
+    if (typeof v === 'object' && v.link) return { userEnteredValue: { stringValue: v.text }, textFormatRuns: [{ startIndex: 0, format: { link: { uri: v.link } } }] };
+    return { userEnteredValue: { stringValue: String(v) } };
+  }
+  function rowData(arr) { return { values: arr.map(cell) }; }
+  function sortedStudies() {
+    return studiesArr().slice().sort(function (a, b) {
+      var da = a.date || '', db = b.date || '';
+      if (da !== db) return da < db ? 1 : -1;
+      return String(b.id).localeCompare(String(a.id), 'uk', { numeric: true });
     });
-    return [[TAB_STUDIES, a], [TAB_DX, b]];
+  }
+  function overviewData() {
+    var st = [STUDY_COLS], dx = [DX_COLS], groups = []; // groups: [id, startRow, endRow) у 0-індексах
+    sortedStudies().forEach(function (s) {
+      var p = (s.pathologies || []).filter(function (x) { return x && x.diagnosis; });
+      var pf = s.protocolFile, link = pf && pf.docUrl ? { link: pf.docUrl, text: 'Відкрити' } : '';
+      var w = parseFloat(String(s.weight || '').replace(',', '.'));
+      var date = dateSerial(s.date);
+      var cats = [];
+      p.forEach(function (x) { if (x.category && cats.indexOf(x.category) === -1) cats.push(x.category); });
+      st.push([s.id, date !== null ? date : (s.date || ''), s.patientName || '', s.species || '', s.breed || '', s.age || '', isFinite(w) && w > 0 ? w : '',
+               s.sex || '', s.owner || '', (s.bodyParts || []).join(', '), s.withContrast ? (s.contrastType || 'так') : '—',
+               p.length ? '▸ ' + plDx(p.length) : 'без діагнозів', cats.join(', '), '', '', s.conclusion || '', link]);
+      if (p.length) {
+        var start = st.length;
+        p.forEach(function (x) { st.push(['', '', '', '', '', '', '', '', '', '', '', '• ' + x.diagnosis, x.category || '', x.location || '', x.notes || '', '', '']); });
+        groups.push([s.id, start, st.length]);
+      }
+      p.forEach(function (x, i) {
+        dx.push([s.id, date !== null ? date : (s.date || ''), s.patientName || '', s.species || '', s.breed || '', s.owner || '',
+                 x.shortId || ('D-' + (i + 1)), x.diagnosis, x.category || '', x.location || '', x.notes || '', link]);
+      });
+    });
+    return { studies: st, dx: dx, groups: groups };
+  }
+  function formatRequests(sid, sidDx) {
+    var R = [];
+    var hdr = { userEnteredFormat: { backgroundColor: rgb('#185fa5'), textFormat: { foregroundColor: rgb('#ffffff'), bold: true }, verticalAlignment: 'MIDDLE', wrapStrategy: 'WRAP' } };
+    var catRules = function (sheetId, col) {
+      return Object.keys(CAT_COLORS).map(function (c) {
+        return { addConditionalFormatRule: { index: 0, rule: { ranges: [{ sheetId: sheetId, startRowIndex: 1, startColumnIndex: col, endColumnIndex: col + 1 }],
+          booleanRule: { condition: { type: 'TEXT_EQ', values: [{ userEnteredValue: c }] },
+                         format: { backgroundColor: rgb(CAT_COLORS[c][0]), textFormat: { foregroundColor: rgb(CAT_COLORS[c][1]) } } } } } };
+      });
+    };
+    [[sid, STUDY_W], [sidDx, DX_W]].forEach(function (t) {
+      var id = t[0], widths = t[1];
+      R.push({ updateSheetProperties: { properties: { sheetId: id, gridProperties: { frozenRowCount: 1, frozenColumnCount: 1, rowGroupControlAfter: false } },
+                                        fields: 'gridProperties.frozenRowCount,gridProperties.frozenColumnCount,gridProperties.rowGroupControlAfter' } });
+      R.push({ repeatCell: { range: { sheetId: id, startRowIndex: 1 }, cell: { userEnteredFormat: { verticalAlignment: 'TOP', wrapStrategy: 'CLIP' } },
+                             fields: 'userEnteredFormat(verticalAlignment,wrapStrategy)' } });
+      R.push({ repeatCell: { range: { sheetId: id, startRowIndex: 0, endRowIndex: 1, endColumnIndex: widths.length }, cell: hdr,
+                             fields: 'userEnteredFormat(backgroundColor,textFormat,verticalAlignment,wrapStrategy)' } });
+      R.push({ updateDimensionProperties: { range: { sheetId: id, dimension: 'ROWS', startIndex: 0, endIndex: 1 }, properties: { pixelSize: 34 }, fields: 'pixelSize' } });
+      widths.forEach(function (px, c) {
+        R.push({ updateDimensionProperties: { range: { sheetId: id, dimension: 'COLUMNS', startIndex: c, endIndex: c + 1 }, properties: { pixelSize: px }, fields: 'pixelSize' } });
+      });
+      // ID — моноширинний синій; дата — дд.мм.рррр
+      R.push({ repeatCell: { range: { sheetId: id, startRowIndex: 1, startColumnIndex: 0, endColumnIndex: 1 },
+                             cell: { userEnteredFormat: { textFormat: { fontFamily: 'Roboto Mono', bold: true, foregroundColor: rgb('#185fa5') } } }, fields: 'userEnteredFormat.textFormat' } });
+      R.push({ repeatCell: { range: { sheetId: id, startRowIndex: 1, startColumnIndex: 1, endColumnIndex: 2 },
+                             cell: { userEnteredFormat: { numberFormat: { type: 'DATE', pattern: 'dd.mm.yyyy' }, horizontalAlignment: 'LEFT' } }, fields: 'userEnteredFormat(numberFormat,horizontalAlignment)' } });
+      R.push({ addProtectedRange: { protectedRange: { range: { sheetId: id }, warningOnly: true,
+        description: 'Аркуш заповнюється автоматично з «Журналу КТ». Ручні зміни зникнуть після наступного «Зберегти» — редагуйте дані на сайті.' } } });
+    });
+    // «Дослідження»: вага числом; рядок тварини — жирний на блакитному тлі; контраст — бірюзовий; «без діагнозів» — сірий
+    R.push({ repeatCell: { range: { sheetId: sid, startRowIndex: 1, startColumnIndex: 6, endColumnIndex: 7 },
+                           cell: { userEnteredFormat: { numberFormat: { type: 'NUMBER', pattern: '0.##' }, horizontalAlignment: 'LEFT' } }, fields: 'userEnteredFormat(numberFormat,horizontalAlignment)' } });
+    R.push({ repeatCell: { range: { sheetId: sid, startRowIndex: 1, startColumnIndex: 13, endColumnIndex: 16 },
+                           cell: { userEnteredFormat: { wrapStrategy: 'WRAP' } }, fields: 'userEnteredFormat.wrapStrategy' } });
+    R.push({ addConditionalFormatRule: { index: 0, rule: { ranges: [{ sheetId: sid, startRowIndex: 1, startColumnIndex: 0, endColumnIndex: STUDY_COLS.length }],
+      booleanRule: { condition: { type: 'CUSTOM_FORMULA', values: [{ userEnteredValue: '=$A2<>""' }] }, format: { backgroundColor: rgb('#eef4fb'), textFormat: { bold: true } } } } } });
+    R = R.concat(catRules(sid, 12));
+    R.push({ addConditionalFormatRule: { index: 0, rule: { ranges: [{ sheetId: sid, startRowIndex: 1, startColumnIndex: 10, endColumnIndex: 11 }],
+      booleanRule: { condition: { type: 'CUSTOM_FORMULA', values: [{ userEnteredValue: '=LEN($K2)>1' }] }, format: { backgroundColor: rgb('#9fe1cb'), textFormat: { foregroundColor: rgb('#085041') } } } } } });
+    R.push({ addConditionalFormatRule: { index: 0, rule: { ranges: [{ sheetId: sid, startRowIndex: 1, startColumnIndex: 11, endColumnIndex: 12 }],
+      booleanRule: { condition: { type: 'TEXT_EQ', values: [{ userEnteredValue: 'без діагнозів' }] }, format: { textFormat: { foregroundColor: rgb('#8a939c'), italic: true } } } } } });
+    // «Діагнози»: кольорові категорії, смуги по дослідженнях, фільтри в заголовку
+    R.push({ repeatCell: { range: { sheetId: sidDx, startRowIndex: 1, startColumnIndex: 9, endColumnIndex: 11 },
+                           cell: { userEnteredFormat: { wrapStrategy: 'WRAP' } }, fields: 'userEnteredFormat.wrapStrategy' } });
+    R.push({ addConditionalFormatRule: { index: 0, rule: { ranges: [{ sheetId: sidDx, startRowIndex: 1, startColumnIndex: 0, endColumnIndex: DX_COLS.length }],
+      booleanRule: { condition: { type: 'CUSTOM_FORMULA', values: [{ userEnteredValue: '=ISEVEN(COUNTUNIQUE($A$2:$A2))' }] }, format: { backgroundColor: rgb('#f3f5f7') } } } } });
+    R = R.concat(catRules(sidDx, 8));
+    R.push({ setBasicFilter: { filter: { range: { sheetId: sidDx, startRowIndex: 0, startColumnIndex: 0, endColumnIndex: DX_COLS.length } } } });
+    return R;
+  }
+  async function writeOverview(tok) {
+    var ss = S.meta.ss;
+    var info = await gapi(tok, 'GET', EP.sheets + '/spreadsheets/' + ss, { query: { fields: 'sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)),rowGroups)' } });
+    var byTitle = {};
+    (info.sheets || []).forEach(function (sh) { byTitle[sh.properties.title] = sh; });
+    var shS = byTitle[TAB_STUDIES], shD = byTitle[TAB_DX];
+    if (!shS || !shD) throw new Error('У таблиці немає аркушів «' + TAB_STUDIES + '» / «' + TAB_DX + '»');
+    var sid = shS.properties.sheetId, sidDx = shD.properties.sheetId;
+    var d = overviewData();
+    // Які тварини були розгорнуті — лишаємо розгорнутими
+    var layout = S.meta.grpLayout || {}, expanded = {};
+    (shS.rowGroups || []).forEach(function (g) { if (!g.collapsed && layout[g.range.startIndex]) expanded[layout[g.range.startIndex]] = 1; });
+    var R = [];
+    (shS.rowGroups || []).slice().sort(function (a, b) { return (b.depth || 1) - (a.depth || 1); }).forEach(function (g) {
+      R.push({ deleteDimensionGroup: { range: { sheetId: sid, dimension: 'ROWS', startIndex: g.range.startIndex, endIndex: g.range.endIndex } } });
+    });
+    [[shS, d.studies, STUDY_COLS.length], [shD, d.dx, DX_COLS.length]].forEach(function (t) {
+      var gp = t[0].properties.gridProperties || {}, id = t[0].properties.sheetId;
+      var needRows = t[1].length + 50, needCols = t[2];
+      if ((gp.rowCount || 0) < needRows) R.push({ appendDimension: { sheetId: id, dimension: 'ROWS', length: needRows - (gp.rowCount || 0) } });
+      if ((gp.columnCount || 0) < needCols) R.push({ appendDimension: { sheetId: id, dimension: 'COLUMNS', length: needCols - (gp.columnCount || 0) } });
+      var rows = Math.max(gp.rowCount || 0, needRows);
+      R.push({ updateDimensionProperties: { range: { sheetId: id, dimension: 'ROWS', startIndex: 1, endIndex: rows }, properties: { hiddenByUser: false }, fields: 'hiddenByUser' } });
+      R.push({ updateCells: { range: { sheetId: id, startRowIndex: 0, startColumnIndex: 0, endColumnIndex: Math.max(gp.columnCount || 0, needCols) }, fields: 'userEnteredValue,textFormatRuns' } });
+      R.push({ updateCells: { start: { sheetId: id, rowIndex: 0, columnIndex: 0 }, rows: t[1].map(rowData), fields: 'userEnteredValue,textFormatRuns' } });
+    });
+    var newLayout = {};
+    d.groups.forEach(function (g) {
+      R.push({ addDimensionGroup: { range: { sheetId: sid, dimension: 'ROWS', startIndex: g[1], endIndex: g[2] } } });
+      newLayout[g[1]] = g[0];
+    });
+    d.groups.forEach(function (g) {
+      if (expanded[g[0]]) return;
+      R.push({ updateDimensionGroup: { dimensionGroup: { range: { sheetId: sid, dimension: 'ROWS', startIndex: g[1], endIndex: g[2] }, depth: 1, collapsed: true }, fields: 'collapsed' } });
+    });
+    await gapi(tok, 'POST', EP.sheets + '/spreadsheets/' + ss + ':batchUpdate', { json: { requests: R } });
+    S.meta.grpLayout = newLayout;
+    // Оформлення — один раз для кожної таблиці (не ламає збереження, якщо не вдалося)
+    var fmtKey = FMT_VERSION + ':' + ss + ':' + sid + ':' + sidDx;
+    if (S.meta.fmt !== fmtKey) {
+      try {
+        await gapi(tok, 'POST', EP.sheets + '/spreadsheets/' + ss + ':batchUpdate', { json: { requests: formatRequests(sid, sidDx) } });
+        S.meta.fmt = fmtKey;
+      } catch (e) { console.warn('Оформлення таблиці не застосовано:', e); }
+    }
+    saveState();
   }
 
   async function run(tok, save) {
@@ -638,7 +784,8 @@
       rep.pushed = await push(tok);
       for (var k = 0; k < 3; k++) {
         rep.pulled += await pull(tok);
-        await G.writeTabs(tok, S.meta.ss, overviewRows());
+        try { await writeOverview(tok); S.meta.overviewError = ''; }
+        catch (e) { S.meta.overviewError = e.message || String(e); console.warn('Оглядові аркуші не оновлено:', e); }
         var next = (S.meta.pulled || 1) + 1;
         if (!(await G.rows(tok, S.meta.ss, TAB_LOG, next, 1)).length) break;
       }
@@ -771,6 +918,7 @@
         '<dt style="color:var(--muted)">Остання синхронізація</dt><dd style="margin:0">' + (S.meta.lastSync ? new Date(S.meta.lastSync).toLocaleString('uk-UA') : '—') + '</dd>' +
         '<dt style="color:var(--muted)">Не збережено в Google</dt><dd style="margin:0">' + n + (n ? ' — натисніть «Зберегти», інакше інші комп\'ютери їх не побачать' : '') + '</dd>' +
         '<dt style="color:var(--muted)">Спільна таблиця</dt><dd style="margin:0">' + (S.meta.ss ? 'змін у черзі: ' + Math.max((S.meta.pulled || 1) - 1, 0) + ' · …' + esc(String(S.meta.ss).slice(-6)) : 'ще не підключено') + '</dd>' +
+        (S.meta.overviewError ? '<dt style="color:var(--muted)">Аркуші огляду</dt><dd style="margin:0;color:#b42318">не оновлено: ' + esc(S.meta.overviewError) + ' (дані збережено, спробуйте «Зберегти» ще раз)</dd>' : '') +
         '<dt style="color:var(--muted)">Досліджень у браузері</dt><dd style="margin:0">' + studiesArr().length + '</dd>' +
         '<dt style="color:var(--muted)">Постійний вхід</dt><dd style="margin:0">' + (remembering() && refreshToken() ? 'увімкнено' : remembering() ? 'увімкнеться після «Зберегти»' : 'вимкнено — «Змінити ключ», щоб увімкнути') + '</dd>' +
         '<dt style="color:var(--muted)">Client ID</dt><dd style="margin:0;word-break:break-all;font-size:12.5px">' + esc(c.client_id) + '</dd>' +
