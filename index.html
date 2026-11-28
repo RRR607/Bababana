@@ -8,7 +8,7 @@
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230e6a87'/%3E%3Ctext x='16' y='21' font-family='Arial' font-size='13' font-weight='700' fill='white' text-anchor='middle'%3EКТ%3C/text%3E%3C/svg%3E">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="sync.js?v=2026-11-28e"></script>
+<script src="sync.js?v=2026-11-28g"></script>
 <style>
 :root {
   --bg:#f3f5f7; --surface:#fff; --surface-2:#f7f9fa; --border:#dfe4e8; --border-strong:#c5cdd4;
@@ -67,6 +67,11 @@ button.small { min-height:34px; padding:6px 12px; }
 .field { display:flex; flex-direction:column; gap:5px; min-width:0; }
 .field > span, .chips-input > label, .contrast-block > label { font-size:12.5px; font-weight:500; color:var(--muted); }
 .req { color:var(--danger); }
+.pending-protocol { grid-column:1 / -1; display:flex; align-items:center; gap:10px; padding:9px 12px; border-left:4px solid #3b6d11; background:#eaf3de; border-radius:0 var(--radius-sm) var(--radius-sm) 0; font-size:13.5px; color:#173404; }
+.pending-protocol strong { font-weight:600; }
+.pending-protocol button { margin-left:auto; min-height:28px; padding:2px 10px; font-size:12.5px; }
+#importProtocolBtn { background:#3b6d11; border-color:#3b6d11; color:#fff; }
+#importProtocolBtn:hover { background:#2f570e; border-color:#2f570e; }
 .chips-input, .contrast-block { display:flex; flex-direction:column; gap:5px; min-width:0; }
 .chips-row { display:flex; }
 .chips { display:flex; gap:4px; flex-wrap:wrap; }
@@ -148,8 +153,9 @@ mark { background:#ffe58a; color:inherit; padding:0 2px; border-radius:2px; }
 .detail-block > h3 { margin-bottom:10px; }
 .pathology-list { list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:6px; }
 .pathology-list li { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:9px 12px; background:var(--surface); border:1px solid #f0d9b0; border-radius:var(--radius-sm); font-size:14px; }
-#newPathologyForm { display:grid; grid-template-columns:minmax(170px,1fr) minmax(240px,2fr) minmax(150px,1fr) minmax(150px,1fr) auto; gap:10px; align-items:start; margin:0; }
+#newPathologyForm { display:grid; grid-template-columns:minmax(170px,1fr) minmax(240px,2fr) minmax(150px,1fr) minmax(150px,1fr); gap:10px; align-items:start; margin:0; }
 #newPathologyForm > button { align-self:end; }
+.dx-autohint { margin-top:8px; font-size:12.5px; color:var(--muted); }
 .ms-wrap { position:relative; }
 .ms-input { width:100%; }
 .protocol-file-block { margin-top:20px; padding:14px 16px; border-left:4px solid #854f0b; border-radius:0 var(--radius) var(--radius) 0; background:#faeeda; }
@@ -219,6 +225,7 @@ div:has(> #__pwdInput) > p { font-weight:600 !important; color:var(--text) !impo
     <h1>Журнал КТ-досліджень <small>Ветеринарія</small></h1>
   </div>
   <div class="toolbar">
+    <button type="button" id="importProtocolBtn" title="Заповнити нове дослідження з протоколу DOCX">📄 Додати протокол</button>
     <button id="changePasswordBtn" class="secondary">Змінити пароль</button>
   </div>
 </header>
@@ -263,7 +270,7 @@ div:has(> #__pwdInput) > p { font-weight:600 !important; color:var(--text) !impo
     </datalist>
     <label class="field f-blue"><span>Вік <span class="req">*</span></span>
       <input type="text" name="age" placeholder="напр. 5 р" required autocomplete="off"></label>
-    <label class="field f-blue"><span>Вага, кг <span class="req">*</span></span>
+    <label class="field f-blue"><span>Вага, кг</span>
       <input type="text" name="weight" inputmode="decimal" placeholder="напр. 12,5" required autocomplete="off"></label>
     <label class="field f-blue"><span>Стать <span class="req">*</span></span>
     <select name="sex" required>
@@ -290,6 +297,7 @@ div:has(> #__pwdInput) > p { font-weight:600 !important; color:var(--text) !impo
       </div>
       <div class="chips" id="bodyPartChips"></div>
     </div>
+    <div id="pendingProtocol" class="pending-protocol hidden"></div>
     <div class="contrast-block f-teal">
       <label for="contrastInput">Контраст <span class="req">*</span></label>
       <input type="text" id="contrastInput" name="contrastValue" class="pick-input" value="Без контрастування" readonly autocomplete="off"
@@ -297,7 +305,7 @@ div:has(> #__pwdInput) > p { font-weight:600 !important; color:var(--text) !impo
              onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openContrastPicker();}">
     </div>
     <div class="form-actions">
-      <p class="hint">Поля зі стрілкою відкривають список вибору. Усі поля обов'язкові.</p>
+      <p class="hint">Поля зі стрілкою відкривають список вибору. Усі поля, крім ваги, обов'язкові.</p>
       <span class="form-buttons">
         <button type="button" id="cancelEditBtn" class="hidden">Скасувати</button>
         <button type="submit" id="studySubmitBtn">Додати дослідження</button>
@@ -379,8 +387,8 @@ div:has(> #__pwdInput) > p { font-weight:600 !important; color:var(--text) !impo
         <input type="text" name="location" placeholder="Необов'язково"></label>
       <label class="field"><span>Примітки</span>
         <input type="text" name="notes" placeholder="Необов'язково"></label>
-      <button type="submit">Додати обрані</button>
     </form>
+    <div class="dx-autohint">Оберіть категорію і діагнози — вони додадуться до дослідження після натискання «💾 Зберегти».</div>
   </div>
 
   <div class="protocol-file-block">
@@ -531,8 +539,8 @@ async function requirePassword(a) {
 }
 
 function getCustomOptions() {
-  try { return Object.assign({ breed: [], bodyPart: [], contrast: [] }, JSON.parse(localStorage.getItem(CUSTOM_KEY) || '{}')); }
-  catch (e) { return { breed: [], bodyPart: [], contrast: [] }; }
+  try { return Object.assign({ breed: [], bodyPart: [], contrast: [], diagnosis: [] }, JSON.parse(localStorage.getItem(CUSTOM_KEY) || '{}')); }
+  catch (e) { return { breed: [], bodyPart: [], contrast: [], diagnosis: [] }; }
 }
 function withCustom(kind, base) {
   return base.concat((getCustomOptions()[kind] || []).filter(function(x) { return base.indexOf(x) === -1; }));
@@ -1007,10 +1015,22 @@ function renderDiagnosisOptions(filter) {
   var box = document.getElementById('diagnosisOptions');
   if (!box) return;
   box.innerHTML = '';
-  var f = filter.trim().toLowerCase();
+  var q = filter.trim(), f = q.toLowerCase();
   var visible = 0;
-  Object.keys(DIAGNOSES).forEach(function(group) {
-    var items = DIAGNOSES[group].filter(function(d) { return !f || d.toLowerCase().indexOf(f) !== -1; });
+  var groups = allDiagnosisGroups();
+  var known = [];
+  Object.keys(groups).forEach(function(g) { known = known.concat(groups[g]); });
+  selectedDiagnoses.forEach(function(d) { known.push(d); });
+  if (q && !known.some(function(d) { return d.toLowerCase() === f; })) {
+    var add = document.createElement('label');
+    add.className = 'ms-option custom';
+    var acb = document.createElement('input'); acb.type = 'checkbox'; acb.value = q; acb.dataset.custom = '1';
+    var asp = document.createElement('span'); asp.textContent = '➕ Додати свій діагноз: «' + q + '»';
+    add.appendChild(acb); add.appendChild(asp);
+    box.appendChild(add);
+  }
+  Object.keys(groups).forEach(function(group) {
+    var items = groups[group].filter(function(d) { return !f || d.toLowerCase().indexOf(f) !== -1; });
     if (!items.length) return;
     var gd = document.createElement('div');
     gd.className = 'ms-group';
@@ -1032,9 +1052,37 @@ function renderDiagnosisOptions(filter) {
       visible++;
     });
   });
-  if (!visible) box.innerHTML = '<div class="ms-empty">Нічого не знайдено.</div>';
+  if (!visible && !box.children.length) box.innerHTML = '<div class="ms-empty">Нічого не знайдено.</div>';
   var msCount = document.getElementById('msCount');
   if (msCount) msCount.textContent = 'Обрано: ' + selectedDiagnoses.size;
+}
+var CUSTOM_DX_GROUP = 'Свої діагнози';
+function baseDiagnoses() {
+  var all = [];
+  Object.keys(DIAGNOSES).forEach(function(g) { all = all.concat(DIAGNOSES[g]); });
+  return all;
+}
+/* Довідник + свої діагнози (додані в цьому браузері та ті, що вже є в дослідженнях — з усіх комп'ютерів). */
+function allDiagnosisGroups() {
+  var base = baseDiagnoses(), own = [];
+  var push = function(d) { d = String(d || '').trim(); if (d && base.indexOf(d) === -1 && own.indexOf(d) === -1) own.push(d); };
+  (getCustomOptions().diagnosis || []).forEach(push);
+  studies.forEach(function(s) { (s.pathologies || []).forEach(function(p) { push(p.diagnosis); }); });
+  var out = {};
+  if (own.length) out[CUSTOM_DX_GROUP] = own.sort(function(a, b) { return a.localeCompare(b, 'uk'); });
+  Object.keys(DIAGNOSES).forEach(function(g) { out[g] = DIAGNOSES[g]; });
+  return out;
+}
+function addCustomDiagnosis(v) {
+  v = String(v || '').trim();
+  if (!v) return;
+  rememberCustom('diagnosis', [v], baseDiagnoses());
+  selectedDiagnoses.add(v);
+  var s = document.getElementById('diagnosisModalSearch');
+  if (s) s.value = '';
+  renderDiagnosisOptions('');
+  renderDiagnosisChips();
+  saveDiagnosisDraft();
 }
 function saveDiagnosisDraft() {
   try { localStorage.setItem(DX_DRAFT_KEY, JSON.stringify(Array.from(selectedDiagnoses))); } catch (e) {}
@@ -1090,7 +1138,7 @@ function selectStudy(id) {
 var editingId = null;
 var STUDY_FIELDS = [
   ['studyId', 'ID дослідження'], ['patientName', 'Кличка'], ['species', 'Вид'], ['breed', 'Порода'], ['age', 'Вік'],
-  ['weight', 'Вага'], ['sex', 'Стать'], ['owner', 'Власник'], ['date', 'Дата']
+  ['sex', 'Стать'], ['owner', 'Власник'], ['date', 'Дата']
 ];
 function validateStudyForm(form) {
   var missing = [];
@@ -1148,6 +1196,213 @@ function startEditStudy(id) {
   document.getElementById('study-form-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
   if (form.elements.patientName) form.elements.patientName.focus();
 }
+/* ── «📄 Додати протокол»: дані з протоколу DOCX → форма нового дослідження ── */
+var pendingProtocolFile = null;
+function setPendingProtocol(file) {
+  pendingProtocolFile = file || null;
+  var el = document.getElementById('pendingProtocol');
+  if (!el) return;
+  el.classList.toggle('hidden', !file);
+  el.innerHTML = file ? '📎 <span>Протокол <strong>' + escapeHtml(file.name) + '</strong> прикріпиться до дослідження після «Додати дослідження».</span>' +
+    '<button type="button" class="small" id="pendingProtocolDrop">Не прикріплювати</button>' : '';
+  var b = document.getElementById('pendingProtocolDrop');
+  if (b) b.addEventListener('click', function() { setPendingProtocol(null); });
+}
+async function attachImportedProtocol(st, file) {
+  try {
+    if (!window.CTSync) throw new Error('модуль синхронізації не завантажено');
+    st.protocolFile = await window.CTSync.storeFile(st.id, file);
+    saveStudies();
+    renderStudiesTable();
+    renderDetail();
+    notify('Створено ' + st.id + ', протокол прикріплено. Щоб відправити в Google — «💾 Зберегти».');
+  } catch (e) { uiAlert('Дослідження створено, але протокол не прикріпився: ' + e.message + '\nПрикріпіть його вручну в деталях дослідження.'); }
+}
+
+// Мінімальне читання ZIP (DOCX) без бібліотек: шукаємо word/document.xml.
+async function readZipEntry(buf, wanted) {
+  var dv = new DataView(buf), u8 = new Uint8Array(buf);
+  var eocd = -1;
+  for (var i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 70000); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error('це не файл DOCX');
+  var n = dv.getUint16(eocd + 10, true), off = dv.getUint32(eocd + 16, true);
+  for (var k = 0; k < n; k++) {
+    if (dv.getUint32(off, true) !== 0x02014b50) break;
+    var method = dv.getUint16(off + 10, true), csize = dv.getUint32(off + 20, true);
+    var nlen = dv.getUint16(off + 28, true), elen = dv.getUint16(off + 30, true), clen = dv.getUint16(off + 32, true);
+    var lho = dv.getUint32(off + 42, true);
+    var name = new TextDecoder().decode(u8.subarray(off + 46, off + 46 + nlen));
+    if (name === wanted) {
+      var start = lho + 30 + dv.getUint16(lho + 26, true) + dv.getUint16(lho + 28, true);
+      var data = u8.slice(start, start + csize);
+      if (method === 0) return new TextDecoder().decode(data);
+      if (method !== 8 || typeof DecompressionStream === 'undefined') throw new Error('браузер не вміє розпакувати DOCX — оновіть браузер');
+      var out = await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+      return new TextDecoder().decode(out);
+    }
+    off += 46 + nlen + elen + clen;
+  }
+  throw new Error('у файлі немає тексту документа');
+}
+function docxLines(xml) {
+  var doc = new DOMParser().parseFromString(xml, 'application/xml');
+  var W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  var body = doc.getElementsByTagNameNS(W, 'body')[0];
+  var lines = [];
+  var ptext = function(el) {
+    var out = '';
+    var walk = function(n) {
+      for (var c = n.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType !== 1) continue;
+        if (c.namespaceURI === W && c.localName === 't') out += c.textContent;
+        else if (c.namespaceURI === W && (c.localName === 'tab')) out += ' ';
+        else if (c.namespaceURI === W && (c.localName === 'br' || c.localName === 'cr')) out += ' ';
+        else if (c.namespaceURI === W && (c.localName === 'sdtPr' || c.localName === 'rPr' || c.localName === 'pPr' || c.localName === 'delText')) continue;
+        else walk(c);
+      }
+    };
+    walk(el);
+    return out.replace(/\s+/g, ' ').trim();
+  };
+  var visit = function(n) {
+    for (var c = n.firstChild; c; c = c.nextSibling) {
+      if (c.nodeType !== 1 || c.namespaceURI !== W) continue;
+      if (c.localName === 'p') lines.push(ptext(c));
+      else if (c.localName === 'tbl') {
+        Array.prototype.forEach.call(c.getElementsByTagNameNS(W, 'tr'), function(tr) {
+          var cells = Array.prototype.filter.call(tr.childNodes, function(x) { return x.localName === 'tc' || x.localName === 'sdt'; });
+          lines.push(cells.map(ptext).filter(Boolean).join(' '));
+        });
+      } else if (c.localName === 'sdt') { var sc = c.getElementsByTagNameNS(W, 'sdtContent')[0]; if (sc) visit(sc); }
+    }
+  };
+  if (body) visit(body);
+  return lines.filter(Boolean);
+}
+var PROTO_LABELS = [
+  ['studyId', /^(?:ID|ІД)(?:\s*(?:пацієнта|дослідження))?\s*[:]\s*/i],
+  ['owner', /^Власник\s*[:]\s*/i],
+  ['species', /^Вид(?:\s+тварини)?\s*[:]\s*/i],
+  ['breed', /^Порода\s*[:]\s*/i],
+  ['patientName', /^Кличка\s*[:]\s*/i],
+  ['age', /^Вік\s*[:]\s*/i],
+  ['weight', /^Вага[^:]*[:]\s*/i],
+  ['sex', /^Стать\s*[:]\s*/i],
+  ['zone', /^Зон[аи]\s+обстеження\s*[:]\s*/i],
+  ['date', /^Дата[^:]*:\s*/i]
+];
+function isPlaceholder(v) { return /^(Виберіть елемент|Клацніть або торкніться|Click or tap|Choose an item)/i.test(v || ''); }
+function parseProtocolLines(lines) {
+  var head = [];
+  for (var i = 0; i < lines.length && i < 80; i++) { if (/^Провівши аналіз/i.test(lines[i])) break; head.push(lines[i]); }
+  var labelOf = function(line) { for (var j = 0; j < PROTO_LABELS.length; j++) if (PROTO_LABELS[j][1].test(line)) return PROTO_LABELS[j]; return null; };
+  var out = {};
+  head.forEach(function(line, idx) {
+    var L = labelOf(line);
+    if (!L || out[L[0]]) return;
+    var v = line.replace(L[1], '').trim();
+    if (!v && head[idx + 1] && !labelOf(head[idx + 1]) && head[idx + 1].length < 80) v = head[idx + 1].trim();
+    v = v.replace(/^[:\-–\s]+/, '').replace(/\s+/g, ' ').trim();
+    if (v && !isPlaceholder(v)) out[L[0]] = v;
+  });
+  return out;
+}
+function mapSpecies(v) {
+  var t = (v || '').toLowerCase();
+  var map = [[/собак|пес|dog/, 'Собака'], [/кішк|кошк|cat/, 'Кішка'], [/^кіт|^кот/, 'Кіт'], [/крол/, 'Кролик'], [/свинк|мурчак/, 'Мурчак'],
+             [/щур|пацюк|криса/, 'Пацюк'], [/птах|папуг/, 'Птах'], [/зм[іи]/, 'Змія'], [/черепах|ящір|рептил/, 'Рептилія']];
+  for (var i = 0; i < map.length; i++) if (map[i][0].test(t)) return map[i][1];
+  return t ? 'Інше' : '';
+}
+function mapSex(v) {
+  var t = (v || '').toLowerCase();
+  if (/невід|unknown/.test(t)) return 'Невідомо';
+  var female = /female|самк|сука|кішк|жін|^ж/.test(t), castr = /кастр|стерил|castr|neut|spay/.test(t);
+  if (female) return castr ? 'Самка (стерилізована)' : 'Самка';
+  if (/male|самец|самець|кобел|кот|чол|^ч/.test(t)) return castr ? 'Самець (кастрований)' : 'Самець';
+  return '';
+}
+function mapDate(v) {
+  var t = (v || '').trim(), m;
+  if ((m = /(\d{4})-(\d{1,2})-(\d{1,2})/.exec(t))) return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
+  if ((m = /(\d{1,2})[.\/\-](\d{1,2})[.\/\-](\d{2,4})/.exec(t))) {
+    var y = m[3].length === 2 ? '20' + m[3] : m[3];
+    return y + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+  }
+  var months = ['січ', 'лют', 'бер', 'квіт', 'трав', 'черв', 'лип', 'серп', 'верес', 'жовт', 'листоп', 'груд'];
+  if ((m = /(\d{1,2})\s+([а-яіїєґ']+)\s+(\d{4})/i.exec(t))) {
+    for (var i = 0; i < months.length; i++) if (m[2].toLowerCase().indexOf(months[i]) === 0) return m[3] + '-' + ('0' + (i + 1)).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+  }
+  return '';
+}
+function mapBodyParts(v) {
+  var base = listFromDatalist('bodyPartList');
+  var parts = [];
+  var add = function(x) { if (x && parts.indexOf(x) === -1) parts.push(x); };
+  String(v || '').split(/[,;+\/]|\sта\s|\sі\s|\sй\s/).forEach(function(raw) {
+    var t = raw.trim().replace(/[.]+$/, ''), l = t.toLowerCase();
+    if (!t) return;
+    var exact = base.filter(function(b) { return b.toLowerCase() === l; })[0];
+    if (exact) return add(exact);
+    if (/хреб|шийн.*відд|грудн.*відд|поперек|крижов/.test(l)) {
+      if (/ший|шийн/.test(l)) add('Хребет (шия)');
+      if (/груд/.test(l)) add('Хребет (груди)');
+      if (/попер/.test(l)) add('Хребет (поперек)');
+      if (/криж/.test(l)) add('Хребет (крижі)');
+      if (!/ший|шийн|груд|попер|криж/.test(l)) add(t.charAt(0).toUpperCase() + t.slice(1));
+      return;
+    }
+    if (/голов|череп|мозок|мозку|носов|вух|орбіт/.test(l)) return add('Голова');
+    if (/ши[яї]/.test(l)) return add('Шия');
+    if (/груд/.test(l)) return add('Грудна клітка');
+    if (/черев|абдом/.test(l)) return add('Черевна порожнина');
+    if (/таз|кульш/.test(l)) return add('Таз');
+    if (/все тіло|усе тіло|ціле тіло|тотальн/.test(l)) return add('Все тіло');
+    if (/передн|грудн.*кінц/.test(l)) return add('Кінцівка (передня)');
+    if (/задн|тазов.*кінц/.test(l)) return add('Кінцівка (задня)');
+    add(t.charAt(0).toUpperCase() + t.slice(1));
+  });
+  return parts;
+}
+function idFromFileName(name) {
+  var b = String(name || '').replace(/\.[^.]+$/, '').replace(/[_\s]+$/, '').trim();
+  return /\d/.test(b) && /^[\wА-Яа-яІіЇїЄєҐґ-]{2,40}$/.test(b) ? b : '';
+}
+async function importProtocol(file) {
+  var isDocx = /\.docx$/i.test(file.name);
+  if (!isDocx && !/\.(pdf|doc)$/i.test(file.name)) { uiAlert('Підтримуються протоколи DOCX (дані зчитуються автоматично) та PDF.'); return; }
+  var info = {};
+  if (isDocx) {
+    try { info = parseProtocolLines(docxLines(await readZipEntry(await file.arrayBuffer(), 'word/document.xml'))); }
+    catch (e) { uiAlert('Не вдалося прочитати протокол: ' + e.message); return; }
+  }
+  if (!info.studyId) { var fid = idFromFileName(file.name); if (fid) info.studyId = fid; }
+  var form = document.getElementById('newStudyForm');
+  if (editingId) cancelEditStudy();
+  resetStudyForm(form);
+  var put = function(name, val) { if (val && form.elements[name]) form.elements[name].value = val; };
+  put('studyId', info.studyId); put('patientName', info.patientName); put('owner', info.owner); put('age', info.age);
+  put('breed', info.breed); put('species', mapSpecies(info.species)); put('sex', mapSex(info.sex)); put('date', mapDate(info.date));
+  if (info.weight) { var w = /(\d+(?:[.,]\d+)?)/.exec(info.weight); if (w) put('weight', w[1]); }
+  if (info.breed) rememberCustom('breed', [info.breed], listFromDatalist('breedList'));
+  if (info.zone) {
+    bodyPartsBuffer = mapBodyParts(info.zone);
+    rememberCustom('bodyPart', bodyPartsBuffer, listFromDatalist('bodyPartList'));
+    renderBodyPartChips();
+  }
+  saveStudyDraft();
+  setPendingProtocol(file);
+  var missing = validateStudyForm(form);
+  var sec = document.getElementById('study-form-section');
+  if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  var got = ['studyId', 'owner', 'patientName', 'species', 'breed', 'age', 'sex', 'zone', 'date'].filter(function(k) { return info[k]; }).length;
+  if (info.studyId && studies.some(function(x) { return x.id === info.studyId; })) {
+    form.elements.studyId.classList.add('invalid');
+    uiAlert('Дослідження з ID «' + info.studyId + '» вже є в журналі. Змініть ID або прикріпіть протокол до наявного дослідження в його деталях.', 'ID вже існує');
+  } else if (!isDocx) uiAlert('З PDF дані не зчитуються — заповніть поля вручну. Файл прикріпиться після «Додати дослідження».', 'Протокол PDF');
+  else if (missing.length) uiAlert('З протоколу заповнено полів: ' + got + '.\nДозаповніть: ' + missing.join(', ') + '.\nПотім натисніть «Додати дослідження» — протокол прикріпиться автоматично.', 'Протокол прочитано');
+  else notify('Протокол прочитано — перевірте поля й натисніть «Додати дослідження».');
+}
 function cancelEditStudy() {
   var form = document.getElementById('newStudyForm');
   setEditMode(null);
@@ -1203,6 +1458,9 @@ function addStudy(e) {
   var newStudy = Object.assign({ id: id }, data, { pathologies: [], conclusion: '', protocolFile: null });
   studies.push(newStudy);
   saveStudies();
+  var protoFile = pendingProtocolFile;
+  setPendingProtocol(null);
+  if (protoFile) attachImportedProtocol(newStudy, protoFile);
   resetStudyForm(form);
   clearStudyDraft();
   populateBreedFilter();
@@ -1212,14 +1470,26 @@ function addStudy(e) {
   notify('Створено: ' + newStudy.id);
 }
 function addPathologies(e) {
-  e.preventDefault();
-  if (!selectedStudyId) { uiAlert('Оберіть дослідження.'); return; }
+  if (e && e.preventDefault) e.preventDefault();
+  commitPendingDiagnoses();
+}
+/* Викликається кнопкою «💾 Зберегти»: переносить обрані діагнози в дослідження й очищує поля.
+   Повертає false, якщо збереження треба зупинити (неповно заповнено). */
+function commitPendingDiagnoses() {
+  var form = document.getElementById('newPathologyForm');
+  if (!form) return true;
+  var fd0 = new FormData(form);
+  var cat0 = (fd0.get('category') || '').trim();
+  var loc0 = (fd0.get('location') || '').trim(), notes0 = (fd0.get('notes') || '').trim();
+  if (!selectedDiagnoses.size && !cat0 && !loc0 && !notes0) return true; // нічого не додавали
+  if (!selectedStudyId) { uiAlert('Оберіть дослідження, до якого додати діагнози.'); return false; }
   var st = null;
   for (var i = 0; i < studies.length; i++) if (studies[i].id === selectedStudyId) { st = studies[i]; break; }
-  if (!st) return;
-  var fd = new FormData(e.target);
-  if (!(fd.get('category') || '').trim()) { uiAlert('Оберіть категорію.'); return; }
-  if (!selectedDiagnoses.size) { uiAlert('Оберіть діагноз.'); return; }
+  if (!st) return false;
+  var fd = fd0;
+  form.querySelectorAll('.invalid').forEach(function(el) { el.classList.remove('invalid'); });
+  if (!selectedDiagnoses.size) { document.getElementById('diagnosisSearch').classList.add('invalid'); uiAlert('Оберіть діагноз або очистіть поля «Додати діагнози».'); return false; }
+  if (!cat0) { document.getElementById('categoryInput').classList.add('invalid'); uiAlert('Оберіть категорію діагнозу.'); return false; }
   var category = fd.get('category');
   var location = (fd.get('location') || '').trim();
   var notes = (fd.get('notes') || '').trim();
@@ -1239,13 +1509,16 @@ function addPathologies(e) {
   saveStudies();
   selectedDiagnoses.clear();
   saveDiagnosisDraft();
-  e.target.reset();
+  form.reset();
+  var catEl = document.getElementById('categoryInput'); if (catEl) catEl.value = '';
   updateDiagnosisTrigger();
   renderDiagnosisOptions('');
   renderStudiesTable();
   renderDetail();
-  notify('Додано діагнозів: ' + n);
+  notify('Додано діагнозів до ' + st.id + ': ' + n);
+  return true;
 }
+window.beforeCTSave = commitPendingDiagnoses;
 async function deleteStudy(id) {
   var st = null;
   for (var i = 0; i < studies.length; i++) if (studies[i].id === id) { st = studies[i]; break; }
@@ -1368,12 +1641,21 @@ document.addEventListener('DOMContentLoaded', function() {
 
     if (diagModalSearch) {
       diagModalSearch.addEventListener('input', function() { renderDiagnosisOptions(diagModalSearch.value); });
-      diagModalSearch.addEventListener('keydown', function(e) { if (e.key === 'Enter') e.preventDefault(); });
+      diagModalSearch.addEventListener('keydown', function(e) {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        var q = diagModalSearch.value.trim();
+        if (!q) return;
+        var first = diagOptions && diagOptions.querySelector('.ms-option input');
+        if (first && first.dataset.custom) addCustomDiagnosis(q);
+        else if (first && !first.checked) first.click();
+      });
     }
     if (diagOptions) {
       diagOptions.addEventListener('change', function(e) {
         if (e.target && e.target.type === 'checkbox') {
           var v = e.target.value;
+          if (e.target.dataset.custom) { addCustomDiagnosis(v); return; }
           if (e.target.checked) selectedDiagnoses.add(v);
           else selectedDiagnoses.delete(v);
           var l = e.target.closest('.ms-option');
@@ -1436,6 +1718,15 @@ document.addEventListener('DOMContentLoaded', function() {
   var cancelEditBtn = document.getElementById('cancelEditBtn');
   if (cancelEditBtn) cancelEditBtn.addEventListener('click', cancelEditStudy);
 
+  var impBtn = document.getElementById('importProtocolBtn');
+  if (impBtn) {
+    var impInput = document.createElement('input');
+    impInput.type = 'file'; impInput.id = 'importProtocolInput'; impInput.style.display = 'none';
+    impInput.accept = '.docx,.pdf,.doc,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    document.body.appendChild(impInput);
+    impBtn.addEventListener('click', function() { impInput.value = ''; impInput.click(); });
+    impInput.addEventListener('change', function() { var f = impInput.files[0]; if (f) importProtocol(f); });
+  }
   var newPathForm = document.getElementById('newPathologyForm');
   if (newPathForm) newPathForm.addEventListener('submit', addPathologies);
 
