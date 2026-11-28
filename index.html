@@ -8,7 +8,7 @@
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230e6a87'/%3E%3Ctext x='16' y='21' font-family='Arial' font-size='13' font-weight='700' fill='white' text-anchor='middle'%3EКТ%3C/text%3E%3C/svg%3E">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="sync.js?v=2026-11-28q"></script>
+<script src="sync.js?v=2026-11-28r"></script>
 <style>
 :root {
   --bg:#f3f5f7; --surface:#fff; --surface-2:#f7f9fa; --border:#dfe4e8; --border-strong:#c5cdd4;
@@ -88,7 +88,36 @@ button.small { min-height:34px; padding:6px 12px; }
 .pending-protocol { grid-column:1 / -1; display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:9px 12px; border-left:4px solid #3b6d11; background:#eaf3de; border-radius:0 var(--radius-sm) var(--radius-sm) 0; font-size:13.5px; color:#173404; }
 .pending-protocol strong { font-weight:600; }
 .pending-protocol button { margin-left:auto; min-height:28px; padding:2px 10px; font-size:12.5px; }
-#geminiBtn.on { border-color:#a99cf0; background:#f1eefe; color:#3c3489; }
+#geminiBtn.on { border-color:#a99cf0; background:#f1eefe; color:#3c3489; position:relative; }
+#geminiBtn.off { opacity:.75; }
+#geminiBtn .gm-count { font-size:12px; font-weight:600; padding:1px 7px; margin-left:4px; border-radius:999px; background:#fff; border:1px solid #cecbf6; }
+#geminiBtn .gm-mini { position:absolute; left:10px; right:10px; bottom:3px; height:3px; border-radius:2px; background:#dcd8fb; overflow:hidden; }
+#geminiBtn .gm-mini i, .gm-bar i { display:block; height:100%; background:#7f77dd; border-radius:inherit; }
+#geminiBtn .gm-mini i.mid, .gm-bar i.mid { background:#ba7517; }
+#geminiBtn .gm-mini i.hi, .gm-bar i.hi { background:#e24b4a; }
+.gm-pop { position:fixed; z-index:60; max-height:calc(100vh - 90px); overflow:auto; width:min(460px, calc(100vw - 24px)); background:#fff; border:1px solid var(--border); border-radius:12px; box-shadow:0 12px 32px rgba(16,24,40,.16); padding:14px 16px; font-size:13.5px; color:var(--text); }
+.gm-pop-h { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
+.gm-pop-h strong { font-size:15px; color:#3c3489; }
+.gm-x { min-height:0; width:28px; height:28px; padding:0; border:0; background:transparent; color:var(--muted); border-radius:6px; }
+.gm-x:hover { background:var(--surface-2); }
+.gm-tiles { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; margin-bottom:10px; }
+.gm-tile { background:#f6f5fe; border-radius:8px; padding:8px 10px; display:flex; flex-direction:column; gap:1px; }
+.gm-tile span { font-size:11.5px; color:#534ab7; }
+.gm-tile b { font-size:20px; font-weight:600; color:#26215c; line-height:1.25; }
+.gm-tile em { font-style:normal; font-size:11px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.gm-list { display:flex; flex-direction:column; gap:6px; max-height:260px; overflow:auto; }
+.gm-row { border:1px solid var(--border); border-radius:8px; padding:7px 10px; }
+.gm-row-h { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.gm-row-h code { font-size:12.5px; color:var(--text); }
+.gm-row-m { font-size:12px; color:var(--muted); margin-top:3px; }
+.gm-row-m b { color:var(--text); font-weight:600; }
+.gm-st { font-size:11px; color:var(--muted); white-space:nowrap; }
+.gm-st.ok { color:#3b6d11; }
+.gm-st.warn { color:#854f0b; }
+.gm-bar { height:5px; border-radius:3px; background:#eeedfe; overflow:hidden; margin-top:5px; }
+.gm-note { font-size:12px; color:var(--muted); margin:8px 0 0; line-height:1.45; }
+.gm-note.warn { color:#854f0b; }
+.gm-pop-f { display:flex; justify-content:flex-end; margin-top:10px; }
 .ai-chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
 .ai-chip { display:inline-flex; align-items:center; gap:4px; padding:3px 4px 3px 10px; border-radius:999px; background:#fff; border:1px solid #c0dd97; font-size:12.5px; }
 .ai-chip small { color:var(--muted); }
@@ -335,13 +364,13 @@ div:has(> #__pwdInput) > p { font-weight:600 !important; color:var(--text) !impo
       </div>
       <div class="chips" id="bodyPartChips"></div>
     </div>
-    <div id="pendingProtocol" class="pending-protocol hidden"></div>
     <div class="contrast-block f-teal">
       <label for="contrastInput">Контраст <span class="req">*</span></label>
       <input type="text" id="contrastInput" name="contrastValue" class="pick-input" value="Без контрастування" readonly autocomplete="off"
              onclick="openContrastPicker()"
              onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openContrastPicker();}">
     </div>
+    <div id="pendingProtocol" class="pending-protocol hidden"></div>
     <div class="form-actions">
       <p class="hint">Поля зі стрілкою відкривають список вибору. Усі поля, крім породи й ваги, обов'язкові.</p>
       <span class="form-buttons">
@@ -1335,7 +1364,13 @@ function updateGeminiBtn() {
   if (!b) return;
   var c = geminiCfg();
   b.classList.toggle('on', !!c.key);
-  b.textContent = c.key ? (c.auto ? '✨ Gemini: увімк.' : '✨ Gemini: вимк.') : '✨ Gemini';
+  b.classList.toggle('off', !!c.key && !c.auto);
+  if (!c.key) { b.innerHTML = '✨ Gemini'; b.title = 'Gemini: налаштувати'; return; }
+  var sum = geminiSummary();
+  var pct = sum.best ? Math.round((1 - sum.best.left / sum.best.limit) * 100) : null;
+  b.innerHTML = '✨ Gemini <span class="gm-count">' + (sum.best ? sum.best.left + ' лишилось' : sum.req + ' сьогодні') + '</span>' +
+    (pct !== null ? '<span class="gm-mini"><i style="width:' + pct + '%" class="' + (pct >= 90 ? 'hi' : pct >= 60 ? 'mid' : '') + '"></i></span>' : '');
+  b.title = 'Gemini: ' + (c.auto ? 'автоаналіз увімкнено' : 'автоаналіз вимкнено') + '. Сьогодні ' + sum.req + ' запитів, ' + fmtTokens(sum.tok) + ' токенів. Натисніть, щоб побачити ліміти.';
 }
 /* Текст для аналізу: розділ «Заключення/Висновок», а якщо його немає — описова частина до «Рекомендовано». */
 function extractConclusion(lines) {
@@ -1400,7 +1435,11 @@ function normalizeAiItems(list) {
 function geminiError(status, raw, data) {
   var msg = raw || ('HTTP ' + status), kind = 'other', retryMs = 0;
   var details = (data && data.error && data.error.details) || [];
-  details.forEach(function(d) { var m = /^(\d+(?:\.\d+)?)s$/.exec(d && d.retryDelay || ''); if (m) retryMs = Math.ceil(parseFloat(m[1]) * 1000); });
+  var quotas = [];
+  details.forEach(function(d) {
+    var m = /^(\d+(?:\.\d+)?)s$/.exec(d && d.retryDelay || ''); if (m) retryMs = Math.ceil(parseFloat(m[1]) * 1000);
+    (d && d.violations || []).forEach(function(v) { if (v.quotaId || v.quotaMetric) quotas.push(v); });
+  });
   if (status === 0) { kind = 'network'; msg = 'немає зв\'язку з Gemini (перевірте інтернет)'; }
   else if (/API key not valid|API_KEY_INVALID|invalid api key/i.test(raw) || (status === 400 && /API key/i.test(raw))) { kind = 'key'; msg = 'ключ Gemini недійсний'; }
   else if (/free tier is not available|set up billing|billing to upgrade|access is restricted/i.test(raw)) { kind = 'billing'; msg = 'Google не дає безкоштовний доступ до Gemini для проєкту цього ключа. Створіть ключ в іншому проєкті (особистий Gmail) або увімкніть оплату на aistudio.google.com/billing'; }
@@ -1411,7 +1450,8 @@ function geminiError(status, raw, data) {
   else if (status >= 500) { kind = 'server'; msg = 'тимчасова помилка на боці Gemini (' + status + ')'; }
   else if (status === 400 && /not supported|unsupported|invalid argument.*(mime|schema|system)/i.test(raw)) { kind = 'unsupported'; msg = 'модель не підтримує потрібний формат відповіді'; }
   var err = new Error(msg); err.status = status; err.kind = kind; err.raw = raw; err.retryMs = retryMs;
-  err.daily = /per\s*day|PerDay|daily/i.test(raw); err.zeroLimit = /limit:\s*0\b/.test(raw);
+  err.daily = /per\s*day|PerDay|daily/i.test(raw) || quotas.some(function(v) { return /PerDay/i.test(v.quotaId || ''); });
+  err.zeroLimit = /limit:\s*0\b/.test(raw); err.quotas = quotas;
   return err;
 }
 async function geminiFetch(path, opts) {
@@ -1534,6 +1574,115 @@ function msUntilPacificMidnight() {
     return Math.max(10 * 60000, next - pt);
   } catch (e) { return 6 * 3600000; }
 }
+/* ── Облік використання Gemini (у цьому браузері) ──────────────────────────────
+   Google не повідомляє залишок лімітів наперед, тому сайт сам рахує запити й токени
+   за «Google-добу» (скидання опівночі за тихоокеанським часом) і за останню хвилину,
+   а точні значення лімітів запам'ятовує з відповіді Google, коли ліміт досягнуто. */
+var GEMINI_USAGE_KEY = 'ctGeminiUsage';
+function geminiDayKey(t) {
+  try { return new Date(t || Date.now()).toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }); }
+  catch (e) { return new Date(t || Date.now()).toISOString().slice(0, 10); }
+}
+function geminiUsage() {
+  var u;
+  try { u = JSON.parse(localStorage.getItem(GEMINI_USAGE_KEY) || '{}'); } catch (e) { u = {}; }
+  u = Object.assign({ day: '', models: {}, limits: {}, last: null, total: 0 }, u);
+  var today = geminiDayKey();
+  if (u.day !== today) { u.day = today; u.models = {}; } // нова Google-доба — лічильники з нуля, ліміти лишаються
+  return u;
+}
+function saveGeminiUsage(u) { try { localStorage.setItem(GEMINI_USAGE_KEY, JSON.stringify(u)); } catch (e) {} }
+function trackGeminiUse(model, meta, ms) {
+  var u = geminiUsage(), now = Date.now();
+  var m = u.models[model] || (u.models[model] = { req: 0, tok: 0, minute: [] });
+  m.req++; m.tok += (meta && meta.totalTokenCount) || 0;
+  m.minute = (m.minute || []).filter(function(t) { return now - t < 60000; }).concat([now]);
+  u.total++;
+  u.last = { model: model, at: now, tokens: (meta && meta.totalTokenCount) || 0, ms: ms };
+  saveGeminiUsage(u);
+  updateGeminiBtn();
+}
+function learnGeminiLimits(model, e) {
+  var u = geminiUsage(), L = u.limits[model] || (u.limits[model] = {});
+  (e.quotas || []).forEach(function(v) {
+    var id = (v.quotaId || '') + ' ' + (v.quotaMetric || ''), val = parseInt(v.quotaValue, 10);
+    if (!isFinite(val)) return;
+    var tokens = /token/i.test(id);
+    if (/PerDay/i.test(id)) L[tokens ? 'tpd' : 'rpd'] = val;
+    else if (/PerMinute/i.test(id)) L[tokens ? 'tpm' : 'rpm'] = val;
+  });
+  var lm = /limit:\s*(\d+)/.exec(e.raw || '');
+  if (lm && !(e.quotas || []).length) L[e.daily ? 'rpd' : 'rpm'] = parseInt(lm[1], 10);
+  var m = u.models[model] || (u.models[model] = { req: 0, tok: 0, minute: [] });
+  if (e.daily) m.exhausted = true;   // Google каже «вичерпано» — значить, на сьогодні все
+  m.hitAt = Date.now();
+  saveGeminiUsage(u);
+  updateGeminiBtn();
+}
+function geminiResetAt() { return Date.now() + msUntilPacificMidnight() - 5 * 60000; }
+function geminiUsed(m, L) { m = m || {}; return m.exhausted && L && L.rpd ? Math.max(m.req || 0, L.rpd) : (m.req || 0); }
+function fmtTokens(n) { return n >= 1e6 ? (n / 1e6).toFixed(1).replace('.0', '') + ' млн' : n >= 1000 ? Math.round(n / 1000) + ' тис.' : String(n); }
+function fmtTime(t) { return new Date(t).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }); }
+function geminiSummary() {
+  var u = geminiUsage(), req = 0, tok = 0, best = null;
+  Object.keys(u.models).forEach(function(k) { req += u.models[k].req; tok += u.models[k].tok; });
+  // «Скільки лишилось» — за найкращою відомою моделлю в черзі
+  var st = geminiState(), now = Date.now();
+  (st.models || []).forEach(function(n) {
+    var L = u.limits[n] || {}, used = geminiUsed(u.models[n], L);
+    if (L.rpd && !(st.cool[n] > now)) { var left = Math.max(0, L.rpd - used); if (!best || left > best.left) best = { model: n, left: left, limit: L.rpd }; }
+  });
+  return { req: req, tok: tok, best: best, u: u };
+}
+function openGeminiUsage() {
+  var old = document.getElementById('gmUsagePop');
+  if (old) { old.remove(); return; }
+  var c = geminiCfg(), st = geminiState(), u = geminiUsage(), sum = geminiSummary(), now = Date.now();
+  var pop = document.createElement('div');
+  pop.id = 'gmUsagePop'; pop.className = 'gm-pop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Використання Gemini');
+  var models = (st.models && st.models.length ? st.models : Object.keys(u.models)).slice(0, GEMINI_MAX_TRIES);
+  Object.keys(u.models).forEach(function(n) { if (models.indexOf(n) === -1) models.push(n); });
+  var rows = models.map(function(n) {
+    var m = u.models[n] || { req: 0, tok: 0, minute: [] }, L = u.limits[n] || {};
+    var perMin = (m.minute || []).filter(function(t) { return now - t < 60000; }).length;
+    var cool = st.cool[n] > now ? st.cool[n] : 0;
+    var status = cool ? '<span class="gm-st warn">відпочиває до ' + fmtTime(cool) + '</span>'
+               : n === st.lastOk ? '<span class="gm-st ok">✓ відповідала останньою</span>' : '<span class="gm-st">готова</span>';
+    var used = geminiUsed(m, L);
+    var pct = L.rpd ? Math.min(100, Math.round(used / L.rpd * 100)) : 0;
+    var bar = L.rpd ? '<div class="gm-bar"><i style="width:' + pct + '%" class="' + (pct >= 90 ? 'hi' : pct >= 60 ? 'mid' : '') + '"></i></div>' : '';
+    return '<div class="gm-row"><div class="gm-row-h"><code>' + escapeHtml(n) + '</code>' + status + '</div>' + bar +
+      '<div class="gm-row-m">Сьогодні: <b>' + used + (L.rpd ? ' / ' + L.rpd : '') + '</b> запитів' +
+      (L.rpd ? ' · лишилось <b>' + Math.max(0, L.rpd - used) + '</b>' : '') +
+      ' · за хвилину: ' + perMin + (L.rpm ? ' / ' + L.rpm : '') +
+      (m.tok ? ' · токенів: ' + fmtTokens(m.tok) : '') + '</div></div>';
+  }).join('');
+  var last = u.last ? 'Останній запит: <code>' + escapeHtml(u.last.model) + '</code>, ' + fmtTime(u.last.at) + ', ' + fmtTokens(u.last.tokens || 0) + ' токенів, ' + (u.last.ms / 1000).toFixed(1) + ' с' : 'Запитів ще не було.';
+  pop.innerHTML =
+    '<div class="gm-pop-h"><strong>✨ Gemini — використання</strong><button type="button" class="gm-x" aria-label="Закрити">✕</button></div>' +
+    (c.key ? '' : '<p class="gm-note warn">Ключ Gemini не вказано. Натисніть «Налаштування».</p>') +
+    '<div class="gm-tiles">' +
+      '<div class="gm-tile"><span>Запитів сьогодні</span><b>' + sum.req + '</b></div>' +
+      '<div class="gm-tile"><span>Токенів сьогодні</span><b>' + fmtTokens(sum.tok) + '</b></div>' +
+      '<div class="gm-tile"><span>Лишилось запитів</span><b>' + (sum.best ? sum.best.left : '—') + '</b>' + (sum.best ? '<em>' + escapeHtml(sum.best.model) + '</em>' : '<em>ліміт ще невідомий</em>') + '</div>' +
+      '<div class="gm-tile"><span>Скидання лімітів</span><b>' + fmtTime(geminiResetAt()) + '</b><em>опівночі за час. США (PT)</em></div>' +
+    '</div>' +
+    '<div class="gm-list">' + (rows || '<p class="gm-note">Список моделей з\'явиться після «Перевірити» в налаштуваннях або першого аналізу.</p>') + '</div>' +
+    '<p class="gm-note">' + last + '</p>' +
+    '<p class="gm-note">Лічильник рахує запити з <b>цього браузера</b>. Ліміт спільний для всіх комп\'ютерів з тим самим ключем, тож реальний залишок може бути меншим. ' +
+    'Точні ліміти Google сайт дізнається, коли модель їх досягає (до того показується лише кількість запитів). Офіційна статистика — у <a href="https://aistudio.google.com/usage" target="_blank" rel="noopener">AI Studio</a>.</p>' +
+    '<div class="gm-pop-f"><button type="button" id="gmPopSettings">Налаштування</button></div>';
+  document.body.appendChild(pop);
+  var btn = document.getElementById('geminiBtn'), r = btn.getBoundingClientRect();
+  pop.style.top = (r.bottom + 8) + 'px';
+  pop.style.left = Math.max(12, Math.min(r.right - pop.offsetWidth, document.documentElement.clientWidth - pop.offsetWidth - 12)) + 'px';
+  var close = function() { pop.remove(); document.removeEventListener('mousedown', outside, true); document.removeEventListener('keydown', esc, true); };
+  var outside = function(e) { if (!pop.contains(e.target) && e.target !== btn && !btn.contains(e.target)) close(); };
+  var esc = function(e) { if (e.key === 'Escape') close(); };
+  setTimeout(function() { document.addEventListener('mousedown', outside, true); document.addEventListener('keydown', esc, true); }, 0);
+  pop.querySelector('.gm-x').onclick = close;
+  pop.querySelector('#gmPopSettings').onclick = function() { close(); openGeminiSettings(); };
+}
 async function geminiGenerate(body, onRetry) {
   var chain = await geminiModelChain();
   var lastErr = null, tried = [];
@@ -1542,7 +1691,9 @@ async function geminiGenerate(body, onRetry) {
     if (m > 0 && onRetry) onRetry('Пробую іншу модель: ' + model + '…');
     for (var a = 0; a <= GEMINI_RETRY_DELAYS.length; a++) {
       try {
+        var t0 = Date.now();
         var data = await geminiFetch('/models/' + encodeURIComponent(model) + ':generateContent', { method: 'POST', body: body });
+        trackGeminiUse(model, data && data.usageMetadata, Date.now() - t0);
         var st = geminiState(); st.lastOk = model; delete st.cool[model]; saveGeminiState(st);
         geminiLastModel = model;
         return data;
@@ -1552,6 +1703,7 @@ async function geminiGenerate(body, onRetry) {
         if (e.kind === 'notfound') { dropGeminiModel(model); break; }
         if (e.kind === 'unsupported') { coolGeminiModel(model, GEMINI_LIST_TTL); break; }
         if (e.kind === 'quota') {
+          learnGeminiLimits(model, e);
           coolGeminiModel(model, e.zeroLimit ? GEMINI_LIST_TTL : e.daily ? msUntilPacificMidnight() : Math.max(e.retryMs, 60000));
           break;
         }
@@ -2335,7 +2487,11 @@ document.addEventListener('DOMContentLoaded', function() {
   if (dp && window.MutationObserver) new MutationObserver(syncLayout).observe(dp, { attributes: true, attributeFilter: ['class'] });
   syncLayout();
   var gmBtn = document.getElementById('geminiBtn');
-  if (gmBtn) { gmBtn.addEventListener('click', openGeminiSettings); updateGeminiBtn(); }
+  if (gmBtn) {
+    gmBtn.addEventListener('click', function() { if (geminiReady()) openGeminiUsage(); else openGeminiSettings(); });
+    updateGeminiBtn();
+    setInterval(updateGeminiBtn, 60000); // нова Google-доба / закінчився «відпочинок»
+  }
   var impBtn = document.getElementById('importProtocolBtn');
   if (impBtn) {
     var impInput = document.createElement('input');
