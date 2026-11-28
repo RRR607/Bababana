@@ -617,11 +617,11 @@
   }
 
   // ── Оглядові аркуші «Дослідження» (тварини з діагнозами в згорнутих групах) і «Діагнози» (плоский, для фільтрів) ──
-  var FMT_VERSION = 'v2';
+  var FMT_VERSION = 'v3';
   var STUDY_COLS = ['ID', 'Дата', 'Кличка', 'Вид', 'Порода', 'Вік', 'Вага, кг', 'Стать', 'Власник', 'Ділянки тіла', 'Контраст', 'Діагнози', 'Категорія', 'Локалізація', 'Примітки', 'Висновок', 'Протокол'];
   var STUDY_W = [80, 92, 110, 80, 150, 70, 70, 110, 150, 150, 130, 280, 170, 190, 220, 260, 90];
-  var DX_COLS = ['ID', 'Дата', 'Кличка', 'Вид', 'Порода', 'Власник', '№', 'Діагноз', 'Категорія', 'Локалізація', 'Примітки', 'Протокол'];
-  var DX_W = [80, 92, 110, 80, 150, 150, 50, 280, 170, 200, 240, 90];
+  var DX_COLS = ['ID', 'Дата', 'Кличка', 'Вид', 'Порода', 'Власник', '№', 'Діагноз', 'Категорія', 'Локалізація', 'Примітки', 'Джерело', 'Протокол'];
+  var DX_W = [80, 92, 110, 80, 150, 150, 50, 280, 170, 200, 240, 170, 90];
   var CAT_COLORS = {
     'Загальні / Онкоскринінг': ['#afa9ec', '#26215c'], 'Новоутворення': ['#f0997b', '#4a1b0c'], 'Метастазування': ['#ed93b1', '#4b1528'],
     'Голова та ЦНС': ['#cecbf6', '#3c3489'], 'Хребет та спинний мозок': ['#f4c0d1', '#72243e'], 'Грудна клітка': ['#b5d4f4', '#0c447c'],
@@ -667,12 +667,13 @@
                p.length ? '▸ ' + plDx(p.length) : 'без діагнозів', cats.join(', '), '', '', s.conclusion || '', link]);
       if (p.length) {
         var start = st.length;
-        p.forEach(function (x) { st.push(['', '', '', '', '', '', '', '', '', '', '', '• ' + x.diagnosis, x.category || '', x.location || '', x.notes || '', '', '']); });
+        p.forEach(function (x) { st.push(['', '', '', '', '', '', '', '', '', '', '', (x.source === 'gemini' ? '• ✨ ' : '• ') + x.diagnosis, x.category || '', x.location || '', x.notes || '', '', '']); });
         groups.push([s.id, start, st.length]);
       }
       p.forEach(function (x, i) {
         dx.push([s.id, date !== null ? date : (s.date || ''), s.patientName || '', s.species || '', s.breed || '', s.owner || '',
-                 x.shortId || ('D-' + (i + 1)), x.diagnosis, x.category || '', x.location || '', x.notes || '', link]);
+                 x.shortId || ('D-' + (i + 1)), x.diagnosis, x.category || '', x.location || '', x.notes || '',
+                 x.source === 'gemini' ? '✨ Gemini' + (x.aiModel ? ' · ' + x.aiModel : '') : 'Лікар', link]);
       });
     });
     return { studies: st, dx: dx, groups: groups };
@@ -725,6 +726,8 @@
     R.push({ addConditionalFormatRule: { index: 0, rule: { ranges: [{ sheetId: sidDx, startRowIndex: 1, startColumnIndex: 0, endColumnIndex: DX_COLS.length }],
       booleanRule: { condition: { type: 'CUSTOM_FORMULA', values: [{ userEnteredValue: '=ISEVEN(COUNTUNIQUE($A$2:$A2))' }] }, format: { backgroundColor: rgb('#f3f5f7') } } } } });
     R = R.concat(catRules(sidDx, 8));
+    R.push({ addConditionalFormatRule: { index: 0, rule: { ranges: [{ sheetId: sidDx, startRowIndex: 1, startColumnIndex: 11, endColumnIndex: 12 }],
+      booleanRule: { condition: { type: 'TEXT_STARTS_WITH', values: [{ userEnteredValue: '✨' }] }, format: { backgroundColor: rgb('#eeedfe'), textFormat: { foregroundColor: rgb('#3c3489') } } } } } });
     R.push({ setBasicFilter: { filter: { range: { sheetId: sidDx, startRowIndex: 0, startColumnIndex: 0, endColumnIndex: DX_COLS.length } } } });
     return R;
   }
@@ -769,7 +772,17 @@
     var fmtKey = FMT_VERSION + ':' + ss + ':' + sid + ':' + sidDx;
     if (S.meta.fmt !== fmtKey) {
       try {
-        await gapi(tok, 'POST', EP.sheets + '/spreadsheets/' + ss + ':batchUpdate', { json: { requests: formatRequests(sid, sidDx) } });
+        // попереднє оформлення (старої версії) прибираємо, щоб правила й захист не дублювалися
+        var old = await gapi(tok, 'GET', EP.sheets + '/spreadsheets/' + ss, { query: { fields: 'sheets(properties(sheetId),conditionalFormats,protectedRanges(protectedRangeId,description),basicFilter)' } });
+        var clean = [];
+        (old.sheets || []).forEach(function (sh) {
+          var id = sh.properties.sheetId;
+          if (id !== sid && id !== sidDx) return;
+          for (var k = (sh.conditionalFormats || []).length - 1; k >= 0; k--) clean.push({ deleteConditionalFormatRule: { sheetId: id, index: k } });
+          (sh.protectedRanges || []).forEach(function (pr) { if (/Журналу КТ/.test(pr.description || '')) clean.push({ deleteProtectedRange: { protectedRangeId: pr.protectedRangeId } }); });
+          if (sh.basicFilter) clean.push({ clearBasicFilter: { sheetId: id } });
+        });
+        await gapi(tok, 'POST', EP.sheets + '/spreadsheets/' + ss + ':batchUpdate', { json: { requests: clean.concat(formatRequests(sid, sidDx)) } });
         S.meta.fmt = fmtKey;
       } catch (e) { console.warn('Оформлення таблиці не застосовано:', e); }
     }
