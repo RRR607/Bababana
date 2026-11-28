@@ -4,7 +4,7 @@
  * • Ключ застосунку (Client ID з файлу client_secret_….json, тип «Web application») зберігається
  *   в localStorage цього браузера. Client secret сайту не потрібен і ніде не зберігається.
  * • Вхід — Google Identity Services, доступ лише drive.file (сайт бачить тільки свої файли).
- *   Токен доступу живе ≈1 год і зберігається лише в sessionStorage (зникає з закриттям вкладки).
+ *   Токен доступу живе ≈1 год (localStorage, лише до свого строку дії); далі вхід повторюється одним кліком.
  * • Дані журналу — у localStorage браузера; вкладені файли до «Зберегти» — в IndexedDB.
  * • «💾 Зберегти» (Ctrl+S): отримати зміни інших комп'ютерів → вивантажити заключення →
  *   додати свої зміни в чергу («Журнал змін» у таблиці) → оновити огляд. Перемагає пізніше збереження.
@@ -21,8 +21,10 @@
   var EP = BASE
     ? { drive: BASE + '/drive/v3', upload: BASE + '/upload/drive/v3', sheets: BASE + '/v4' }
     : { drive: 'https://www.googleapis.com/drive/v3', upload: 'https://www.googleapis.com/upload/drive/v3', sheets: 'https://sheets.googleapis.com/v4' };
+  EP.token = BASE ? BASE + '/token' : 'https://oauth2.googleapis.com/token';
+  EP.revoke = BASE ? BASE + '/revoke' : 'https://oauth2.googleapis.com/revoke';
   var SCOPE = 'https://www.googleapis.com/auth/drive.file';
-  var KEY = { client: 'ctGoogleClient', state: 'ctSyncState', token: 'ctGoogleToken', backups: 'ctBackups', skip: 'ctGoogleSkip' };
+  var KEY = { client: 'ctGoogleClient', state: 'ctSyncState', token: 'ctGoogleToken', refresh: 'ctGoogleRefresh', backups: 'ctBackups', skip: 'ctGoogleSkip' };
   var ROOT_NAME = 'Журнал КТ', SHEET_TITLE = 'Журнал КТ-досліджень', PROTOCOLS = 'Протоколи';
   var TAB_STUDIES = 'Дослідження', TAB_DX = 'Діагнози', TAB_LOG = 'Журнал змін';
   var LOG_HEADERS = ['Збережено', "Комп'ютер", 'ID', 'Дія', 'Дані'];
@@ -154,7 +156,7 @@
   // ── вхід у Google ─────────────────────────────────────────────────────
   function cachedToken() {
     try {
-      var t = JSON.parse(sessionStorage.getItem(KEY.token) || 'null');
+      var t = JSON.parse(localStorage.getItem(KEY.token) || 'null');
       if (t && t.exp > Date.now() + 60000) return t.token;
     } catch (e) {}
     return null;
@@ -162,40 +164,107 @@
   function NeedLogin() { this.message = 'Потрібно увійти в Google'; }
   NeedLogin.prototype = Object.create(Error.prototype);
 
+  function storeAccess(resp) {
+    localStorage.setItem(KEY.token, JSON.stringify({ token: resp.access_token, exp: Date.now() + (resp.expires_in || 3600) * 1000 }));
+    S.meta.consented = true; saveState();
+    return resp.access_token;
+  }
+  function remembering() { var c = client(); return !!(c && c.remember && c.client_secret); }
+  function refreshToken() { return localStorage.getItem(KEY.refresh); }
+
+  function tokenCall(params) {
+    var body = Object.keys(params).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]); }).join('&');
+    return fetch(EP.token, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          if (!r.ok || j.error) { var e = new Error(explain(j.error_description || j.error || ('HTTP ' + r.status))); e.code = j.error; throw e; }
+          return j;
+        });
+      });
+  }
+
+  /* Постійний вхід: тихо оновлює доступ refresh-токеном, без вікон і кліків. */
+  var refreshing = null;
+  function silentRefresh() {
+    var c = client(), rt = refreshToken();
+    if (!remembering() || !rt || S.meta.refreshBroken) return Promise.resolve(null);
+    if (!refreshing) {
+      refreshing = tokenCall({ grant_type: 'refresh_token', refresh_token: rt, client_id: c.client_id, client_secret: c.client_secret })
+        .then(function (j) { if (j.refresh_token) localStorage.setItem(KEY.refresh, j.refresh_token); return storeAccess(j); },
+          function (e) {
+            if (e.code === 'invalid_grant') localStorage.removeItem(KEY.refresh); // відкликано — потрібен новий вхід
+            else if (e instanceof TypeError) { S.meta.refreshBroken = true; saveState(); } // браузер не пускає — звичайний вхід
+            console.warn('[ct] тихе оновлення входу не вдалося:', e.message);
+            return null;
+          })
+        .then(function (t) { refreshing = null; return t; });
+    }
+    return refreshing;
+  }
+
   /* interactive=true лише з обробника кліку: Google відкриває вікно входу. */
   function getToken(interactive) {
     var t = cachedToken();
     if (t) return Promise.resolve(t);
-    if (!interactive) return Promise.reject(new NeedLogin());
+    return silentRefresh().then(function (rt) {
+      if (rt) return rt;
+      if (!interactive) throw new NeedLogin();
+      return popupLogin();
+    });
+  }
+
+  function popupLogin() {
     var c = client();
     if (!c || !c.client_id) return Promise.reject(new Error('Ключ Google не налаштовано.'));
     if (!(window.google && google.accounts && google.accounts.oauth2)) {
       return Promise.reject(new Error('Не завантажилась бібліотека входу Google — перевірте інтернет і оновіть сторінку.'));
     }
+    var errCb = function (reject) {
+      return function (err) {
+        var t = (err && err.type) || '';
+        reject(new Error(t === 'popup_closed' ? 'Вікно входу Google закрито.' :
+          t === 'popup_failed_to_open' ? 'Браузер заблокував вікно входу Google — дозвольте спливні вікна для цього сайту.' : explain(t || 'помилка входу')));
+      };
+    };
+    if (remembering() && !S.meta.refreshBroken) {
+      // Код авторизації → access + refresh токени (одноразово; далі все автоматично).
+      return new Promise(function (resolve, reject) {
+        google.accounts.oauth2.initCodeClient({
+          client_id: c.client_id, scope: SCOPE, ux_mode: 'popup', select_account: !S.meta.email,
+          login_hint: S.meta.email || undefined,
+          callback: function (resp) {
+            if (!resp || resp.error || !resp.code) { reject(new Error(explain((resp && (resp.error_description || resp.error)) || 'вхід скасовано'))); return; }
+            tokenCall({ grant_type: 'authorization_code', code: resp.code, client_id: c.client_id, client_secret: c.client_secret, redirect_uri: 'postmessage' })
+              .then(function (j) {
+                if (j.refresh_token) localStorage.setItem(KEY.refresh, j.refresh_token);
+                else if (!refreshToken()) toast('Google не видав постійний вхід. Натисніть «Google → Вийти з Google», потім «Зберегти» ще раз.', 'warn');
+                resolve(storeAccess(j));
+              }, function (e) {
+                if (e instanceof TypeError) { S.meta.refreshBroken = true; saveState(); reject(new Error('Браузер не дозволив постійний вхід — натисніть «Зберегти» ще раз (звичайний вхід).')); }
+                else reject(e);
+              });
+          },
+          error_callback: errCb(reject)
+        }).requestCode();
+      });
+    }
     return new Promise(function (resolve, reject) {
-      var tc = google.accounts.oauth2.initTokenClient({
-        client_id: c.client_id,
-        scope: SCOPE,
+      google.accounts.oauth2.initTokenClient({
+        client_id: c.client_id, scope: SCOPE,
         callback: function (resp) {
           if (!resp || resp.error) { reject(new Error(explain((resp && (resp.error_description || resp.error)) || 'вхід скасовано'))); return; }
-          sessionStorage.setItem(KEY.token, JSON.stringify({ token: resp.access_token, exp: Date.now() + (resp.expires_in || 3600) * 1000 }));
-          S.meta.consented = true; saveState();
-          resolve(resp.access_token);
+          resolve(storeAccess(resp));
         },
-        error_callback: function (err) {
-          var t = (err && err.type) || '';
-          reject(new Error(t === 'popup_closed' ? 'Вікно входу Google закрито.' :
-            t === 'popup_failed_to_open' ? 'Браузер заблокував вікно входу Google — дозвольте спливні вікна для цього сайту.' : explain(t || 'помилка входу')));
-        }
-      });
-      tc.requestAccessToken({ prompt: S.meta.consented ? '' : 'consent', login_hint: S.meta.email || undefined });
+        error_callback: errCb(reject)
+      }).requestAccessToken({ prompt: S.meta.consented ? '' : 'consent', login_hint: S.meta.email || undefined });
     });
   }
   function logout() {
-    var t = cachedToken();
-    sessionStorage.removeItem(KEY.token);
-    if (t && window.google && google.accounts && google.accounts.oauth2) google.accounts.oauth2.revoke(t, function () {});
-    S.meta.consented = false; saveState();
+    var t = cachedToken(), rt = refreshToken();
+    localStorage.removeItem(KEY.token); localStorage.removeItem(KEY.refresh);
+    var tok = rt || t;
+    if (tok) fetch(EP.revoke + '?token=' + encodeURIComponent(tok), { method: 'POST', mode: 'no-cors' }).catch(function () {});
+    S.meta.consented = false; S.meta.refreshBroken = false; saveState();
   }
 
   function explain(msg) {
@@ -228,7 +297,7 @@
     var body = o.body;
     if (o.json !== undefined) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(o.json); }
     return fetch(url + qs(o.query), { method: method, headers: headers, body: body }).then(function (r) {
-      if (r.status === 401) { sessionStorage.removeItem(KEY.token); throw new AuthExpired(); }
+      if (r.status === 401) { localStorage.removeItem(KEY.token); throw new AuthExpired(); }
       if (r.status === 404) { var e = new Error('не знайдено'); e.notFound = true; throw e; }
       if (!r.ok) return r.text().then(function (t) {
         var m = t;
@@ -579,7 +648,11 @@
   function save() {
     if (!client()) { openSetup(); return Promise.resolve(); }
     busy = true; render();
-    var tokP = getToken(true); // одразу в обробнику кліку — інакше браузер заблокує вікно входу
+    // Вікно входу треба відкрити синхронно в обробнику кліку, інакше браузер його заблокує.
+    var tokP = cachedToken() ? Promise.resolve(cachedToken())
+      : (remembering() && refreshToken() && !S.meta.refreshBroken)
+        ? silentRefresh().then(function (t) { if (t) return t; throw new Error('Постійний вхід більше не діє — натисніть «Зберегти» ще раз, щоб увійти в Google.'); })
+        : popupLogin();
     return enqueue(function () {
       return tokP.then(function (tok) { return run(tok, true); });
     }).then(function (rep) {
@@ -596,7 +669,7 @@
   }
 
   function pullQuiet() {
-    if (!client() || !cachedToken()) return;
+    if (!client() || !(cachedToken() || (remembering() && refreshToken()))) return;
     busy = true; render();
     enqueue(function () { return getToken(false).then(function (tok) { return run(tok, false); }); })
       .then(function (rep) { lastError = null; if (rep.pulled) toast('Отримано змін з інших комп\'ютерів: ' + rep.pulled, 'ok'); },
@@ -680,6 +753,7 @@
         '<dt style="color:var(--muted)">Акаунт</dt><dd style="margin:0">' + esc(S.meta.email || (cachedToken() ? 'вхід виконано' : 'ще не входили в цій вкладці')) + '</dd>' +
         '<dt style="color:var(--muted)">Остання синхронізація</dt><dd style="margin:0">' + (S.meta.lastSync ? new Date(S.meta.lastSync).toLocaleString('uk-UA') : '—') + '</dd>' +
         '<dt style="color:var(--muted)">Не збережено в Google</dt><dd style="margin:0">' + n + '</dd>' +
+        '<dt style="color:var(--muted)">Постійний вхід</dt><dd style="margin:0">' + (remembering() && refreshToken() ? 'увімкнено' : remembering() ? 'увімкнеться після «Зберегти»' : 'вимкнено — «Змінити ключ», щоб увімкнути') + '</dd>' +
         '<dt style="color:var(--muted)">Client ID</dt><dd style="margin:0;word-break:break-all;font-size:12.5px">' + esc(c.client_id) + '</dd>' +
         (lastError ? '<dt style="color:var(--danger)">Помилка</dt><dd style="margin:0;color:var(--danger)">' + esc(lastError) + '</dd>' : '') +
         '</dl>' +
@@ -725,10 +799,13 @@
       '<li>Завантажте JSON-файл ключа й оберіть його нижче.</li></ol></details>' +
       '<label class="field"><span>Файл ключа (client_secret_….json)</span><input type="file" id="ctKeyFile" accept=".json,application/json"></label>' +
       '<label class="field"><span>…або Client ID вручну</span><input type="text" id="ctClientId" placeholder="….apps.googleusercontent.com" autocomplete="off"></label>' +
+      '<label class="field"><span>Client secret (з того самого файлу)</span><input type="password" id="ctClientSecret" autocomplete="off"></label>' +
+      '<label style="display:flex;gap:8px;align-items:flex-start;font-size:14px;cursor:pointer"><input type="checkbox" id="ctRemember" checked style="width:auto;min-height:0;margin-top:3px">' +
+      '<span><b>Пам\'ятати вхід на цьому комп\'ютері</b> — Google більше не питатиме, сайт сам оновлює доступ і при відкритті отримує зміни. Не вмикайте на чужих і спільних комп\'ютерах.</span></label>' +
       '<p class="ct-setup-msg" style="margin:0;font-size:13.5px"></p>' +
       '<div class="form-buttons"><button type="button" id="ctSetupGo" class="primary-ct">Зберегти ключ і увійти в Google</button>' +
       '<button type="button" id="ctSetupSkip">Поки що без Google</button></div>' +
-      '<p class="hint" style="margin:0">Ключ зберігається лише в цьому браузері (localStorage). Client secret сайту не потрібен і не зберігається.</p>';
+      '<p class="hint" style="margin:0">Ключ зберігається лише в цьому браузері (localStorage). Client secret потрібен тільки для постійного входу.</p>';
   }
 
   function bindForm(body, close) {
@@ -742,6 +819,7 @@
         var w = j.web || j;
         if (!w.client_id) throw new Error('у файлі немає client_id');
         body.querySelector('#ctClientId').value = w.client_id;
+        body.querySelector('#ctClientSecret').value = w.client_secret || '';
         var origins = w.javascript_origins || [];
         if (origins.length && origins.indexOf(location.origin) === -1) say('Увага: у ключі немає адреси ' + location.origin + ' серед «Authorized JavaScript origins» — вхід не спрацює, доки її не додати.', true);
         else say('Ключ прочитано.', false);
@@ -750,9 +828,15 @@
     body.querySelector('#ctSetupGo').addEventListener('click', function () {
       var id = body.querySelector('#ctClientId').value.trim();
       if (!/\.apps\.googleusercontent\.com$/.test(id)) { say('Client ID має закінчуватися на .apps.googleusercontent.com', true); return; }
+      var secret = body.querySelector('#ctClientSecret').value.trim();
+      var remember = body.querySelector('#ctRemember').checked;
+      if (remember && !secret) { say('Для постійного входу потрібен Client secret — оберіть JSON-файл ключа або вимкніть галочку.', true); return; }
       var prev = client();
-      if (prev && prev.client_id !== id) { sessionStorage.removeItem(KEY.token); S.meta.consented = false; }
-      localStorage.setItem(KEY.client, JSON.stringify({ client_id: id, savedAt: new Date().toISOString() }));
+      if (prev && prev.client_id !== id) { localStorage.removeItem(KEY.token); localStorage.removeItem(KEY.refresh); S.meta.consented = false; }
+      if (remember && !refreshToken()) localStorage.removeItem(KEY.token); // щоб одразу отримати постійний вхід
+      if (!remember) localStorage.removeItem(KEY.refresh);
+      S.meta.refreshBroken = false; saveState();
+      localStorage.setItem(KEY.client, JSON.stringify({ client_id: id, client_secret: remember ? secret : undefined, remember: remember, savedAt: new Date().toISOString() }));
       localStorage.removeItem(KEY.skip);
       close(); render();
       save(); // вхід (у цьому ж кліку) + перша синхронізація
