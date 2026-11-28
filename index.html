@@ -8,7 +8,7 @@
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230e6a87'/%3E%3Ctext x='16' y='21' font-family='Arial' font-size='13' font-weight='700' fill='white' text-anchor='middle'%3EКТ%3C/text%3E%3C/svg%3E">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="sync.js?v=2026-11-28b"></script>
+<script src="sync.js?v=2026-11-28c"></script>
 <style>
 :root {
   --bg:#f3f5f7; --surface:#fff; --surface-2:#f7f9fa; --border:#dfe4e8; --border-strong:#c5cdd4;
@@ -76,6 +76,15 @@ button.small { min-height:34px; padding:6px 12px; }
 .chip button:hover { background:rgba(14,106,135,.14); }
 .form-actions { grid-column:1 / -1; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding-top:4px; border-top:1px solid var(--border); margin-top:2px; padding-top:12px; }
 .form-actions .hint { margin:0; }
+/* кольорові групи форми: синій — пацієнт, сірий — облік, бірюзовий — дослідження */
+.f-blue > span:first-child, .f-blue > label { color:#185fa5 !important; }
+.f-gray > span:first-child, .f-gray > label { color:#5f5e5a !important; }
+.f-teal > span:first-child, .f-teal > label { color:#0f6e56 !important; }
+.f-blue input, .f-blue select { border-left:4px solid #378add; background-color:#f3f8fd; }
+.f-gray input, .f-gray select { border-left:4px solid #888780; background-color:#f7f6f2; }
+.f-teal input, .f-teal select { border-left:4px solid #1d9e75; background-color:#f0faf6; }
+input[type="date"] { min-width:0; max-width:100%; -webkit-appearance:none; appearance:none; display:block; }
+.field, .chips-input, .contrast-block { min-width:0; }
 .form-buttons { display:flex; gap:8px; flex-wrap:wrap; }
 .row-btns { white-space:nowrap; }
 .row-btns button { margin-right:4px; }
@@ -218,18 +227,18 @@ div:has(> #__pwdInput) > p { font-weight:600 !important; color:var(--text) !impo
 <section id="study-form-section">
   <div class="section-head"><h2 id="studyFormTitle">Нове дослідження</h2></div>
   <form id="newStudyForm" novalidate>
-    <label class="field"><span>ID дослідження <span class="req">*</span></span>
+    <label class="field f-gray"><span>ID дослідження <span class="req">*</span></span>
       <input type="text" id="studyIdInput" name="studyId" placeholder="напр. CT-0001" required autocomplete="off"></label>
-    <label class="field"><span>Кличка <span class="req">*</span></span>
+    <label class="field f-blue"><span>Кличка <span class="req">*</span></span>
       <input type="text" name="patientName" placeholder="Кличка" required autocomplete="off"></label>
-    <label class="field"><span>Вид <span class="req">*</span></span>
+    <label class="field f-blue"><span>Вид <span class="req">*</span></span>
     <select name="species" required>
       <option value="">Оберіть вид</option>
       <option>Собака</option><option>Кіт</option><option>Кішка</option><option>Кролик</option>
       <option>Мурчак</option><option>Пацюк</option><option>Птах</option><option>Рептилія</option>
       <option>Змія</option><option>Інше</option>
     </select></label>
-    <label class="field"><span>Порода <span class="req">*</span></span>
+    <label class="field f-blue"><span>Порода <span class="req">*</span></span>
     <input type="text" name="breed" id="breedInput" class="pick-input" placeholder="Оберіть…" readonly autocomplete="off"
            onclick="openBreedPicker()"
            onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openBreedPicker();}"></label>
@@ -252,20 +261,20 @@ div:has(> #__pwdInput) > p { font-weight:600 !important; color:var(--text) !impo
       <option value="Сіамська"></option><option value="Тайська"></option><option value="Перська"></option>
       <option value="Сибірська"></option><option value="Російська блакитна"></option><option value="Інше"></option>
     </datalist>
-    <label class="field"><span>Вік <span class="req">*</span></span>
+    <label class="field f-blue"><span>Вік <span class="req">*</span></span>
       <input type="text" name="age" placeholder="напр. 5 р" required autocomplete="off"></label>
-    <label class="field"><span>Вага, кг <span class="req">*</span></span>
+    <label class="field f-blue"><span>Вага, кг <span class="req">*</span></span>
       <input type="text" name="weight" inputmode="decimal" placeholder="напр. 12,5" required autocomplete="off"></label>
-    <label class="field"><span>Стать <span class="req">*</span></span>
+    <label class="field f-blue"><span>Стать <span class="req">*</span></span>
     <select name="sex" required>
       <option value="">Оберіть стать</option><option>Самець</option><option>Самка</option>
       <option>Самець (кастрований)</option><option>Самка (стерилізована)</option><option>Невідомо</option>
     </select></label>
-    <label class="field"><span>Власник <span class="req">*</span></span>
+    <label class="field f-gray"><span>Власник <span class="req">*</span></span>
       <input type="text" name="owner" placeholder="ПІБ власника" required autocomplete="off"></label>
-    <label class="field"><span>Дата <span class="req">*</span></span>
+    <label class="field f-gray"><span>Дата <span class="req">*</span></span>
       <input type="date" name="date" required></label>
-    <div class="chips-input">
+    <div class="chips-input f-teal">
       <label for="bodyPartInput">Ділянка тіла <span class="req">*</span></label>
       <div class="chips-row">
         <input type="text" id="bodyPartInput" class="pick-input" placeholder="Оберіть…" readonly autocomplete="off"
@@ -281,7 +290,7 @@ div:has(> #__pwdInput) > p { font-weight:600 !important; color:var(--text) !impo
       </div>
       <div class="chips" id="bodyPartChips"></div>
     </div>
-    <div class="contrast-block">
+    <div class="contrast-block f-teal">
       <label for="contrastInput">Контраст <span class="req">*</span></label>
       <input type="text" id="contrastInput" name="contrastValue" class="pick-input" value="Без контрастування" readonly autocomplete="off"
              onclick="openContrastPicker()"
