@@ -8,7 +8,7 @@
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230e6a87'/%3E%3Ctext x='16' y='21' font-family='Arial' font-size='13' font-weight='700' fill='white' text-anchor='middle'%3EКТ%3C/text%3E%3C/svg%3E">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="sync.js?v=2026-11-28p"></script>
+<script src="sync.js?v=2026-11-28q"></script>
 <style>
 :root {
   --bg:#f3f5f7; --surface:#fff; --surface-2:#f7f9fa; --border:#dfe4e8; --border-strong:#c5cdd4;
@@ -180,6 +180,8 @@ mark { background:#ffe58a; color:inherit; padding:0 2px; border-radius:2px; }
 .detail-block.grp-dx { margin-top:10px; }
 .detail-block.grp-dx > h3 { font-size:13px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:#412402; margin-bottom:8px; }
 .dx-code { font-weight:700; color:#854f0b; margin-right:4px; }
+.ai-tag { display:inline-block; margin-left:4px; padding:1px 7px; border-radius:999px; background:#eeedfe; color:#3c3489; border:1px solid #cecbf6; font-size:11px; font-weight:600; vertical-align:1px; cursor:help; white-space:nowrap; }
+.ai-mini { font-size:11px; margin-right:3px; cursor:help; }
 .dx-meta { color:var(--muted); font-size:13px; }
 .detail-block > h3 { margin-bottom:10px; }
 .pathology-list { list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:6px; }
@@ -657,7 +659,7 @@ function studyMatchesFilters(study) {
   if (all.indexOf(q) !== -1) return true;
   if (Array.isArray(study.pathologies)) {
     return study.pathologies.some(function(p) {
-      return [p.shortId, p.diagnosis, p.category, p.location, p.notes].filter(Boolean).join(' ').toLowerCase().indexOf(q) !== -1;
+      return [p.shortId, p.diagnosis, p.category, p.location, p.notes, p.source === 'gemini' ? 'gemini ✨' : ''].filter(Boolean).join(' ').toLowerCase().indexOf(q) !== -1;
     });
   }
   return false;
@@ -720,7 +722,7 @@ function renderStudiesTable() {
     var dx;
     if (pc > 0) {
       var lines = study.pathologies.map(function(p) {
-        return '<span class="dx-line">' + highlight(p.diagnosis, searchQuery) + '</span>';
+        return '<span class="dx-line">' + (p.source === 'gemini' ? '<span class="ai-mini" title="' + escapeHtml(aiTitle(p)) + '">✨</span>' : '') + highlight(p.diagnosis, searchQuery) + '</span>';
       }).join('');
       dx = '<div class="dx-badge-row"><span class="' + bClass + '">' + pc + '</span></div><div class="dx-list">' + lines + '</div>';
     } else dx = '<span class="' + bClass + '">0</span> —';
@@ -799,7 +801,7 @@ function renderDetailInner() {
     study.pathologies.forEach(function(p, idx) {
       var li = document.createElement('li');
       li.innerHTML = '<span><span class="dx-code">' + escapeHtml(p.shortId || ('D-' + (idx + 1))) + '</span> <strong>' + highlight(escapeHtml(p.diagnosis || ''), searchQuery) + '</strong> ' +
-        (p.category ? categoryTag(p.category) : '') +
+        (p.category ? categoryTag(p.category) : '') + aiTag(p) +
         (p.location ? ' <span class="dx-meta">· ' + highlight(escapeHtml(p.location), searchQuery) + '</span>' : '') +
         (p.notes ? ' <span class="dx-meta">· ' + highlight(escapeHtml(p.notes), searchQuery) + '</span>' : '') + '</span>' +
         '<button class="danger delete-pathology" data-study-id="' + escapeHtml(study.id) + '" data-pathology-id="' + escapeHtml(p.id) + '">Видалити</button>';
@@ -809,6 +811,13 @@ function renderDetailInner() {
   updateProtocolFileUI();
 }
 
+function aiTitle(p) {
+  var d = p.aiAt ? new Date(p.aiAt) : null;
+  return 'Згенеровано Gemini' + (p.aiModel ? ' (' + p.aiModel + ')' : '') + (d && !isNaN(d) ? ', ' + d.toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+}
+function aiTag(p) {
+  return p && p.source === 'gemini' ? ' <span class="ai-tag" title="' + escapeHtml(aiTitle(p)) + '">✨ Gemini</span>' : '';
+}
 function formatFileSize(bytes) {
   if (bytes < 1024) return bytes + ' Б';
   if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' КБ';
@@ -1576,13 +1585,15 @@ async function geminiDiagnoses(text, onRetry) {
   var j = parseGeminiJson(txt);
   return normalizeAiItems(Array.isArray(j) ? j : j.diagnoses);
 }
-function addPathologiesToStudy(st, items) {
+function addPathologiesToStudy(st, items, model) {
   if (!st.pathologies) st.pathologies = [];
+  var aiAt = new Date().toISOString(), aiModel = model || geminiLastModel || 'gemini';
   var n = 0;
   items.forEach(function(it) {
     if (st.pathologies.some(function(p) { return p.diagnosis === it.diagnosis && (p.location || '') === (it.location || ''); })) return;
     st.pathologies.push({ id: Date.now().toString(36) + Math.random().toString(36).substr(2, 5), shortId: 'D-' + (st.pathologies.length + 1),
-                          category: it.category || diagnosisCategory(it.diagnosis), diagnosis: it.diagnosis, location: it.location || '', notes: it.notes || '' });
+                          category: it.category || diagnosisCategory(it.diagnosis), diagnosis: it.diagnosis, location: it.location || '', notes: it.notes || '',
+                          source: 'gemini', aiModel: aiModel, aiAt: aiAt });
     n++;
   });
   return n;
@@ -1616,7 +1627,7 @@ function runPendingAi(text) {
       if (job.targetId) { // дослідження вже створено, поки Gemini думав
         var st = studies.filter(function(x) { return x.id === job.targetId; })[0];
         if (st && job.status === 'done' && job.items.length) {
-          var n = addPathologiesToStudy(st, job.items); saveStudies(); renderStudiesTable(); renderDetail();
+          var n = addPathologiesToStudy(st, job.items, job.model); saveStudies(); renderStudiesTable(); renderDetail();
           notify('Gemini: додано діагнозів до ' + st.id + ': ' + n);
         } else if (job.status === 'error') uiAlert('Gemini не зміг визначити діагнози для ' + job.targetId + ': ' + job.error + '\nДодайте їх вручну.');
       } else if (pendingAi === job && pendingProtocolFile) setPendingProtocol(pendingProtocolFile);
@@ -2049,7 +2060,7 @@ function addStudy(e) {
   setPendingProtocol(null);
   if (ai) {
     if (ai.status === 'done' && ai.items && ai.items.length) {
-      var na = addPathologiesToStudy(newStudy, ai.items);
+      var na = addPathologiesToStudy(newStudy, ai.items, ai.model);
       saveStudies();
       notify('Gemini: додано діагнозів до ' + newStudy.id + ': ' + na);
     } else if (ai.status === 'loading') ai.targetId = newStudy.id; // додамо, коли Gemini відповість
