@@ -1,0 +1,1461 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Журнал КТ-досліджень (ветеринарія)</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230e6a87'/%3E%3Ctext x='16' y='21' font-family='Arial' font-size='13' font-weight='700' fill='white' text-anchor='middle'%3EКТ%3C/text%3E%3C/svg%3E">
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script src="sync.js"></script>
+<style>
+:root {
+  --bg:#f3f5f7; --surface:#fff; --surface-2:#f7f9fa; --border:#dfe4e8; --border-strong:#c5cdd4;
+  --text:#18212b; --muted:#56626e; --accent:#0e6a87; --accent-hover:#0b566e; --accent-weak:#e7f2f6;
+  --danger:#b42318; --danger-weak:#fdecea; --ok:#146c43; --ok-weak:#e6f4ec; --warn-weak:#fff6d6;
+  --radius:10px; --radius-sm:7px; --shadow:0 1px 2px rgba(16,24,40,.05),0 1px 3px rgba(16,24,40,.06);
+  --ring:0 0 0 3px rgba(14,106,135,.25);
+}
+* { box-sizing:border-box; }
+html { -webkit-text-size-adjust:100%; }
+body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif; font-size:15px; line-height:1.45; color:var(--text); background:var(--bg); }
+h1,h2,h3 { margin:0; font-weight:600; letter-spacing:-.01em; color:var(--text); }
+h1 { font-size:19px; } h2 { font-size:17px; } h3 { font-size:15px; }
+.hidden { display:none !important; }
+
+/* ── Header ── */
+.app-header { position:sticky; top:0; z-index:50; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:12px 24px; background:var(--surface); border-bottom:1px solid var(--border); }
+.app-title { display:flex; align-items:center; gap:10px; }
+.app-logo { width:30px; height:30px; border-radius:8px; background:var(--accent); color:#fff; display:grid; place-items:center; font-size:12px; font-weight:700; letter-spacing:.02em; }
+.app-title small { display:block; font-size:12px; color:var(--muted); font-weight:400; }
+.toolbar { display:flex; gap:8px; flex-wrap:wrap; }
+main { max-width:1360px; margin:0 auto; padding:20px 24px 40px; display:flex; flex-direction:column; gap:16px; }
+
+/* ── Cards ── */
+section { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); box-shadow:var(--shadow); padding:18px 20px; }
+.section-head { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:14px; flex-wrap:wrap; }
+.hint { margin:10px 0 0; color:var(--muted); font-size:13px; }
+#resultCount { margin:0; font-size:13px; color:var(--muted); }
+
+/* ── Controls ── */
+input,select { font:inherit; font-size:14px; color:var(--text); background:var(--surface); border:1px solid var(--border-strong); border-radius:var(--radius-sm); padding:8px 10px; min-height:38px; width:100%; transition:border-color .15s,box-shadow .15s; }
+select { cursor:pointer; -webkit-appearance:none; appearance:none; padding-right:30px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5l3 3 3-3' fill='none' stroke='%2356626e' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat:no-repeat; background-position:right 10px center; }
+input::placeholder { color:#7a8591; opacity:1; }
+input:hover,select:hover { border-color:#9aa6b1; }
+input:focus,select:focus { outline:none; border-color:var(--accent); box-shadow:var(--ring); }
+.pick-input { cursor:pointer !important; user-select:none; padding-right:30px; text-overflow:ellipsis;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5l3 3 3-3' fill='none' stroke='%2356626e' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat:no-repeat; background-position:right 10px center; }
+.pick-input:hover { border-color:var(--accent) !important; background-color:var(--accent-weak) !important; }
+
+button { font:inherit; font-size:14px; font-weight:500; min-height:38px; padding:8px 14px; border-radius:var(--radius-sm); cursor:pointer; border:1px solid var(--border-strong); background:var(--surface); color:var(--text); white-space:nowrap; transition:background .15s,border-color .15s,color .15s; }
+button:hover { background:var(--surface-2); border-color:#9aa6b1; }
+button:active { transform:translateY(1px); }
+button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+button[type="submit"], #dxDoneBtn, #pickerDoneBtn, #attachProtocolBtn { background:var(--accent); border-color:var(--accent); color:#fff; }
+button[type="submit"]:hover, #dxDoneBtn:hover, #pickerDoneBtn:hover, #attachProtocolBtn:hover { background:var(--accent-hover); border-color:var(--accent-hover); }
+button.danger { color:var(--danger); border-color:#efc2bd; background:var(--surface); }
+button.danger:hover { background:var(--danger-weak); border-color:var(--danger); }
+button.small { min-height:34px; padding:6px 12px; }
+.delete-study, .delete-pathology { min-height:32px; padding:5px 10px; font-size:13px; }
+
+/* ── New study form ── */
+#newStudyForm { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:12px 14px; align-items:start; margin:0; }
+.field { display:flex; flex-direction:column; gap:5px; min-width:0; }
+.field > span, .chips-input > label, .contrast-block > label { font-size:12.5px; font-weight:500; color:var(--muted); }
+.req { color:var(--danger); }
+.chips-input, .contrast-block { display:flex; flex-direction:column; gap:5px; min-width:0; }
+.chips-row { display:flex; }
+.chips { display:flex; gap:4px; flex-wrap:wrap; }
+.chips:empty { display:none; }
+.chip { display:inline-flex; align-items:center; gap:2px; background:var(--accent-weak); color:var(--accent-hover); border:1px solid #c4dfe8; border-radius:999px; padding:1px 4px 1px 9px; font-size:12.5px; font-weight:500; }
+.chip button { min-height:22px; width:22px; padding:0; border:none; background:transparent; color:var(--accent-hover); font-size:15px; line-height:1; border-radius:50%; }
+.chip button:hover { background:rgba(14,106,135,.14); }
+.form-actions { grid-column:1 / -1; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding-top:4px; border-top:1px solid var(--border); margin-top:2px; padding-top:12px; }
+.form-actions .hint { margin:0; }
+.form-buttons { display:flex; gap:8px; flex-wrap:wrap; }
+.row-btns { white-space:nowrap; }
+.row-btns button { margin-right:4px; }
+.edit-study { min-height:32px; padding:5px 10px; font-size:13px; }
+.invalid, .invalid.pick-input { border-color:var(--danger) !important; box-shadow:0 0 0 3px rgba(180,35,24,.14) !important; }
+#study-form-section.editing { border-top:3px solid #d4a72c; }
+.protocol-file-status { font-size:13px; margin-top:6px; }
+.protocol-file-status.ok { color:var(--ok); } .protocol-file-status.wait { color:#7a5800; }
+.ui-dialog .dx-modal { width:440px; }
+.ui-dialog .ui-body { padding:16px 18px; display:flex; flex-direction:column; gap:12px; }
+.ui-dialog .ui-msg { margin:0; white-space:pre-line; font-size:14.5px; }
+.ui-dialog .ui-hint { margin:0; font-size:12.5px; color:var(--muted); }
+.ui-dialog .ui-err { margin:0; font-size:13px; color:var(--danger); }
+
+/* ── Filters ── */
+.search-box { display:grid; grid-template-columns:minmax(220px,2fr) repeat(auto-fit,minmax(140px,1fr)); gap:8px; margin-bottom:14px; }
+.search-wrap { position:relative; }
+.search-wrap input { padding-left:34px; }
+.search-wrap::before { content:""; position:absolute; left:11px; top:50%; width:14px; height:14px; transform:translateY(-50%); pointer-events:none;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2356626e' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-3.5-3.5'/%3E%3C/svg%3E") no-repeat center; }
+
+/* ── Table ── */
+.table-wrap { overflow:auto; max-height:70vh; border:1px solid var(--border); border-radius:var(--radius-sm); }
+table { width:100%; border-collapse:separate; border-spacing:0; font-size:14px; }
+th,td { padding:9px 12px; text-align:left; vertical-align:top; border-bottom:1px solid var(--border); }
+th { position:sticky; top:0; z-index:1; background:var(--surface-2); color:var(--muted); font-size:12.5px; font-weight:600; white-space:nowrap; }
+tbody tr { cursor:pointer; transition:background .1s; }
+tbody tr:last-child td { border-bottom:none; }
+tbody tr:hover { background:#f5f9fb; }
+tr.selected { background:var(--accent-weak) !important; box-shadow:inset 3px 0 0 var(--accent); }
+td:nth-child(6) { white-space:nowrap; }
+td:nth-child(2) { white-space:nowrap; font-variant-numeric:tabular-nums; }
+.id-cell { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-weight:600; color:var(--accent-hover); white-space:nowrap; font-size:13.5px; }
+.dx-cell { min-width:200px; } .dx-badge-row { margin-bottom:5px; }
+.dx-list { display:flex; flex-direction:column; gap:3px; }
+.dx-line { display:block; padding:2px 8px; border-left:2px solid #d4a72c; background:var(--warn-weak); border-radius:3px; font-size:13px; }
+.badge { display:inline-block; min-width:22px; text-align:center; background:var(--accent); color:#fff; border-radius:999px; padding:1px 8px; font-size:12px; font-weight:600; }
+.badge.zero, .badge.nocontrast { background:#e7eaed; color:var(--muted); }
+.badge.contrast { background:var(--ok-weak); color:var(--ok); }
+mark { background:#ffe58a; color:inherit; padding:0 2px; border-radius:2px; }
+
+/* ── Detail panel ── */
+#detail-panel { border-top:3px solid var(--accent); }
+#studyDetails { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:8px; margin-bottom:20px; }
+#studyDetails p { margin:0; padding:9px 12px; background:var(--surface-2); border:1px solid var(--border); border-radius:var(--radius-sm); font-size:14px; }
+#studyDetails p:nth-child(3) { grid-column:1 / -1; }
+#studyDetails strong { color:var(--muted); font-weight:500; }
+.detail-block { margin-top:20px; }
+.detail-block > h3 { margin-bottom:10px; }
+.pathology-list { list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:6px; }
+.pathology-list li { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:9px 12px; background:var(--surface); border:1px solid var(--border); border-left:3px solid #d4a72c; border-radius:var(--radius-sm); font-size:14px; }
+#newPathologyForm { display:grid; grid-template-columns:minmax(170px,1fr) minmax(240px,2fr) minmax(150px,1fr) minmax(150px,1fr) auto; gap:10px; align-items:start; margin:0; }
+#newPathologyForm > button { align-self:end; }
+.ms-wrap { position:relative; }
+.ms-input { width:100%; }
+.protocol-file-block { margin-top:20px; padding:16px; border:1px dashed var(--border-strong); border-radius:var(--radius); background:var(--surface-2); }
+.protocol-file-block h3 { margin:0 0 10px; }
+.protocol-file-attached { padding:10px 12px; margin-bottom:12px; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-sm); }
+.protocol-file-attached strong { font-size:14px; font-weight:600; color:var(--text); }
+.protocol-file-meta { font-size:12.5px; color:var(--muted); margin-top:2px; }
+.protocol-file-empty { margin-bottom:12px; color:var(--muted); font-size:13.5px; }
+.protocol-file-actions { display:flex; gap:8px; flex-wrap:wrap; }
+
+/* ── Modals ── */
+.dx-overlay { position:fixed; inset:0; z-index:10000; background:rgba(15,23,32,.45); display:flex; align-items:center; justify-content:center; padding:20px; }
+.dx-modal { background:var(--surface); border-radius:12px; width:680px; max-width:100%; max-height:88vh; display:flex; flex-direction:column; box-shadow:0 20px 50px rgba(15,23,32,.25); overflow:hidden; }
+#pickerModal .dx-modal { width:520px; }
+.dx-head { display:flex; align-items:center; justify-content:space-between; padding:14px 18px; border-bottom:1px solid var(--border); }
+.dx-head h3 { font-size:16px; }
+.dx-close { min-height:32px; width:32px; padding:0; border:none; background:transparent; font-size:22px; line-height:1; color:var(--muted); border-radius:6px; }
+.dx-close:hover { background:var(--surface-2); color:var(--text); }
+.dx-search-row { padding:12px 18px; }
+#diagnosisOptions,.dx-options { overflow-y:auto; flex:1; min-height:120px; border-top:1px solid var(--border); }
+.dx-modal .ms-option { display:flex; align-items:center; gap:10px; padding:9px 18px; font-size:14px; cursor:pointer; user-select:none; }
+.dx-modal .ms-option:hover { background:var(--surface-2); }
+.dx-modal .ms-option.selected { background:var(--accent-weak); color:var(--accent-hover); font-weight:500; }
+.dx-modal .ms-option.custom { color:var(--accent); font-weight:500; }
+.dx-modal .ms-option.radio-sel::after { content:"✓"; margin-left:auto; color:var(--accent); font-weight:600; }
+.dx-modal .ms-option input[type="checkbox"] { width:17px; height:17px; min-height:0; margin:0; accent-color:var(--accent); flex-shrink:0; }
+.dx-modal .ms-option span { pointer-events:none; }
+.dx-modal .ms-group { padding:10px 18px 5px; font-size:11.5px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); font-weight:600; background:var(--surface-2); border-bottom:1px solid var(--border); position:sticky; top:0; z-index:1; }
+.dx-modal .ms-empty { padding:16px 18px; color:var(--muted); font-size:14px; }
+.dx-chips { padding:10px 18px; display:flex; flex-wrap:wrap; gap:5px; border-top:1px solid var(--border); max-height:90px; overflow-y:auto; }
+.dx-chips:empty { display:none; }
+.dx-chip { background:var(--accent-weak); color:var(--accent-hover); border:1px solid #c4dfe8; border-radius:999px; padding:1px 10px; font-size:12.5px; font-weight:500; }
+.ms-footer { flex-shrink:0; border-top:1px solid var(--border); padding:12px 18px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.ms-footer > span:last-child { display:flex; gap:8px; }
+.ms-footer .count { color:var(--muted); font-size:13.5px; }
+
+/* ── Password prompt (створюється скриптом з inline-стилями) ── */
+div:has(> #__pwdInput) { border-radius:12px !important; padding:22px !important; font-family:inherit !important; box-shadow:0 20px 50px rgba(15,23,32,.25) !important; }
+div:has(> #__pwdInput) > p { font-weight:600 !important; color:var(--text) !important; }
+#__pwdInput { min-height:38px; border:1px solid var(--border-strong) !important; border-radius:var(--radius-sm) !important; }
+#__pwdOk, #__pwdCancel { min-height:36px; border-radius:var(--radius-sm) !important; font-weight:500; }
+#__pwdOk { background:var(--accent) !important; }
+#__pwdCancel { background:var(--surface) !important; color:var(--text) !important; border:1px solid var(--border-strong) !important; }
+
+@media (max-width:900px) {
+  #newPathologyForm { grid-template-columns:1fr 1fr; }
+  #newPathologyForm > button { grid-column:1 / -1; }
+}
+@media (max-width:640px) {
+  .app-header { position:static; }
+  .toolbar button { flex:1 1 auto; min-height:36px; padding:6px 10px; font-size:13px; }
+  .app-header, main { padding-left:14px; padding-right:14px; }
+  section { padding:14px; }
+  #newStudyForm, #newPathologyForm, .search-box { grid-template-columns:1fr 1fr; }
+  .search-wrap { grid-column:1 / -1; }
+  .form-actions button { width:100%; }
+}
+@media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
+</style>
+</head>
+<body>
+<header class="app-header">
+  <div class="app-title">
+    <div class="app-logo" aria-hidden="true">КТ</div>
+    <h1>Журнал КТ-досліджень <small>Ветеринарія</small></h1>
+  </div>
+  <div class="toolbar">
+    <button id="changePasswordBtn" class="secondary">Змінити пароль</button>
+  </div>
+</header>
+
+<main>
+<section id="study-form-section">
+  <div class="section-head"><h2 id="studyFormTitle">Нове дослідження</h2></div>
+  <form id="newStudyForm" novalidate>
+    <label class="field"><span>ID дослідження <span class="req">*</span></span>
+      <input type="text" id="studyIdInput" name="studyId" placeholder="напр. CT-0001" required autocomplete="off"></label>
+    <label class="field"><span>Кличка <span class="req">*</span></span>
+      <input type="text" name="patientName" placeholder="Кличка" required autocomplete="off"></label>
+    <label class="field"><span>Вид <span class="req">*</span></span>
+    <select name="species" required>
+      <option value="">Оберіть вид</option>
+      <option>Собака</option><option>Кіт</option><option>Кішка</option><option>Кролик</option>
+      <option>Мурчак</option><option>Пацюк</option><option>Птах</option><option>Рептилія</option>
+      <option>Змія</option><option>Інше</option>
+    </select></label>
+    <label class="field"><span>Порода <span class="req">*</span></span>
+    <input type="text" name="breed" id="breedInput" class="pick-input" placeholder="Оберіть…" readonly autocomplete="off"
+           onclick="openBreedPicker()"
+           onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openBreedPicker();}"></label>
+    <datalist id="breedList">
+      <option value="Лабрадор-ретривер"></option><option value="Голден-ретривер"></option><option value="Німецька вівчарка"></option>
+      <option value="Бельгійська вівчарка"></option><option value="Східноєвропейська вівчарка"></option>
+      <option value="Йоркширський тер'єр"></option><option value="Джек-рассел-тер'єр"></option><option value="Французький бульдог"></option>
+      <option value="Англійський бульдог"></option><option value="Мопс"></option><option value="Чихуахуа"></option>
+      <option value="Померанський шпіц"></option><option value="Ші-тцу"></option><option value="Мальтезе"></option>
+      <option value="Бішон-фризе"></option><option value="Пудель"></option><option value="Такса"></option>
+      <option value="Бігль"></option><option value="Кокер-спаніель"></option><option value="Спрінгер-спаніель"></option>
+      <option value="Ротвейлер"></option><option value="Доберман"></option><option value="Боксер"></option>
+      <option value="Алабай"></option><option value="Кавказька вівчарка"></option><option value="Сибірський хаскі"></option>
+      <option value="Маламут"></option><option value="Акіта-іну"></option><option value="Самоїд"></option>
+      <option value="Шарпей"></option><option value="Чау-чау"></option><option value="Далматин"></option>
+      <option value="Бордер-колі"></option><option value="Шелті"></option><option value="Коргі"></option>
+      <option value="Метис"></option><option value="Безпородна"></option>
+      <option value="Британська короткошерста"></option><option value="Шотландська висловуха"></option>
+      <option value="Мейн-кун"></option><option value="Сфінкс"></option><option value="Бенгальська"></option>
+      <option value="Сіамська"></option><option value="Тайська"></option><option value="Перська"></option>
+      <option value="Сибірська"></option><option value="Російська блакитна"></option><option value="Інше"></option>
+    </datalist>
+    <label class="field"><span>Вік <span class="req">*</span></span>
+      <input type="text" name="age" placeholder="напр. 5 р" required autocomplete="off"></label>
+    <label class="field"><span>Вага, кг <span class="req">*</span></span>
+      <input type="text" name="weight" inputmode="decimal" placeholder="напр. 12,5" required autocomplete="off"></label>
+    <label class="field"><span>Стать <span class="req">*</span></span>
+    <select name="sex" required>
+      <option value="">Оберіть стать</option><option>Самець</option><option>Самка</option>
+      <option>Самець (кастрований)</option><option>Самка (стерилізована)</option><option>Невідомо</option>
+    </select></label>
+    <label class="field"><span>Власник <span class="req">*</span></span>
+      <input type="text" name="owner" placeholder="ПІБ власника" required autocomplete="off"></label>
+    <label class="field"><span>Дата <span class="req">*</span></span>
+      <input type="date" name="date" required></label>
+    <div class="chips-input">
+      <label for="bodyPartInput">Ділянка тіла <span class="req">*</span></label>
+      <div class="chips-row">
+        <input type="text" id="bodyPartInput" class="pick-input" placeholder="Оберіть…" readonly autocomplete="off"
+               onclick="openBodyPartPicker()"
+               onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openBodyPartPicker();}">
+        <datalist id="bodyPartList">
+          <option value="Голова"></option><option value="Шия"></option><option value="Грудна клітка"></option>
+          <option value="Черевна порожнина"></option><option value="Хребет (шия)"></option><option value="Хребет (груди)"></option>
+          <option value="Хребет (поперек)"></option><option value="Хребет (крижі)"></option><option value="Таз"></option>
+          <option value="Кінцівка (передня)"></option><option value="Кінцівка (задня)"></option>
+          <option value="Все тіло"></option><option value="Інше"></option>
+        </datalist>
+      </div>
+      <div class="chips" id="bodyPartChips"></div>
+    </div>
+    <div class="contrast-block">
+      <label for="contrastInput">Контраст <span class="req">*</span></label>
+      <input type="text" id="contrastInput" name="contrastValue" class="pick-input" value="Без контрастування" readonly autocomplete="off"
+             onclick="openContrastPicker()"
+             onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openContrastPicker();}">
+    </div>
+    <div class="form-actions">
+      <p class="hint">Поля зі стрілкою відкривають список вибору. Усі поля обов'язкові.</p>
+      <span class="form-buttons">
+        <button type="button" id="cancelEditBtn" class="hidden">Скасувати</button>
+        <button type="submit" id="studySubmitBtn">Додати дослідження</button>
+      </span>
+    </div>
+  </form>
+</section>
+
+<section id="study-list-section">
+  <div class="section-head">
+    <h2>Список досліджень</h2>
+    <p id="resultCount"></p>
+  </div>
+  <div class="search-box">
+    <div class="search-wrap"><input type="text" id="searchInput" placeholder="Пошук за всіма даними…" aria-label="Пошук за всіма даними"></div>
+    <select id="speciesFilter" aria-label="Фільтр за видом">
+      <option value="">Усі види</option>
+      <option>Собака</option><option>Кіт</option><option>Кішка</option><option>Кролик</option>
+      <option>Мурчак</option><option>Пацюк</option><option>Птах</option><option>Рептилія</option>
+      <option>Змія</option><option>Інше</option>
+    </select>
+    <select id="breedFilter" aria-label="Фільтр за породою"><option value="">Усі породи</option></select>
+    <input type="text" id="ageFilter" placeholder="Вік" autocomplete="off" aria-label="Фільтр за віком">
+    <input type="text" id="ownerFilter" placeholder="Власник" autocomplete="off" aria-label="Фільтр за власником">
+    <select id="bodyPartFilter" aria-label="Фільтр за ділянкою тіла">
+      <option value="">Усі ділянки тіла</option>
+      <option>Голова</option><option>Шия</option><option>Грудна клітка</option>
+      <option>Черевна порожнина</option><option>Хребет (шия)</option><option>Хребет (груди)</option>
+      <option>Хребет (поперек)</option><option>Хребет (крижі)</option><option>Таз</option>
+      <option>Кінцівка (передня)</option><option>Кінцівка (задня)</option>
+      <option>Все тіло</option><option>Інше</option>
+    </select>
+    <select id="contrastFilter" aria-label="Фільтр за контрастом">
+      <option value="">Контраст: усі</option>
+      <option value="with">Лише з контрастом</option>
+      <option value="without">Лише без контрасту</option>
+    </select>
+    <button id="resetFilters">Скинути фільтри</button>
+  </div>
+  <div class="table-wrap">
+  <table id="studiesTable">
+    <thead><tr>
+      <th>ID</th><th>Дата</th><th>Кличка</th><th>Вид</th><th>Порода</th>
+      <th>Вік</th><th>Вага, кг</th><th>Власник</th><th>Ділянки тіла</th><th>Контраст</th><th>Діагнози</th><th>Дії</th>
+    </tr></thead>
+    <tbody></tbody>
+  </table>
+  </div>
+  <p class="hint">Натисніть на рядок, щоб відкрити деталі. 📎 біля ID — прикріплено заключення (DOCX або PDF).</p>
+</section>
+
+<section id="detail-panel" class="hidden">
+  <div class="section-head"><h2>Деталі дослідження</h2>
+    <span class="form-buttons">
+      <button type="button" id="editStudyBtn">✏️ Редагувати</button>
+      <button type="button" id="deleteStudyBtn" class="danger">Видалити дослідження</button>
+    </span>
+  </div>
+  <div id="studyDetails"></div>
+
+  <div class="detail-block">
+    <h3>Діагнози / знахідки</h3>
+    <ul id="pathologyList" class="pathology-list"></ul>
+  </div>
+
+  <div class="detail-block">
+    <h3>Додати діагнози</h3>
+    <form id="newPathologyForm">
+      <label class="field"><span>Категорія</span>
+      <input type="text" name="category" id="categoryInput" class="pick-input" placeholder="Оберіть…" readonly autocomplete="off"
+             onclick="openCategoryPicker()"
+             onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openCategoryPicker();}"></label>
+      <div class="field ms-wrap"><span>Діагнози</span>
+        <input type="text" id="diagnosisSearch" class="ms-input pick-input" placeholder="Оберіть діагнози…" autocomplete="off" readonly aria-label="Діагнози"
+               onclick="openDiagnosisPicker()"
+               onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDiagnosisPicker();}">
+      </div>
+      <label class="field"><span>Локалізація</span>
+        <input type="text" name="location" placeholder="Необов'язково"></label>
+      <label class="field"><span>Примітки</span>
+        <input type="text" name="notes" placeholder="Необов'язково"></label>
+      <button type="submit">Додати обрані</button>
+    </form>
+  </div>
+
+  <div class="protocol-file-block">
+    <h3>📎 Заключення (DOCX або PDF)</h3>
+    <div id="protocolFileInfo"></div>
+    <div class="protocol-file-actions">
+      <button type="button" id="openProtocolBtn" class="hidden">🌐 Відкрити в браузері</button>
+      <button type="button" id="attachProtocolBtn">📎 Прикріпити файл</button>
+      <button type="button" id="downloadProtocolBtn" class="hidden">⬇️ Завантажити</button>
+      <button type="button" id="removeProtocolBtn" class="danger hidden">🗑️ Видалити файл</button>
+    </div>
+    <input type="file" id="protocolFileInput" accept=".docx,.doc,.pdf,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" style="display:none;">
+  </div>
+</section>
+</main>
+
+<div class="dx-overlay hidden" id="diagnosisModal">
+  <div class="dx-modal" role="dialog" aria-modal="true" aria-labelledby="dxTitle">
+    <div class="dx-head">
+      <h3 id="dxTitle">Оберіть діагнози</h3>
+      <button type="button" class="dx-close" id="dxCloseBtn" aria-label="Закрити">&times;</button>
+    </div>
+    <div class="dx-search-row"><input type="text" id="diagnosisModalSearch" placeholder="Пошук діагнозу…" autocomplete="off" aria-label="Пошук діагнозу"></div>
+    <div id="diagnosisOptions"></div>
+    <div class="dx-chips" id="dxChips"></div>
+    <div class="ms-footer">
+      <span class="count" id="msCount">Обрано: 0</span>
+      <span>
+        <button type="button" class="small" id="msClearBtn">Очистити</button>
+        <button type="button" id="dxDoneBtn">Готово</button>
+      </span>
+    </div>
+  </div>
+</div>
+
+<div class="dx-overlay hidden" id="pickerModal">
+  <div class="dx-modal" role="dialog" aria-modal="true" aria-labelledby="pickerTitle">
+    <div class="dx-head">
+      <h3 id="pickerTitle">Оберіть</h3>
+      <button type="button" class="dx-close" id="pickerCloseBtn" aria-label="Закрити">&times;</button>
+    </div>
+    <div class="dx-search-row"><input type="text" id="pickerSearch" placeholder="Пошук…" autocomplete="off" aria-label="Пошук у списку"></div>
+    <div class="dx-options" id="pickerOptions"></div>
+    <div class="ms-footer">
+      <span class="count" id="pickerCount"></span>
+      <span>
+        <button type="button" class="small" id="pickerClearBtn">Очистити</button>
+        <button type="button" id="pickerDoneBtn">Готово</button>
+      </span>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+var DIAGNOSES = {
+  "Загальні / Онкоскринінг": ["Норма (без патологічних змін)","Онкоскринінг — без ознак новоутворень","Онкоскринінг — підозра на новоутворення","Інсиденталома","Артефакт зображення","Післяопераційні зміни","Стан після травми"],
+  "Новоутворення": ["Новоутворення головного мозку","Новоутворення органів голови та шиї","Новоутворення носової порожнини","Новоутворення орбіти","Новоутворення ротової порожнини","Новоутворення гортані та трахеї","Новоутворення щитоподібної залози","Новоутворення спинного мозку","Новоутворення хребта","Новоутворення легень","Новоутворення середостіння","Новоутворення грудної стінки","Новоутворення плеври","Новоутворення серця","Новоутворення стравоходу","Новоутворення шлунка","Новоутворення кишечника","Новоутворення печінки","Новоутворення жовчного міхура","Новоутворення підшлункової залози","Новоутворення селезінки","Новоутворення надниркових залоз","Новоутворення нирок","Новоутворення сечоводів","Новоутворення сечового міхура","Новоутворення уретри","Новоутворення передміхурової залози","Новоутворення яєчок","Новоутворення яєчників","Новоутворення матки","Новоутворення піхви","Новоутворення молочних залоз","Новоутворення кісток","Новоутворення суглобів","Новоутворення м'язів","Новоутворення шкіри","Новоутворення лімфатичних вузлів","Новоутворення судин","Новоутворення заочеревинного простору","Новоутворення генералізоване"],
+  "Метастазування": ["Метастазування в головний мозок","Метастазування в легені","Метастазування в печінку","Метастазування в селезінку","Метастазування в нирки","Метастазування в кістки","Метастазування в лімфатичні вузли","Метастазування множинне"],
+  "Голова та ЦНС": ["Менінгіома","Гліома","Астроцитома","Лімфома ЦНС","Гідроцефалія","Менінгіт","Енцефаліт","Абсцес мозку","Крововилив у мозок","Ішемічний інсульт","ЧМТ","Перелом черепа","Гематома епідуральна","Гематома субдуральна","Риніт","Риносинусит","Синусит","Грибковий риніт","Стороннє тіло носової порожнини","Абсцес орбіти","Ретробульбарна маса","Отит","Поліп вуха","Періодонтит","Пародонтоз","Перелом щелепи","Остеомієліт щелепи","Кіста щелепи"],
+  "Хребет та спинний мозок": ["Грижа МХД (екструзія)","Грижа МХД (протрузія)","Дискоспондиліт","Спондилоз","Стеноз хребетного каналу","Звуження отвору","Мієліт","Мієлопатія","Атланто-аксіальна нестабільність","Перелом хребця","Вивих хребця","Синдром кінського хвоста","Спінальний інсульт","Арахноїдальна кіста","Сирингомієлія"],
+  "Грудна клітка": ["Пневмонія","Грибкова пневмонія","Бронхіт","Бронхоектазія","Колапс бронхів","Колапс трахеї","Легеневий вузол","Ателектаз","Торсія частки легені","Абсцес легені","Пневмоторакс","Плевральний випіт","Піоторакс","Хілоторакс","Гемоторакс","Діафрагмальна грижа","Перелом ребер","Перикардіальний випіт","Легенева гіпертензія","ТЕЛА","Аневризма аорти"],
+  "Черевна порожнина": ["Гепатомегалія","Вузлова гіперплазія печінки","Абсцес печінки","Кіста печінки","Портасистемний шунт","Цироз","Холецистит","Жовчнокам'яна хвороба","Мукоцеле жовчного міхура","Панкреатит","Інсулінома","Гастрит","Виразка шлунка","Кишкова непрохідність","Стороннє тіло ШКТ","Інвагінація","Заворот","Перфорація","Лімфома ШКТ","ЗЗК","Мегаколон","Перитоніт","Гемоперитонеум","Асцит","Гемангіосаркома селезінки","Вузлова гіперплазія селезінки","Перекрут селезінки"],
+  "Сечостатева система": ["Гідронефроз","Пієлонефрит","Нефролітіаз","Кіста нирки","Інфаркт нирки","Розрив сечового міхура","Уролітіаз","Цистит","Дивертикул сечового міхура","Гіперплазія простати","Простатит","Абсцес простати","Піометра","Гідрометра","Кіста яєчників","Крипторхізм","Перекрут яєчка"],
+  "Опорно-руховий апарат": ["Остеоартрит","Дисплазія кульшового суглоба","Дисплазія ліктьового суглоба","Розрив ПХЗ","Розрив меніска","Вивих колінної чашечки","Паностеїт","Остеомієліт","Септичний артрит","Перелом кістки","Патологічний перелом","Вивих суглоба","Розрив сухожилля","Тендиніт","Бурсит","Абсцес м'яких тканин","Остеохондроз","РОХ","Гіпертрофічна остеодистрофія"],
+  "М'які тканини": ["Ліпома","Ліпосаркома","Фібросаркома","Мастоцитома","Меланома","Плоскоклітинний рак","Абсцес","Гематома","Серома","Набряк","Стороннє тіло м'яких тканин","Міозит","Саркома м'яких тканин"],
+  "Лімфатична система": ["Лімфаденопатія","Лімфома","Лімфангіектазія","Хілоторакс лімфатичний"],
+  "Судини та серце": ["Тромбоз","Артеріовенозна фістула","Газова емболія","Внутрішньопортальний газ","Аневризма","Судинна мальформація","Кардіомегалія","Гідроперикард"],
+  "Інше": ["Інше (вказати в примітках)"]
+};
+
+var studies = [];
+var selectedStudyId = null;
+var searchQuery = '', filterSpecies = '', filterBreed = '', filterAge = '', filterOwner = '', filterBodyPart = '', filterContrast = '';
+var bodyPartsBuffer = [];
+var selectedDiagnoses = new Set();
+
+var DEFAULT_PASSWORD = '2508';
+var PASSWORD_KEY = 'vetCTJournalPassword';
+var NO_CONTRAST = 'Без контрастування';
+var CONTRAST_TYPES = ["Внутрішньовенно","Орального","Фістулографія","Сіалографія","Ретроградна цистографія","Дакріоцистографія","Мієлографія","Лімфографія","Інше"];
+var CATEGORY_LIST = ["Голова та ЦНС","Хребет та спинний мозок","Грудна клітка","Черевна порожнина","Сечостатева система","Опорно-руховий апарат","М'які тканини","Лімфатична система","Судини та серце","Онкоскринінг","Інше"];
+var CUSTOM_KEY = 'vetCTJournalCustomOptions';
+var STUDY_DRAFT_KEY = 'vetCTJournalStudyDraft';
+var DX_DRAFT_KEY = 'vetCTJournalDraftDiagnoses';
+
+function getPassword() { return localStorage.getItem(PASSWORD_KEY) || DEFAULT_PASSWORD; }
+function setPassword(p) { localStorage.setItem(PASSWORD_KEY, p); }
+
+/* Вікна підтвердження всередині сторінки (однаково працюють у Windows, macOS і браузері). */
+function uiDialog(o) {
+  return new Promise(function(resolve) {
+    var ov = document.createElement('div');
+    ov.className = 'dx-overlay ui-dialog';
+    var fields = (o.fields || []).map(function(f, i) {
+      return '<label class="field"><span>' + escapeHtml(f.label) + '</span><input type="' + (f.type || 'text') + '" data-i="' + i + '" autocomplete="off"></label>';
+    }).join('');
+    ov.innerHTML = '<div class="dx-modal" role="dialog" aria-modal="true">' +
+      '<div class="dx-head"><h3></h3></div>' +
+      '<div class="ui-body"><p class="ui-msg"></p>' + fields + (o.hint ? '<p class="ui-hint"></p>' : '') + '<p class="ui-err" hidden></p></div>' +
+      '<div class="ms-footer"><span></span><span>' +
+      (o.cancelText === null ? '' : '<button type="button" class="ui-cancel">' + escapeHtml(o.cancelText || 'Скасувати') + '</button>') +
+      '<button type="button" class="ui-ok ' + (o.danger ? 'danger' : '') + '">' + escapeHtml(o.okText || 'OK') + '</button></span></div></div>';
+    ov.querySelector('h3').textContent = o.title || 'Журнал КТ';
+    ov.querySelector('.ui-msg').textContent = o.message || '';
+    if (o.hint) ov.querySelector('.ui-hint').textContent = o.hint;
+    var okBtn = ov.querySelector('.ui-ok');
+    if (!o.danger) { okBtn.style.background = 'var(--accent)'; okBtn.style.borderColor = 'var(--accent)'; okBtn.style.color = '#fff'; }
+    document.body.appendChild(ov);
+    var inputs = ov.querySelectorAll('input');
+    function values() { return Array.prototype.map.call(inputs, function(x) { return x.value; }); }
+    function done(ok) {
+      if (ok && o.validate) {
+        var err = o.validate(values());
+        if (err) { var e = ov.querySelector('.ui-err'); e.textContent = err; e.hidden = false; return; }
+      }
+      document.removeEventListener('keydown', onKey, true);
+      if (ov.parentNode) ov.parentNode.removeChild(ov);
+      resolve({ ok: ok, values: values() });
+    }
+    function onKey(e) {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(o.cancelText === null); }
+      else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); done(true); }
+    }
+    document.addEventListener('keydown', onKey, true);
+    okBtn.addEventListener('click', function() { done(true); });
+    var c = ov.querySelector('.ui-cancel'); if (c) c.addEventListener('click', function() { done(false); });
+    (inputs[0] || okBtn).focus();
+  });
+}
+function uiAlert(message, title) { return uiDialog({ title: title || 'Журнал КТ', message: String(message), cancelText: null }); }
+function uiConfirm(message, okText, danger, title) {
+  return uiDialog({ title: title || 'Підтвердження', message: message, okText: okText || 'OK', danger: !!danger }).then(function(r) { return r.ok; });
+}
+/* Коротке повідомлення про успіх (не блокує роботу). */
+function notify(message) {
+  if (typeof window.ctToast === 'function') window.ctToast(message, 'ok'); else uiAlert(message);
+}
+function passwordHint() {
+  return localStorage.getItem(PASSWORD_KEY) ? '' : 'Якщо пароль ще не змінювали, він: ' + DEFAULT_PASSWORD + '. Змінити — кнопка «Змінити пароль» угорі.';
+}
+async function requirePassword(a) {
+  var r = await uiDialog({ title: 'Потрібен пароль', message: 'Введіть пароль для дії: ' + a + '.', fields: [{ label: 'Пароль', type: 'password' }],
+    okText: 'Підтвердити', hint: passwordHint(),
+    validate: function(v) { return v[0] === getPassword() ? '' : 'Невірний пароль.'; } });
+  return r.ok;
+}
+
+function getCustomOptions() {
+  try { return Object.assign({ breed: [], bodyPart: [], contrast: [] }, JSON.parse(localStorage.getItem(CUSTOM_KEY) || '{}')); }
+  catch (e) { return { breed: [], bodyPart: [], contrast: [] }; }
+}
+function withCustom(kind, base) {
+  return base.concat((getCustomOptions()[kind] || []).filter(function(x) { return base.indexOf(x) === -1; }));
+}
+function rememberCustom(kind, values, base) {
+  var all = getCustomOptions();
+  var list = all[kind] || [];
+  values.forEach(function(v) {
+    if (v && v !== NO_CONTRAST && base.indexOf(v) === -1 && list.indexOf(v) === -1) list.push(v);
+  });
+  all[kind] = list;
+  try { localStorage.setItem(CUSTOM_KEY, JSON.stringify(all)); } catch (e) {}
+}
+function listFromDatalist(id) {
+  var opts = document.querySelectorAll('#' + id + ' option');
+  var arr = [];
+  for (var i = 0; i < opts.length; i++) arr.push(opts[i].value);
+  return arr;
+}
+function saveStudyDraft() {
+  if (editingId) return;
+  try {
+    var form = document.getElementById('newStudyForm');
+    if (!form) return;
+    var fields = {};
+    for (var i = 0; i < form.elements.length; i++) {
+      var el = form.elements[i];
+      if (el.name) fields[el.name] = el.value;
+    }
+    localStorage.setItem(STUDY_DRAFT_KEY, JSON.stringify({ fields: fields, bodyParts: bodyPartsBuffer }));
+  } catch (e) {}
+}
+function restoreStudyDraft() {
+  try {
+    var d = JSON.parse(localStorage.getItem(STUDY_DRAFT_KEY) || 'null');
+    if (!d) return;
+    var form = document.getElementById('newStudyForm');
+    for (var i = 0; i < form.elements.length; i++) {
+      var el = form.elements[i];
+      if (el.name && d.fields && d.fields[el.name] !== undefined) el.value = d.fields[el.name];
+    }
+    if (Array.isArray(d.bodyParts)) bodyPartsBuffer = d.bodyParts;
+  } catch (e) {}
+}
+function clearStudyDraft() { try { localStorage.removeItem(STUDY_DRAFT_KEY); } catch (e) {} }
+
+function loadStudies() {
+  var stored = localStorage.getItem('vetCTJournal');
+  if (stored) { try { studies = JSON.parse(stored); } catch (e) { studies = []; } }
+  if (!Array.isArray(studies)) studies = [];
+  studies.forEach(function(s) {
+    if (!Array.isArray(s.bodyParts)) { s.bodyParts = s.bodyPart ? [s.bodyPart] : []; delete s.bodyPart; }
+    if (typeof s.conclusion !== 'string') s.conclusion = '';
+    if (!('protocolFile' in s)) s.protocolFile = null;
+  });
+}
+function saveStudies() {
+  try {
+    localStorage.setItem('vetCTJournal', JSON.stringify(studies));
+    if (window.CTSync) window.CTSync.noteLocal();
+    return true;
+  }
+  catch (e) {
+    if (e.name === 'QuotaExceededError') uiAlert('Перевищено ліміт сховища вікна.');
+    else uiAlert('Не вдалося зберегти: ' + e.message);
+    return false;
+  }
+}
+
+function studyMatchesFilters(study) {
+  if (filterSpecies && study.species !== filterSpecies) return false;
+  if (filterBreed && (study.breed || '').toLowerCase() !== filterBreed.toLowerCase()) return false;
+  if (filterAge && (study.age || '').toLowerCase().indexOf(filterAge.toLowerCase()) === -1) return false;
+  if (filterOwner && (study.owner || '').toLowerCase().indexOf(filterOwner.toLowerCase()) === -1) return false;
+  if (filterBodyPart && (study.bodyParts || []).indexOf(filterBodyPart) === -1) return false;
+  if (filterContrast === 'with' && !study.withContrast) return false;
+  if (filterContrast === 'without' && study.withContrast) return false;
+  if (!searchQuery) return true;
+  var q = searchQuery.toLowerCase();
+  var all = [study.id, study.date, study.patientName, study.species, study.breed, study.age, study.weight, study.sex, study.owner,
+    (study.bodyParts || []).join(' '), study.contrastType || '', study.conclusion || ''].filter(Boolean).join(' ').toLowerCase();
+  if (all.indexOf(q) !== -1) return true;
+  if (Array.isArray(study.pathologies)) {
+    return study.pathologies.some(function(p) {
+      return [p.shortId, p.diagnosis, p.category, p.location, p.notes].filter(Boolean).join(' ').toLowerCase().indexOf(q) !== -1;
+    });
+  }
+  return false;
+}
+function highlight(text, query) {
+  if (!query || !text) return text || '';
+  var safe = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  try { return String(text).replace(new RegExp('(' + safe + ')', 'gi'), '<mark>$1</mark>'); }
+  catch (e) { return String(text); }
+}
+function populateBreedFilter() {
+  var sel = document.getElementById('breedFilter');
+  if (!sel) return;
+  var cur = sel.value;
+  var breeds = {};
+  studies.forEach(function(s) { if (s.breed) breeds[s.breed] = true; });
+  var list = Object.keys(breeds).sort(function(a, b) { return a.localeCompare(b, 'uk'); });
+  sel.innerHTML = '<option value="">Усі породи</option>' + list.map(function(b) {
+    return '<option value="' + b.replace(/"/g, '&quot;') + '">' + b + '</option>';
+  }).join('');
+  if (cur && list.indexOf(cur) !== -1) sel.value = cur;
+}
+function renderStudiesTable() {
+  var tbody = document.querySelector('#studiesTable tbody');
+  if (!tbody) return;
+  tbody.innerHTML = '';
+  var filtered = studies.filter(studyMatchesFilters);
+  var rc = document.getElementById('resultCount');
+  if (rc) rc.textContent = 'Знайдено: ' + filtered.length + ' з ' + studies.length;
+  filtered.forEach(function(study) {
+    var tr = document.createElement('tr');
+    if (study.id === selectedStudyId) tr.classList.add('selected');
+    tr.dataset.id = study.id;
+    var pc = (study.pathologies && study.pathologies.length) || 0;
+    var bClass = pc === 0 ? 'badge zero' : 'badge';
+    var dx;
+    if (pc > 0) {
+      var lines = study.pathologies.map(function(p) {
+        return '<span class="dx-line">' + highlight(p.diagnosis, searchQuery) + '</span>';
+      }).join('');
+      dx = '<div class="dx-badge-row"><span class="' + bClass + '">' + pc + '</span></div><div class="dx-list">' + lines + '</div>';
+    } else dx = '<span class="' + bClass + '">0</span> —';
+    var contrast = study.withContrast
+      ? '<span class="badge contrast">+</span> ' + highlight(study.contrastType || 'так', searchQuery)
+      : '<span class="badge nocontrast">—</span>';
+    var fileIcon = study.protocolFile ? ' 📎' : '';
+    tr.innerHTML =
+      '<td class="id-cell">' + highlight(study.id, searchQuery) + fileIcon + '</td>' +
+      '<td>' + highlight(study.date || '', searchQuery) + '</td>' +
+      '<td>' + highlight(study.patientName || '', searchQuery) + '</td>' +
+      '<td>' + highlight(study.species || '', searchQuery) + '</td>' +
+      '<td>' + highlight(study.breed || '', searchQuery) + '</td>' +
+      '<td>' + highlight(study.age || '', searchQuery) + '</td>' +
+      '<td>' + highlight(study.weight || '', searchQuery) + '</td>' +
+      '<td>' + highlight(study.owner || '', searchQuery) + '</td>' +
+      '<td>' + highlight((study.bodyParts || []).join(', '), searchQuery) + '</td>' +
+      '<td>' + contrast + '</td>' +
+      '<td class="dx-cell">' + dx + '</td>' +
+      '<td class="row-btns"><button class="edit-study" data-id="' + escapeHtml(study.id) + '">Редагувати</button>' +
+      '<button class="danger delete-study" data-id="' + escapeHtml(study.id) + '">Видалити</button></td>';
+    tbody.appendChild(tr);
+  });
+}
+function renderDetail() {
+  var panel = document.getElementById('detail-panel');
+  if (!panel) return;
+  if (!selectedStudyId) { panel.classList.add('hidden'); return; }
+  var study = null;
+  for (var i = 0; i < studies.length; i++) if (studies[i].id === selectedStudyId) { study = studies[i]; break; }
+  if (!study) { panel.classList.add('hidden'); return; }
+  panel.classList.remove('hidden');
+  var contrastInfo = study.withContrast
+    ? '<span style="color:#0b3d22;font-weight:800;">ТАК</span> — ' + (study.contrastType || 'вид не вказано')
+    : '<span style="color:#3d3d3d;font-weight:800;">НІ</span>';
+  document.getElementById('studyDetails').innerHTML =
+    '<p><strong>ID:</strong> <span class="id-cell">' + study.id + '</span></p>' +
+    '<p><strong>Кличка:</strong> ' + (study.patientName || '-') + '</p>' +
+    '<p><strong>Вид:</strong> ' + (study.species || '-') + ' | <strong>Порода:</strong> ' + (study.breed || '-') + ' | <strong>Вік:</strong> ' + (study.age || '-') + ' | <strong>Вага:</strong> ' + (study.weight ? study.weight + ' кг' : '-') + ' | <strong>Стать:</strong> ' + (study.sex || '-') + '</p>' +
+    '<p><strong>Власник:</strong> ' + (study.owner || '-') + '</p>' +
+    '<p><strong>Дата:</strong> ' + (study.date || '-') + '</p>' +
+    '<p><strong>Ділянки тіла:</strong> ' + ((study.bodyParts || []).join(', ') || '-') + '</p>' +
+    '<p><strong>Контрастування:</strong> ' + contrastInfo + '</p>';
+  var ul = document.getElementById('pathologyList');
+  ul.innerHTML = '';
+  if (study.pathologies && study.pathologies.length > 0) {
+    study.pathologies.forEach(function(p, idx) {
+      var li = document.createElement('li');
+      li.innerHTML = '<span><strong>' + (p.shortId || ('D-' + (idx + 1))) + '</strong> — <strong>' + highlight(p.diagnosis, searchQuery) + '</strong> ' +
+        (p.category ? '[' + p.category + ']' : '') + ' ' +
+        (p.location ? '— ' + highlight(p.location, searchQuery) : '') + ' ' +
+        (p.notes ? '— ' + highlight(p.notes, searchQuery) : '') + '</span>' +
+        '<button class="danger delete-pathology" data-study-id="' + study.id + '" data-pathology-id="' + p.id + '">Видалити</button>';
+      ul.appendChild(li);
+    });
+  } else ul.innerHTML = '<li>Немає записаних діагнозів</li>';
+  updateProtocolFileUI();
+}
+
+function formatFileSize(bytes) {
+  if (bytes < 1024) return bytes + ' Б';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' КБ';
+  return (bytes / 1024 / 1024).toFixed(2) + ' МБ';
+}
+function escapeHtml(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function currentStudy() {
+  for (var i = 0; i < studies.length; i++) if (studies[i].id === selectedStudyId) return studies[i];
+  return null;
+}
+function isPdf(f) { return /\.pdf$/i.test(f.name || '') || f.type === 'application/pdf'; }
+function updateProtocolFileUI() {
+  var st = currentStudy();
+  var infoEl = document.getElementById('protocolFileInfo');
+  var dlBtn = document.getElementById('downloadProtocolBtn');
+  var rmBtn = document.getElementById('removeProtocolBtn');
+  var atBtn = document.getElementById('attachProtocolBtn');
+  var opBtn = document.getElementById('openProtocolBtn');
+  if (!infoEl) return;
+  if (st && st.protocolFile) {
+    var f = st.protocolFile;
+    var attachedDate = f.attachedAt ? new Date(f.attachedAt).toLocaleString('uk-UA') : '-';
+    var status = f.docUrl && !f.pendingUpload
+      ? '<div class="protocol-file-status ok">✓ На Google Диску — «Відкрити в браузері»' + (isPdf(f) ? '' : ', там його можна редагувати') + '.</div>'
+      : '<div class="protocol-file-status wait">● Ще не на Google Диску — натисніть «💾 Зберегти» угорі.</div>';
+    infoEl.innerHTML = '<div class="protocol-file-attached">' +
+      '<div><strong>' + (isPdf(f) ? '📕 ' : '📄 ') + escapeHtml(f.name) + '</strong></div>' +
+      '<div class="protocol-file-meta">' + (f.size ? 'Розмір: ' + formatFileSize(f.size) + ' · ' : '') + 'Прикріплено: ' + attachedDate + '</div>' +
+      status + '</div>';
+    opBtn.classList.remove('hidden');
+    dlBtn.classList.remove('hidden');
+    rmBtn.classList.remove('hidden');
+    atBtn.textContent = '🔄 Замінити файл';
+  } else {
+    infoEl.innerHTML = '<div class="protocol-file-empty">Заключення ще не прикріплено. Натисніть «Прикріпити файл» і виберіть DOCX або PDF.</div>';
+    opBtn.classList.add('hidden');
+    dlBtn.classList.add('hidden');
+    rmBtn.classList.add('hidden');
+    atBtn.textContent = '📎 Прикріпити файл';
+  }
+}
+var PROTOCOL_EXT = ['docx', 'doc', 'pdf'];
+async function attachProtocolFile(file) {
+  var st = currentStudy();
+  if (!st) { uiAlert('Спочатку оберіть дослідження.'); return; }
+  var ext = (file.name.split('.').pop() || '').toLowerCase();
+  if (PROTOCOL_EXT.indexOf(ext) === -1) { uiAlert('Можна прикріпити лише DOCX, DOC або PDF. Файл «' + file.name + '» не підходить.'); return; }
+  var MAX = 50 * 1024 * 1024;
+  if (file.size > MAX) { uiAlert('Файл занадто великий: ' + formatFileSize(file.size) + '. Максимум ' + formatFileSize(MAX) + '.'); return; }
+  if (st.protocolFile && !(await uiConfirm('Замінити файл «' + st.protocolFile.name + '» на «' + file.name + '»?', 'Замінити'))) return;
+  try {
+    if (!window.CTSync) throw new Error('модуль синхронізації не завантажено');
+    var type = file.type || (ext === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    var blob = file.type ? file : new File([file], file.name, { type: type });
+    var meta = await window.CTSync.storeFile(st.id, blob);
+    var prev = st.protocolFile;
+    st.protocolFile = meta;
+    if (!saveStudies()) { st.protocolFile = prev; return; }
+    renderDetail();
+    renderStudiesTable();
+    notify('Файл «' + file.name + '» прикріплено до ' + st.id + '. На Google Диск він потрапить після «Зберегти».');
+  } catch (e) { uiAlert('Не вдалося прикріпити файл: ' + e.message); }
+}
+async function openProtocolFile() {
+  var st = currentStudy();
+  if (!st || !st.protocolFile) return;
+  var f = st.protocolFile;
+  if (!f.docUrl || f.pendingUpload) {
+    uiAlert('Файл ще не завантажено в Google. Натисніть «💾 Зберегти» угорі — після цього «Відкрити в браузері» відкриє його.');
+    return;
+  }
+  window.open(f.docUrl, '_blank', 'noopener');
+  notify('Відкрито в новій вкладці.');
+}
+async function downloadProtocolFile() {
+  var st = currentStudy();
+  if (!st || !st.protocolFile) { uiAlert('Файл не прикріплено.'); return; }
+  try {
+    if (!window.CTSync) throw new Error('модуль синхронізації не завантажено');
+    var got = await window.CTSync.downloadBlob(st);
+    var name = got.name || (st.id + '.docx');
+    var blob = got.blob;
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function() { URL.revokeObjectURL(url); }, 2000);
+    notify('Збережено у «Завантаження»: ' + name);
+  } catch (e) { uiAlert('Помилка завантаження: ' + e.message); }
+}
+async function removeProtocolFile() {
+  var st = currentStudy();
+  if (!st || !st.protocolFile) return;
+  if (!(await uiConfirm('Видалити прикріплений файл «' + st.protocolFile.name + '»? Після «Зберегти» його буде перенесено в кошик Google Диска.', 'Видалити', true))) return;
+  st.protocolFile = null;
+  saveStudies();
+  renderDetail();
+  renderStudiesTable();
+}
+
+var picker = { cfg: null, selected: new Set(), extra: [] };
+
+function pickerShow() {
+  var modal = document.getElementById('pickerModal');
+  if (!modal) return;
+  modal.classList.remove('hidden');
+  pickerRender();
+  setTimeout(function() {
+    var s = document.getElementById('pickerSearch');
+    if (s) s.focus();
+  }, 0);
+}
+function pickerRender() {
+  var cfg = picker.cfg;
+  if (!cfg) return;
+  var box = document.getElementById('pickerOptions');
+  if (!box) return;
+  var searchEl = document.getElementById('pickerSearch');
+  var q = (searchEl && searchEl.value || '').trim();
+  var f = q.toLowerCase();
+  box.innerHTML = '';
+  var all = cfg.options.concat(picker.extra.filter(function(x) { return cfg.options.indexOf(x) === -1; }));
+  var items = all.filter(function(o) { return !f || o.toLowerCase().indexOf(f) !== -1; });
+  if (cfg.allowCustom && q && !all.some(function(o) { return o.toLowerCase() === f; })) {
+    var lab = document.createElement('label');
+    lab.className = 'ms-option custom';
+    lab.dataset.custom = q;
+    var sp = document.createElement('span');
+    sp.textContent = '➕ Додати свій варіант: «' + q + '»';
+    lab.appendChild(sp);
+    box.appendChild(lab);
+  }
+  items.forEach(function(o) {
+    var lab = document.createElement('label');
+    var sel = picker.selected.has(o);
+    lab.className = 'ms-option' + (sel ? ' selected' : '') + (!cfg.multi && sel ? ' radio-sel' : '');
+    lab.dataset.value = o;
+    if (cfg.multi) {
+      var cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.value = o;
+      cb.checked = sel;
+      lab.appendChild(cb);
+    }
+    var sp = document.createElement('span');
+    sp.textContent = o;
+    lab.appendChild(sp);
+    box.appendChild(lab);
+  });
+  if (!box.children.length) box.innerHTML = '<div class="ms-empty">Нічого не знайдено.</div>';
+  var pc = document.getElementById('pickerCount');
+  if (pc) pc.textContent = cfg.multi ? ('Обрано: ' + picker.selected.size) : '';
+}
+function pickerOpenConfig(cfg) {
+  picker.cfg = cfg;
+  picker.selected = new Set(cfg.selected || []);
+  picker.extra = Array.from(picker.selected).filter(function(x) { return cfg.options.indexOf(x) === -1; });
+  var titleEl = document.getElementById('pickerTitle');
+  if (titleEl) titleEl.textContent = cfg.title;
+  var s = document.getElementById('pickerSearch');
+  if (s) s.value = '';
+  var doneBtn = document.getElementById('pickerDoneBtn');
+  if (doneBtn) doneBtn.style.display = cfg.multi ? '' : 'none';
+  pickerShow();
+}
+function pickerClose(apply) {
+  if (picker.cfg && apply) picker.cfg.onDone(Array.from(picker.selected));
+  var modal = document.getElementById('pickerModal');
+  if (modal) modal.classList.add('hidden');
+  picker.cfg = null;
+}
+function pickerChoose(val) {
+  var cfg = picker.cfg;
+  if (!cfg) return;
+  if (cfg.multi) {
+    if (picker.selected.has(val)) picker.selected.delete(val);
+    else picker.selected.add(val);
+    if (cfg.options.indexOf(val) === -1 && picker.extra.indexOf(val) === -1) picker.extra.push(val);
+    pickerRender();
+  } else {
+    picker.selected = new Set([val]);
+    pickerClose(true);
+  }
+}
+
+window.openBreedPicker = function() {
+  var base = listFromDatalist('breedList');
+  var el = document.getElementById('breedInput');
+  pickerOpenConfig({
+    title: 'Оберіть породу',
+    options: withCustom('breed', base),
+    multi: false,
+    allowCustom: true,
+    selected: el && el.value ? [el.value] : [],
+    onDone: function(arr) {
+      if (el) el.value = arr[0] || '';
+      rememberCustom('breed', arr, base);
+      saveStudyDraft();
+    }
+  });
+};
+window.openBodyPartPicker = function() {
+  var base = listFromDatalist('bodyPartList');
+  pickerOpenConfig({
+    title: 'Оберіть ділянки тіла',
+    options: withCustom('bodyPart', base),
+    multi: true,
+    allowCustom: true,
+    selected: bodyPartsBuffer.slice(),
+    onDone: function(arr) {
+      bodyPartsBuffer = arr;
+      renderBodyPartChips();
+      rememberCustom('bodyPart', arr, base);
+      saveStudyDraft();
+    }
+  });
+};
+window.openContrastPicker = function() {
+  var el = document.getElementById('contrastInput');
+  pickerOpenConfig({
+    title: 'Контрастування',
+    options: [NO_CONTRAST].concat(withCustom('contrast', CONTRAST_TYPES)),
+    multi: false,
+    allowCustom: true,
+    selected: el && el.value ? [el.value] : [NO_CONTRAST],
+    onDone: function(arr) {
+      if (el) el.value = arr[0] || NO_CONTRAST;
+      rememberCustom('contrast', arr, CONTRAST_TYPES);
+      saveStudyDraft();
+    }
+  });
+};
+window.openCategoryPicker = function() {
+  var el = document.getElementById('categoryInput');
+  pickerOpenConfig({
+    title: 'Оберіть категорію',
+    options: CATEGORY_LIST.slice(),
+    multi: false,
+    allowCustom: false,
+    selected: el && el.value ? [el.value] : [],
+    onDone: function(arr) {
+      if (el) el.value = arr[0] || '';
+    }
+  });
+};
+window.openDiagnosisPicker = function() {
+  openDiagnosisModal();
+};
+
+function renderBodyPartChips() {
+  var c = document.getElementById('bodyPartChips');
+  if (!c) return;
+  c.innerHTML = '';
+  bodyPartsBuffer.forEach(function(part, i) {
+    var chip = document.createElement('span');
+    chip.className = 'chip';
+    chip.innerHTML = escapeHtml(part) + ' <button type="button" data-idx="' + i + '">×</button>';
+    c.appendChild(chip);
+  });
+}
+
+function renderDiagnosisOptions(filter) {
+  filter = filter || '';
+  var box = document.getElementById('diagnosisOptions');
+  if (!box) return;
+  box.innerHTML = '';
+  var f = filter.trim().toLowerCase();
+  var visible = 0;
+  Object.keys(DIAGNOSES).forEach(function(group) {
+    var items = DIAGNOSES[group].filter(function(d) { return !f || d.toLowerCase().indexOf(f) !== -1; });
+    if (!items.length) return;
+    var gd = document.createElement('div');
+    gd.className = 'ms-group';
+    gd.textContent = group;
+    box.appendChild(gd);
+    items.forEach(function(d) {
+      var opt = document.createElement('label');
+      opt.className = 'ms-option' + (selectedDiagnoses.has(d) ? ' selected' : '');
+      opt.dataset.value = d;
+      var cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.value = d;
+      cb.checked = selectedDiagnoses.has(d);
+      var sp = document.createElement('span');
+      sp.textContent = d;
+      opt.appendChild(cb);
+      opt.appendChild(sp);
+      box.appendChild(opt);
+      visible++;
+    });
+  });
+  if (!visible) box.innerHTML = '<div class="ms-empty">Нічого не знайдено.</div>';
+  var msCount = document.getElementById('msCount');
+  if (msCount) msCount.textContent = 'Обрано: ' + selectedDiagnoses.size;
+}
+function saveDiagnosisDraft() {
+  try { localStorage.setItem(DX_DRAFT_KEY, JSON.stringify(Array.from(selectedDiagnoses))); } catch (e) {}
+}
+function loadDiagnosisDraft() {
+  try {
+    var arr = JSON.parse(localStorage.getItem(DX_DRAFT_KEY) || '[]');
+    if (Array.isArray(arr)) arr.forEach(function(d) { selectedDiagnoses.add(d); });
+  } catch (e) {}
+}
+function updateDiagnosisTrigger() {
+  var inp = document.getElementById('diagnosisSearch');
+  if (!inp) return;
+  var n = selectedDiagnoses.size;
+  if (n === 0) inp.value = '';
+  else if (n === 1) inp.value = Array.from(selectedDiagnoses)[0];
+  else inp.value = 'Обрано ' + n + ': ' + Array.from(selectedDiagnoses).join('; ');
+  inp.title = Array.from(selectedDiagnoses).join('\n');
+}
+function renderDiagnosisChips() {
+  var box = document.getElementById('dxChips');
+  if (!box) return;
+  box.innerHTML = '';
+  selectedDiagnoses.forEach(function(d) {
+    var c = document.createElement('span');
+    c.className = 'dx-chip';
+    c.textContent = d;
+    box.appendChild(c);
+  });
+}
+function openDiagnosisModal() {
+  var modal = document.getElementById('diagnosisModal');
+  if (!modal) return;
+  modal.classList.remove('hidden');
+  var s = document.getElementById('diagnosisModalSearch');
+  if (s) s.value = '';
+  renderDiagnosisOptions('');
+  renderDiagnosisChips();
+  setTimeout(function() { if (s) s.focus(); }, 0);
+}
+function closeDiagnosisModal() {
+  var modal = document.getElementById('diagnosisModal');
+  if (modal) modal.classList.add('hidden');
+  updateDiagnosisTrigger();
+  saveDiagnosisDraft();
+}
+
+function selectStudy(id) {
+  selectedStudyId = id;
+  renderStudiesTable();
+  renderDetail();
+}
+var editingId = null;
+var STUDY_FIELDS = [
+  ['studyId', 'ID дослідження'], ['patientName', 'Кличка'], ['species', 'Вид'], ['breed', 'Порода'], ['age', 'Вік'],
+  ['weight', 'Вага'], ['sex', 'Стать'], ['owner', 'Власник'], ['date', 'Дата']
+];
+function validateStudyForm(form) {
+  var missing = [];
+  form.querySelectorAll('.invalid').forEach(function(el) { el.classList.remove('invalid'); });
+  STUDY_FIELDS.forEach(function(f) {
+    var el = form.elements[f[0]];
+    if (!el || !String(el.value || '').trim()) { missing.push(f[1]); if (el) el.classList.add('invalid'); }
+  });
+  var w = form.elements.weight;
+  if (w && w.value.trim() && !(parseFloat(w.value.replace(',', '.')) > 0)) { missing.push('Вага (число, кг)'); w.classList.add('invalid'); }
+  var bpEl = document.getElementById('bodyPartInput');
+  var pendingBp = bpEl ? bpEl.value.trim() : '';
+  if (pendingBp && bodyPartsBuffer.indexOf(pendingBp) === -1) bodyPartsBuffer.push(pendingBp);
+  if (!bodyPartsBuffer.length) { missing.push('Ділянка тіла'); if (bpEl) bpEl.classList.add('invalid'); }
+  var c = document.getElementById('contrastInput');
+  if (c && !c.value.trim()) { missing.push('Контраст'); c.classList.add('invalid'); }
+  return missing;
+}
+function resetStudyForm(form) {
+  form.reset();
+  form.querySelectorAll('.invalid').forEach(function(el) { el.classList.remove('invalid'); });
+  var cEl = document.getElementById('contrastInput');
+  if (cEl) cEl.value = NO_CONTRAST;
+  bodyPartsBuffer = [];
+  renderBodyPartChips();
+}
+function setEditMode(id) {
+  editingId = id;
+  var sec = document.getElementById('study-form-section');
+  var idInput = document.getElementById('studyIdInput');
+  document.getElementById('studyFormTitle').textContent = id ? 'Редагування дослідження ' + id : 'Нове дослідження';
+  document.getElementById('studySubmitBtn').textContent = id ? 'Зберегти зміни' : 'Додати дослідження';
+  document.getElementById('cancelEditBtn').classList.toggle('hidden', !id);
+  if (sec) sec.classList.toggle('editing', !!id);
+  if (idInput) { idInput.readOnly = !!id; idInput.title = id ? 'ID не змінюється' : ''; }
+}
+function startEditStudy(id) {
+  var st = null;
+  for (var i = 0; i < studies.length; i++) if (studies[i].id === id) { st = studies[i]; break; }
+  if (!st) return;
+  var form = document.getElementById('newStudyForm');
+  if (!editingId) saveStudyDraft();
+  setEditMode(id);
+  resetStudyForm(form);
+  var v = { studyId: st.id, patientName: st.patientName, species: st.species, breed: st.breed, age: st.age,
+            weight: st.weight, sex: st.sex, owner: st.owner, date: st.date };
+  Object.keys(v).forEach(function(k) { if (form.elements[k]) form.elements[k].value = v[k] || ''; });
+  bodyPartsBuffer = (st.bodyParts || []).slice();
+  renderBodyPartChips();
+  var cEl = document.getElementById('contrastInput');
+  if (cEl) cEl.value = st.withContrast ? (st.contrastType || 'Так') : NO_CONTRAST;
+  selectedStudyId = id;
+  renderStudiesTable();
+  renderDetail();
+  document.getElementById('study-form-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (form.elements.patientName) form.elements.patientName.focus();
+}
+function cancelEditStudy() {
+  var form = document.getElementById('newStudyForm');
+  setEditMode(null);
+  resetStudyForm(form);
+  restoreStudyDraft();
+  renderBodyPartChips();
+}
+function addStudy(e) {
+  e.preventDefault();
+  var form = e.target;
+  var missing = validateStudyForm(form);
+  if (missing.length) { uiAlert('Заповніть обов\'язкові поля:\n• ' + missing.join('\n• '), 'Не всі поля заповнено'); return; }
+  var fd = new FormData(form);
+  var id = (fd.get('studyId') || '').trim();
+  var cv = (fd.get('contrastValue') || '').trim();
+  var wc = !!cv && cv !== NO_CONTRAST;
+  var data = {
+    patientName: fd.get('patientName').trim(),
+    species: fd.get('species'),
+    breed: fd.get('breed'),
+    age: fd.get('age').trim(),
+    weight: fd.get('weight').trim().replace(',', '.'),
+    sex: fd.get('sex'),
+    owner: fd.get('owner').trim(),
+    date: fd.get('date'),
+    bodyParts: bodyPartsBuffer.slice(),
+    withContrast: wc,
+    contrastType: wc ? cv : ''
+  };
+  if (editingId) {
+    var st = null;
+    for (var i = 0; i < studies.length; i++) if (studies[i].id === editingId) { st = studies[i]; break; }
+    if (!st) { uiAlert('Дослідження ' + editingId + ' більше не існує.'); cancelEditStudy(); return; }
+    Object.assign(st, data);
+    saveStudies();
+    var savedId = editingId;
+    setEditMode(null);
+    resetStudyForm(form);
+    restoreStudyDraft();
+    renderBodyPartChips();
+    populateBreedFilter();
+    selectedStudyId = savedId;
+    renderStudiesTable();
+    renderDetail();
+    notify('Зміни в ' + savedId + ' збережено. Щоб відправити в Google — «💾 Зберегти».');
+    return;
+  }
+  if (studies.some(function(s) { return s.id === id; })) {
+    form.elements.studyId.classList.add('invalid');
+    uiAlert('ID "' + id + '" вже існує.');
+    return;
+  }
+  var newStudy = Object.assign({ id: id }, data, { pathologies: [], conclusion: '', protocolFile: null });
+  studies.push(newStudy);
+  saveStudies();
+  resetStudyForm(form);
+  clearStudyDraft();
+  populateBreedFilter();
+  selectedStudyId = newStudy.id;
+  renderStudiesTable();
+  renderDetail();
+  notify('Створено: ' + newStudy.id);
+}
+function addPathologies(e) {
+  e.preventDefault();
+  if (!selectedStudyId) { uiAlert('Оберіть дослідження.'); return; }
+  var st = null;
+  for (var i = 0; i < studies.length; i++) if (studies[i].id === selectedStudyId) { st = studies[i]; break; }
+  if (!st) return;
+  var fd = new FormData(e.target);
+  if (!(fd.get('category') || '').trim()) { uiAlert('Оберіть категорію.'); return; }
+  if (!selectedDiagnoses.size) { uiAlert('Оберіть діагноз.'); return; }
+  var category = fd.get('category');
+  var location = (fd.get('location') || '').trim();
+  var notes = (fd.get('notes') || '').trim();
+  if (!st.pathologies) st.pathologies = [];
+  var n = 0;
+  selectedDiagnoses.forEach(function(d) {
+    st.pathologies.push({
+      id: Date.now().toString(36) + Math.random().toString(36).substr(2, 5),
+      shortId: 'D-' + (st.pathologies.length + 1),
+      category: category,
+      diagnosis: d,
+      location: location,
+      notes: notes
+    });
+    n++;
+  });
+  saveStudies();
+  selectedDiagnoses.clear();
+  saveDiagnosisDraft();
+  e.target.reset();
+  updateDiagnosisTrigger();
+  renderDiagnosisOptions('');
+  renderStudiesTable();
+  renderDetail();
+  notify('Додано діагнозів: ' + n);
+}
+async function deleteStudy(id) {
+  var st = null;
+  for (var i = 0; i < studies.length; i++) if (studies[i].id === id) { st = studies[i]; break; }
+  if (!st) return;
+  var r = await uiDialog({
+    title: 'Видалити дослідження ' + id,
+    message: 'Буде видалено дослідження ' + id + (st.patientName ? ' (' + st.patientName + ')' : '') +
+      ' разом із діагнозами та файлом заключення.\nПісля «Зберегти» — і на інших комп\'ютерах.',
+    fields: [{ label: 'Пароль', type: 'password' }], okText: 'Видалити', danger: true, hint: passwordHint(),
+    validate: function(v) { return v[0] === getPassword() ? '' : 'Невірний пароль.'; }
+  });
+  if (!r.ok) return;
+  studies = studies.filter(function(s) { return s.id !== id; });
+  if (selectedStudyId === id) selectedStudyId = null;
+  if (editingId === id) cancelEditStudy();
+  saveStudies();
+  populateBreedFilter();
+  renderStudiesTable();
+  renderDetail();
+  notify('Дослідження ' + id + ' видалено.');
+}
+async function deletePathology(studyId, pid) {
+  if (!await requirePassword('видалення діагнозу')) return;
+  var st = null;
+  for (var i = 0; i < studies.length; i++) if (studies[i].id === studyId) { st = studies[i]; break; }
+  if (!st || !st.pathologies) return;
+  st.pathologies = st.pathologies.filter(function(p) { return p.id !== pid; });
+  st.pathologies.forEach(function(p, i) { p.shortId = 'D-' + (i + 1); });
+  saveStudies();
+  renderStudiesTable();
+  renderDetail();
+}
+
+function safeCall(fn) {
+  try { fn(); } catch (e) { console.error('[init error]', e); }
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+  safeCall(loadStudies);
+  safeCall(populateBreedFilter);
+  safeCall(renderStudiesTable);
+  safeCall(renderDetail);
+  safeCall(restoreStudyDraft);
+  safeCall(renderBodyPartChips);
+
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+
+  var form = document.getElementById('newStudyForm');
+  if (form) {
+    form.addEventListener('input', saveStudyDraft);
+    form.addEventListener('change', saveStudyDraft);
+    form.addEventListener('submit', addStudy);
+  }
+
+  try {
+    var pickerBox = document.getElementById('pickerOptions');
+    var pickerSearch = document.getElementById('pickerSearch');
+    var pickerModal = document.getElementById('pickerModal');
+
+    if (pickerBox) {
+      pickerBox.addEventListener('click', function(e) {
+        var lab = e.target.closest('.ms-option');
+        if (!lab) return;
+        e.preventDefault();
+        pickerChoose(lab.dataset.custom !== undefined ? lab.dataset.custom : lab.dataset.value);
+        if (picker.cfg && picker.cfg.multi && lab.dataset.custom !== undefined) {
+          if (pickerSearch) pickerSearch.value = '';
+          pickerRender();
+        }
+      });
+    }
+    if (pickerSearch) {
+      pickerSearch.addEventListener('input', pickerRender);
+      pickerSearch.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          var first = pickerBox && pickerBox.querySelector('.ms-option');
+          if (first) pickerChoose(first.dataset.custom !== undefined ? first.dataset.custom : first.dataset.value);
+        }
+      });
+    }
+    var pickerDoneBtn = document.getElementById('pickerDoneBtn');
+    if (pickerDoneBtn) pickerDoneBtn.addEventListener('click', function() { pickerClose(true); });
+    var pickerCloseBtn = document.getElementById('pickerCloseBtn');
+    if (pickerCloseBtn) pickerCloseBtn.addEventListener('click', function() { pickerClose(false); });
+    var pickerClearBtn = document.getElementById('pickerClearBtn');
+    if (pickerClearBtn) pickerClearBtn.addEventListener('click', function() {
+      picker.selected.clear();
+      pickerRender();
+      if (picker.cfg && !picker.cfg.multi) pickerClose(true);
+    });
+    if (pickerModal) {
+      pickerModal.addEventListener('mousedown', function(e) {
+        if (e.target === pickerModal) pickerClose(picker.cfg && picker.cfg.multi);
+      });
+    }
+  } catch (e) { console.error('picker modal init error:', e); }
+
+  try {
+    var chipsContainer = document.getElementById('bodyPartChips');
+    if (chipsContainer) {
+      chipsContainer.addEventListener('click', function(e) {
+        if (e.target.tagName === 'BUTTON') {
+          var i = parseInt(e.target.dataset.idx, 10);
+          bodyPartsBuffer.splice(i, 1);
+          renderBodyPartChips();
+          saveStudyDraft();
+        }
+      });
+    }
+  } catch (e) { console.error('chips init error:', e); }
+
+  try {
+    loadDiagnosisDraft();
+    updateDiagnosisTrigger();
+
+    var diagModal = document.getElementById('diagnosisModal');
+    var diagOptions = document.getElementById('diagnosisOptions');
+    var diagModalSearch = document.getElementById('diagnosisModalSearch');
+
+    if (diagModalSearch) {
+      diagModalSearch.addEventListener('input', function() { renderDiagnosisOptions(diagModalSearch.value); });
+      diagModalSearch.addEventListener('keydown', function(e) { if (e.key === 'Enter') e.preventDefault(); });
+    }
+    if (diagOptions) {
+      diagOptions.addEventListener('change', function(e) {
+        if (e.target && e.target.type === 'checkbox') {
+          var v = e.target.value;
+          if (e.target.checked) selectedDiagnoses.add(v);
+          else selectedDiagnoses.delete(v);
+          var l = e.target.closest('.ms-option');
+          if (l) l.classList.toggle('selected', e.target.checked);
+          var msCount = document.getElementById('msCount');
+          if (msCount) msCount.textContent = 'Обрано: ' + selectedDiagnoses.size;
+          renderDiagnosisChips();
+          saveDiagnosisDraft();
+        }
+      });
+    }
+    var dxDoneBtn = document.getElementById('dxDoneBtn');
+    if (dxDoneBtn) dxDoneBtn.addEventListener('click', closeDiagnosisModal);
+    var dxCloseBtn = document.getElementById('dxCloseBtn');
+    if (dxCloseBtn) dxCloseBtn.addEventListener('click', closeDiagnosisModal);
+    if (diagModal) {
+      diagModal.addEventListener('mousedown', function(e) { if (e.target === diagModal) closeDiagnosisModal(); });
+    }
+    var msClearBtn = document.getElementById('msClearBtn');
+    if (msClearBtn) msClearBtn.addEventListener('click', function() {
+      selectedDiagnoses.clear();
+      renderDiagnosisOptions(diagModalSearch ? diagModalSearch.value : '');
+      renderDiagnosisChips();
+      saveDiagnosisDraft();
+    });
+  } catch (e) { console.error('diagnosis init error:', e); }
+
+  document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') {
+      var pm = document.getElementById('pickerModal');
+      if (pm && !pm.classList.contains('hidden')) pickerClose(false);
+      var dm = document.getElementById('diagnosisModal');
+      if (dm && !dm.classList.contains('hidden')) closeDiagnosisModal();
+    }
+  });
+
+  var fileInput = document.getElementById('protocolFileInput');
+  var attachBtn = document.getElementById('attachProtocolBtn');
+  if (attachBtn && fileInput) {
+    attachBtn.addEventListener('click', function() {
+      if (!selectedStudyId) { uiAlert('Спочатку оберіть дослідження.'); return; }
+      fileInput.click(); // заміну підтверджуємо після вибору файлу
+    });
+    fileInput.addEventListener('change', async function() {
+      var f = fileInput.files && fileInput.files[0];
+      if (f) await attachProtocolFile(f);
+      fileInput.value = '';
+    });
+  }
+  var dlBtn = document.getElementById('downloadProtocolBtn');
+  if (dlBtn) dlBtn.addEventListener('click', downloadProtocolFile);
+  var rmBtn = document.getElementById('removeProtocolBtn');
+  if (rmBtn) rmBtn.addEventListener('click', removeProtocolFile);
+  var opBtn = document.getElementById('openProtocolBtn');
+  if (opBtn) opBtn.addEventListener('click', openProtocolFile);
+  var editBtn = document.getElementById('editStudyBtn');
+  if (editBtn) editBtn.addEventListener('click', function() { if (selectedStudyId) startEditStudy(selectedStudyId); });
+  var delBtn = document.getElementById('deleteStudyBtn');
+  if (delBtn) delBtn.addEventListener('click', function() { if (selectedStudyId) deleteStudy(selectedStudyId); });
+  var cancelEditBtn = document.getElementById('cancelEditBtn');
+  if (cancelEditBtn) cancelEditBtn.addEventListener('click', cancelEditStudy);
+
+  var newPathForm = document.getElementById('newPathologyForm');
+  if (newPathForm) newPathForm.addEventListener('submit', addPathologies);
+
+  var chPwdBtn = document.getElementById('changePasswordBtn');
+  if (chPwdBtn) chPwdBtn.addEventListener('click', async function() {
+    var r = await uiDialog({
+      title: 'Змінити пароль',
+      message: 'Цей пароль потрібен для видалення досліджень і діагнозів.',
+      fields: [{ label: 'Поточний пароль', type: 'password' }, { label: 'Новий пароль', type: 'password' }, { label: 'Повторіть новий пароль', type: 'password' }],
+      okText: 'Змінити', hint: passwordHint(),
+      validate: function(v) {
+        if (v[0] !== getPassword()) return 'Поточний пароль невірний.';
+        if (!v[1].trim()) return 'Введіть новий пароль.';
+        if (v[1] !== v[2]) return 'Нові паролі не збігаються.';
+        return '';
+      }
+    });
+    if (!r.ok) return;
+    setPassword(r.values[1]);
+    notify('Пароль змінено.');
+  });
+
+  var searchInput = document.getElementById('searchInput');
+  if (searchInput) searchInput.addEventListener('input', function(e) { searchQuery = e.target.value.trim(); renderStudiesTable(); });
+  var speciesF = document.getElementById('speciesFilter');
+  if (speciesF) speciesF.addEventListener('change', function(e) { filterSpecies = e.target.value; renderStudiesTable(); });
+  var breedF = document.getElementById('breedFilter');
+  if (breedF) breedF.addEventListener('change', function(e) { filterBreed = e.target.value; renderStudiesTable(); });
+  var ageF = document.getElementById('ageFilter');
+  if (ageF) ageF.addEventListener('input', function(e) { filterAge = e.target.value.trim(); renderStudiesTable(); });
+  var ownerF = document.getElementById('ownerFilter');
+  if (ownerF) ownerF.addEventListener('input', function(e) { filterOwner = e.target.value.trim(); renderStudiesTable(); });
+  var bodyPartF = document.getElementById('bodyPartFilter');
+  if (bodyPartF) bodyPartF.addEventListener('change', function(e) { filterBodyPart = e.target.value; renderStudiesTable(); });
+  var contrastF = document.getElementById('contrastFilter');
+  if (contrastF) contrastF.addEventListener('change', function(e) { filterContrast = e.target.value; renderStudiesTable(); });
+
+  var resetBtn = document.getElementById('resetFilters');
+  if (resetBtn) resetBtn.addEventListener('click', function() {
+    searchQuery = filterSpecies = filterBreed = filterAge = filterOwner = filterBodyPart = filterContrast = '';
+    ['searchInput','speciesFilter','breedFilter','ageFilter','ownerFilter','bodyPartFilter','contrastFilter'].forEach(function(id) {
+      var el = document.getElementById(id);
+      if (el) el.value = '';
+    });
+    renderStudiesTable();
+  });
+
+  var tbody = document.querySelector('#studiesTable tbody');
+  if (tbody) {
+    tbody.addEventListener('click', function(e) {
+      var tr = e.target.closest('tr');
+      if (!tr) return;
+      var id = tr.dataset.id;
+      if (e.target.closest('.delete-study')) deleteStudy(id);
+      else if (e.target.closest('.edit-study')) startEditStudy(id);
+      else selectStudy(id);
+    });
+  }
+  var pathList = document.getElementById('pathologyList');
+  if (pathList) {
+    pathList.addEventListener('click', function(e) {
+      if (e.target.classList.contains('delete-pathology')) {
+        deletePathology(e.target.dataset.studyId, e.target.dataset.pathologyId);
+      }
+    });
+  }
+});
+</script>
+</body>
+</html>
