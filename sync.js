@@ -556,9 +556,21 @@
 
   function applyRemote(row, id, op, data) {
     var r = S.rec[id], t = S.tomb[id];
-    if ((r && r.dirty) || (t && t.dirty)) return false; // свої незбережені правки перемагають (будуть збережені пізніше)
     var known = (r && r.row) || (t && t.row) || 0;
     if (row <= known) return false;
+    if ((r && r.dirty) || (t && t.dirty)) {
+      // Свої незбережені правки перемагають, але файл заключення, прикріплений на іншому
+      // комп'ютері, не губимо: переносимо його в локальний запис (піде в Google при «Зберегти»).
+      var loc = findStudy(id), rpf = op === 'upsert' && data && data.protocolFile, lf0 = S.files[id];
+      if (r && r.dirty && loc && rpf && rpf.docId && !(lf0 && (lf0.pending || lf0.deleted)) &&
+          (!loc.protocolFile || (loc.protocolFile.docId !== rpf.docId && String(loc.protocolFile.attachedAt || '') <= String(rpf.attachedAt || '')))) {
+        loc.protocolFile = rpf;
+        S.files[id] = { driveId: rpf.docId, link: rpf.docUrl, kind: rpf.docKind || 'doc', name: rpf.name, type: rpf.type, size: rpf.size };
+        S.snap[id] = canon(loc);
+        return true;
+      }
+      return false;
+    }
     var arr = studiesArr(), idx = -1;
     for (var i = 0; i < arr.length; i++) if (arr[i].id === id) { idx = i; break; }
     if (op === 'delete') {
@@ -668,8 +680,11 @@
     }).then(function () { busy = false; render(); });
   }
 
+  var lastPull = 0;
   function pullQuiet() {
     if (!client() || !(cachedToken() || (remembering() && refreshToken()))) return;
+    if (busy || Date.now() - lastPull < 4000) return;
+    lastPull = Date.now();
     busy = true; render();
     enqueue(function () { return getToken(false).then(function (tok) { return run(tok, false); }); })
       .then(function (rep) { lastError = null; if (rep.pulled) toast('Отримано змін з інших комп\'ютерів: ' + rep.pulled, 'ok'); },
@@ -752,7 +767,9 @@
         '<dl style="display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:0;font-size:14px">' +
         '<dt style="color:var(--muted)">Акаунт</dt><dd style="margin:0">' + esc(S.meta.email || (cachedToken() ? 'вхід виконано' : 'ще не входили в цій вкладці')) + '</dd>' +
         '<dt style="color:var(--muted)">Остання синхронізація</dt><dd style="margin:0">' + (S.meta.lastSync ? new Date(S.meta.lastSync).toLocaleString('uk-UA') : '—') + '</dd>' +
-        '<dt style="color:var(--muted)">Не збережено в Google</dt><dd style="margin:0">' + n + '</dd>' +
+        '<dt style="color:var(--muted)">Не збережено в Google</dt><dd style="margin:0">' + n + (n ? ' — натисніть «Зберегти», інакше інші комп\'ютери їх не побачать' : '') + '</dd>' +
+        '<dt style="color:var(--muted)">Спільна таблиця</dt><dd style="margin:0">' + (S.meta.ss ? 'змін у черзі: ' + Math.max((S.meta.pulled || 1) - 1, 0) + ' · …' + esc(String(S.meta.ss).slice(-6)) : 'ще не підключено') + '</dd>' +
+        '<dt style="color:var(--muted)">Досліджень у браузері</dt><dd style="margin:0">' + studiesArr().length + '</dd>' +
         '<dt style="color:var(--muted)">Постійний вхід</dt><dd style="margin:0">' + (remembering() && refreshToken() ? 'увімкнено' : remembering() ? 'увімкнеться після «Зберегти»' : 'вимкнено — «Змінити ключ», щоб увімкнути') + '</dd>' +
         '<dt style="color:var(--muted)">Client ID</dt><dd style="margin:0;word-break:break-all;font-size:12.5px">' + esc(c.client_id) + '</dd>' +
         (lastError ? '<dt style="color:var(--danger)">Помилка</dt><dd style="margin:0;color:var(--danger)">' + esc(lastError) + '</dd>' : '') +
@@ -891,6 +908,10 @@
       noteLocal();
       if (!client() && !localStorage.getItem(KEY.skip)) openSetup();
       else pullQuiet();
+      // Автоматичне отримання змін з інших комп'ютерів: кожні 2 хв і при поверненні до вкладки.
+      setInterval(function () { if (!document.hidden) pullQuiet(); }, 120000);
+      window.addEventListener('focus', pullQuiet);
+      document.addEventListener('visibilitychange', function () { if (!document.hidden) pullQuiet(); });
     }, 0);
   });
 })();
