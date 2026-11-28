@@ -8,7 +8,7 @@
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230e6a87'/%3E%3Ctext x='16' y='21' font-family='Arial' font-size='13' font-weight='700' fill='white' text-anchor='middle'%3EКТ%3C/text%3E%3C/svg%3E">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="sync.js?v=2026-11-28m"></script>
+<script src="sync.js?v=2026-11-28p"></script>
 <style>
 :root {
   --bg:#f3f5f7; --surface:#fff; --surface-2:#f7f9fa; --border:#dfe4e8; --border-strong:#c5cdd4;
@@ -30,7 +30,19 @@ h1 { font-size:19px; } h2 { font-size:17px; } h3 { font-size:15px; }
 .app-logo { width:30px; height:30px; border-radius:8px; background:var(--accent); color:#fff; display:grid; place-items:center; font-size:12px; font-weight:700; letter-spacing:.02em; }
 .app-title small { display:block; font-size:12px; color:var(--muted); font-weight:400; }
 .toolbar { display:flex; gap:8px; flex-wrap:wrap; }
-main { max-width:1360px; margin:0 auto; padding:20px 24px 40px; display:flex; flex-direction:column; gap:16px; }
+main { max-width:none; margin:0 auto; padding:20px 24px 40px; display:flex; flex-direction:column; gap:16px; }
+/* Широкі екрани: ліворуч форма й список, праворуч закріплені деталі обраного дослідження */
+@media (min-width:1800px) {
+  main { display:grid; grid-template-columns:minmax(0,1fr) minmax(480px,32%); grid-template-areas:"form detail" "list detail"; align-items:start; gap:16px 20px; padding-left:28px; padding-right:28px; }
+  #study-form-section { grid-area:form; }
+  #study-list-section { grid-area:list; }
+  #detail-panel { grid-area:detail; position:sticky; top:calc(var(--hdr, 62px) + 16px); max-height:calc(100vh - var(--hdr, 62px) - 32px); overflow:auto; overscroll-behavior:contain; }
+  main.no-detail { grid-template-columns:minmax(0,1fr); grid-template-areas:"form" "list"; }
+}
+@media (min-width:2200px) {
+  main { grid-template-columns:minmax(0,1fr) minmax(620px,30%); }
+  body { font-size:16px; }
+}
 
 /* ── Cards ── */
 section { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); box-shadow:var(--shadow); padding:18px 20px; }
@@ -746,7 +758,17 @@ function categoryTag(cat) {
   var c = CATEGORY_COLORS[cat] || ['#e7eaed', '#3d4650'];
   return '<span class="tagc" style="background:' + c[0] + ';color:' + c[1] + ';margin-left:4px">' + escapeHtml(cat) + '</span>';
 }
+function syncLayout() {
+  var panel = document.getElementById('detail-panel'), main = document.querySelector('main');
+  if (main && panel) main.classList.toggle('no-detail', panel.classList.contains('hidden'));
+  var hdr = document.querySelector('.app-header');
+  if (hdr) document.documentElement.style.setProperty('--hdr', hdr.offsetHeight + 'px');
+}
+window.addEventListener('resize', syncLayout);
 function renderDetail() {
+  try { return renderDetailInner(); } finally { syncLayout(); }
+}
+function renderDetailInner() {
   var panel = document.getElementById('detail-panel');
   if (!panel) return;
   if (!selectedStudyId) { panel.classList.add('hidden'); return; }
@@ -1286,11 +1308,15 @@ function startEditStudy(id) {
 }
 /* ── Gemini: діагнози з заключення протоколу ───────────────────────────────── */
 var GEMINI_KEY = 'ctGemini';
-var GEMINI_DEFAULT_MODEL = 'gemini-flash-latest';
+var GEMINI_DEFAULT_MODEL = 'auto';
 var GEMINI_BASE = window.CT_GEMINI_BASE || 'https://generativelanguage.googleapis.com/v1beta';
 var pendingAi = null; // { status: 'loading'|'done'|'error', items, text, error, targetId }
 function geminiCfg() {
-  try { return Object.assign({ key: '', model: GEMINI_DEFAULT_MODEL, auto: true }, JSON.parse(localStorage.getItem(GEMINI_KEY) || '{}')); }
+  try {
+    var c = Object.assign({ key: '', model: GEMINI_DEFAULT_MODEL, auto: true }, JSON.parse(localStorage.getItem(GEMINI_KEY) || '{}'));
+    if (!c.model || c.model === 'gemini-flash-latest') c.model = 'auto'; // старе значення за замовчуванням → авто
+    return c;
+  }
   catch (e) { return { key: '', model: GEMINI_DEFAULT_MODEL, auto: true }; }
 }
 function setGeminiCfg(c) { try { if (c) localStorage.setItem(GEMINI_KEY, JSON.stringify(c)); else localStorage.removeItem(GEMINI_KEY); } catch (e) {} updateGeminiBtn(); }
@@ -1361,58 +1387,183 @@ function normalizeAiItems(list) {
   });
   return out;
 }
+/* Помилка Gemini з типом: key | billing | denied | notfound | unsupported | quota | overload | server | network | other */
+function geminiError(status, raw, data) {
+  var msg = raw || ('HTTP ' + status), kind = 'other', retryMs = 0;
+  var details = (data && data.error && data.error.details) || [];
+  details.forEach(function(d) { var m = /^(\d+(?:\.\d+)?)s$/.exec(d && d.retryDelay || ''); if (m) retryMs = Math.ceil(parseFloat(m[1]) * 1000); });
+  if (status === 0) { kind = 'network'; msg = 'немає зв\'язку з Gemini (перевірте інтернет)'; }
+  else if (/API key not valid|API_KEY_INVALID|invalid api key/i.test(raw) || (status === 400 && /API key/i.test(raw))) { kind = 'key'; msg = 'ключ Gemini недійсний'; }
+  else if (/free tier is not available|set up billing|billing to upgrade|access is restricted/i.test(raw)) { kind = 'billing'; msg = 'Google не дає безкоштовний доступ до Gemini для проєкту цього ключа. Створіть ключ в іншому проєкті (особистий Gmail) або увімкніть оплату на aistudio.google.com/billing'; }
+  else if (status === 403 || /denied access|PERMISSION_DENIED/i.test(raw)) { kind = 'denied'; msg = 'Google заблокував доступ до Gemini для проєкту цього ключа. Створіть новий ключ з особистого Gmail-акаунта'; }
+  else if (status === 404 || /is not found|not supported for generateContent|no longer available|deprecated/i.test(raw)) { kind = 'notfound'; msg = 'модель недоступна'; }
+  else if (status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(raw)) { kind = 'quota'; msg = 'вичерпано безкоштовний ліміт запитів'; }
+  else if (status === 503 || /high demand|overloaded|UNAVAILABLE/i.test(raw)) { kind = 'overload'; msg = 'сервери Gemini перевантажені'; }
+  else if (status >= 500) { kind = 'server'; msg = 'тимчасова помилка на боці Gemini (' + status + ')'; }
+  else if (status === 400 && /not supported|unsupported|invalid argument.*(mime|schema|system)/i.test(raw)) { kind = 'unsupported'; msg = 'модель не підтримує потрібний формат відповіді'; }
+  var err = new Error(msg); err.status = status; err.kind = kind; err.raw = raw; err.retryMs = retryMs;
+  err.daily = /per\s*day|PerDay|daily/i.test(raw); err.zeroLimit = /limit:\s*0\b/.test(raw);
+  return err;
+}
 async function geminiFetch(path, opts) {
   var c = geminiCfg();
   var r;
   try {
     r = await fetch(GEMINI_BASE + path, Object.assign({}, opts, { headers: Object.assign({ 'x-goog-api-key': c.key, 'Content-Type': 'application/json' }, (opts && opts.headers) || {}) }));
-  } catch (e) { throw new Error('немає зв\'язку з Gemini (перевірте інтернет)'); }
+  } catch (e) { throw geminiError(0, ''); }
   var data = null;
   try { data = await r.json(); } catch (e) {}
-  if (!r.ok) {
-    var msg = (data && data.error && data.error.message) || ('HTTP ' + r.status);
-    if (r.status === 400 && /API key/i.test(msg)) msg = 'ключ Gemini недійсний';
-    else if (/free tier is not available|set up billing|billing to upgrade|access is restricted/i.test(msg)) msg = 'Google не дає безкоштовний доступ до Gemini для проєкту цього ключа. Створіть ключ в іншому проєкті (особистий Gmail) або увімкніть оплату на aistudio.google.com/billing';
-    else if (/denied access|PERMISSION_DENIED/i.test(msg)) msg = 'Google заблокував доступ до Gemini для проєкту цього ключа. Створіть новий ключ з особистого Gmail-акаунта';
-    else if (r.status === 403) msg = 'ключ не має доступу до Gemini API (' + msg + ')';
-    else if (r.status === 404) msg = 'модель «' + c.model + '» не знайдено — змініть модель у налаштуваннях Gemini';
-    else if (r.status === 429) msg = 'перевищено ліміт запитів Gemini, спробуйте за хвилину';
-    else if (r.status === 503 || /high demand|overloaded|unavailable/i.test(msg)) msg = 'сервери Gemini зараз перевантажені, спробуйте трохи пізніше';
-    else if (r.status >= 500) msg = 'тимчасова помилка на боці Gemini (' + r.status + '), спробуйте ще раз';
-    var err = new Error(msg); err.status = r.status;
-    throw err;
-  }
+  if (!r.ok) throw geminiError(r.status, (data && data.error && (data.error.message || data.error.status)) || '', data);
   return data;
 }
-var GEMINI_FALLBACK_MODEL = 'gemini-flash-lite-latest';
-var GEMINI_RETRY_DELAYS = window.CT_GEMINI_RETRY_DELAYS || [2000, 6000];
+
+/* ── Автоматичний вибір моделі ──────────────────────────────────────────────
+   Список моделей береться з Gemini API (оновлюється раз на добу), з нього відбираються
+   текстові Flash / Flash-Lite, сортуються від найновішої. Якщо модель не відповіла —
+   сайт сам переходить до наступної. Модель, що вичерпала ліміт, «відпочиває»
+   до скидання ліміту; зникла модель викидається зі списку. */
+var GEMINI_STATE_KEY = 'ctGeminiModels';
+var GEMINI_AUTO = 'auto';
+var GEMINI_LIST_TTL = 24 * 3600 * 1000;
+var GEMINI_ALIASES = ['gemini-flash-latest', 'gemini-flash-lite-latest'];
+var GEMINI_MAX_TRIES = 6;
+var GEMINI_RETRY_DELAYS = [1500];   // одна коротка повторна спроба на ту саму модель при 503
+var geminiLastModel = '';
 function geminiSleep(ms) { return new Promise(function(r) { setTimeout(r, ms); }); }
-/* Перевантаження (503), тимчасові збої (5xx) і короткочасний ліміт (429) — повторюємо із паузою,
-   а якщо основна модель так і не відповіла — пробуємо легшу резервну модель. */
+function geminiState() {
+  try { return Object.assign({ models: [], fetchedAt: 0, cool: {}, lastOk: '' }, JSON.parse(localStorage.getItem(GEMINI_STATE_KEY) || '{}')); }
+  catch (e) { return { models: [], fetchedAt: 0, cool: {}, lastOk: '' }; }
+}
+function saveGeminiState(st) { try { localStorage.setItem(GEMINI_STATE_KEY, JSON.stringify(st)); } catch (e) {} }
+/* Розбір назви: gemini-3.8-flash, gemini-3.5-flash-lite, gemini-2.5-flash-preview-09-2025 … */
+function geminiModelInfo(name) {
+  var n = String(name || '').replace(/^models\//, '');
+  if (GEMINI_ALIASES.indexOf(n) !== -1) return { name: n, ver: 0, lite: /lite/.test(n), preview: false, alias: true };
+  var m = /^gemini-(\d+(?:\.\d+)?)-(flash(?:-lite)?)(?:-(.+))?$/.exec(n);
+  if (!m) return null;
+  var suf = m[3] || '';
+  if (/tts|image|live|audio|embed|exp|robotic|computer|thinking|nano|banana|veo|lyria|transcri|search|8b/i.test(suf)) return null;
+  return { name: n, ver: parseFloat(m[1]), lite: m[2] === 'flash-lite', preview: /preview/i.test(suf), alias: false };
+}
+function rankGeminiModels(names) {
+  var seen = {}, infos = [];
+  names.forEach(function(n) { var i = geminiModelInfo(n); if (i && !seen[i.name]) { seen[i.name] = 1; infos.push(i); } });
+  infos.sort(function(a, b) {
+    var ga = (a.alias ? 2 : 0) + (a.preview ? 1 : 0), gb = (b.alias ? 2 : 0) + (b.preview ? 1 : 0);
+    if (ga !== gb) return ga - gb;                 // стабільні → прев'ю → аліаси
+    if (a.lite !== b.lite) return a.lite ? 1 : -1; // Flash раніше за Flash-Lite
+    if (a.ver !== b.ver) return b.ver - a.ver;     // новіші раніше
+    return a.name.length - b.name.length;          // «gemini-3.8-flash» раніше за «…-001»
+  });
+  // Flash і Flash-Lite чергуються: якщо перевантажена вся лінійка Flash, наступною піде Lite
+  var flash = infos.filter(function(i) { return !i.lite && !i.preview && !i.alias; }),
+      lite = infos.filter(function(i) { return i.lite && !i.preview && !i.alias; }),
+      rest = infos.filter(function(i) { return i.preview || i.alias; });
+  var out = [];
+  for (var k = 0; k < Math.max(flash.length, lite.length); k++) {
+    if (flash[k]) out.push(flash[k].name);
+    if (lite[k]) out.push(lite[k].name);
+  }
+  return out.concat(rest.map(function(i) { return i.name; }));
+}
+async function refreshGeminiModels(force) {
+  var st = geminiState();
+  if (!force && st.models.length && Date.now() - st.fetchedAt < GEMINI_LIST_TTL) return st.models;
+  var names = [], token = '', pages = 0;
+  do {
+    var d = await geminiFetch('/models?pageSize=1000' + (token ? '&pageToken=' + encodeURIComponent(token) : ''), { method: 'GET' });
+    (d.models || []).forEach(function(m) {
+      var acts = m.supportedGenerationMethods || m.supportedActions || [];
+      if (!acts.length || acts.indexOf('generateContent') !== -1) names.push(m.name);
+    });
+    token = d.nextPageToken || '';
+  } while (token && ++pages < 5);
+  st = geminiState();
+  st.models = rankGeminiModels(names);
+  if (!st.models.length) st.models = GEMINI_ALIASES.slice();
+  st.fetchedAt = Date.now();
+  saveGeminiState(st);
+  return st.models;
+}
+/* Черга моделей для запиту: вибрана вручну → остання успішна → решта за рейтингом; без тих, що «відпочивають». */
+async function geminiModelChain() {
+  var c = geminiCfg(), st = geminiState(), list;
+  try { list = await refreshGeminiModels(false); }
+  catch (e) { if (e.kind === 'key' || e.kind === 'billing' || e.kind === 'denied') throw e; list = st.models.length ? st.models : GEMINI_ALIASES.slice(); }
+  st = geminiState();
+  var chain = [];
+  var add = function(n) { if (n && chain.indexOf(n) === -1) chain.push(n); };
+  if (c.model && c.model !== GEMINI_AUTO) add(String(c.model).replace(/^models\//, ''));
+  if (st.lastOk && list.indexOf(st.lastOk) !== -1) add(st.lastOk);
+  list.forEach(add);
+  var now = Date.now();
+  var ready = chain.filter(function(n) { return !(st.cool[n] > now); });
+  if (!ready.length) {
+    // усі «відпочивають» — пробуємо ту, що звільниться найраніше
+    ready = chain.slice().sort(function(a, b) { return (st.cool[a] || 0) - (st.cool[b] || 0); }).slice(0, 1);
+  }
+  return ready.slice(0, GEMINI_MAX_TRIES);
+}
+function coolGeminiModel(name, ms) {
+  var st = geminiState();
+  st.cool[name] = Date.now() + ms;
+  saveGeminiState(st);
+}
+function dropGeminiModel(name) {
+  var st = geminiState();
+  st.models = st.models.filter(function(n) { return n !== name; });
+  if (st.lastOk === name) st.lastOk = '';
+  st.fetchedAt = 0; // наступного разу оновити список — можливо, вийшла нова версія
+  saveGeminiState(st);
+}
+function msUntilPacificMidnight() {
+  // добові ліміти безкоштовного Gemini скидаються опівночі за тихоокеанським часом
+  try {
+    var now = new Date();
+    var pt = new Date(now.toLocaleString('en-US', { timeZone: 'America/Los_Angeles' }));
+    var next = new Date(pt); next.setHours(24, 5, 0, 0);
+    return Math.max(10 * 60000, next - pt);
+  } catch (e) { return 6 * 3600000; }
+}
 async function geminiGenerate(body, onRetry) {
-  var c = geminiCfg();
-  var main = String(c.model || GEMINI_DEFAULT_MODEL).replace(/^models\//, '');
-  var models = [main];
-  if (main !== GEMINI_FALLBACK_MODEL) models.push(GEMINI_FALLBACK_MODEL);
-  var lastErr;
-  for (var m = 0; m < models.length; m++) {
+  var chain = await geminiModelChain();
+  var lastErr = null, tried = [];
+  for (var m = 0; m < chain.length; m++) {
+    var model = chain[m];
+    if (m > 0 && onRetry) onRetry('Пробую іншу модель: ' + model + '…');
     for (var a = 0; a <= GEMINI_RETRY_DELAYS.length; a++) {
       try {
-        return await geminiFetch('/models/' + encodeURIComponent(models[m]) + ':generateContent', { method: 'POST', body: body });
+        var data = await geminiFetch('/models/' + encodeURIComponent(model) + ':generateContent', { method: 'POST', body: body });
+        var st = geminiState(); st.lastOk = model; delete st.cool[model]; saveGeminiState(st);
+        geminiLastModel = model;
+        return data;
       } catch (e) {
         lastErr = e;
-        var transient = e.status === 503 || e.status === 500 || e.status === 502 || e.status === 504 || e.status === 429;
-        if (m > 0 && e.status === 404) break;          // резервної моделі немає — нічого страшного
-        if (!transient) { if (m === 0) throw e; break; }
-        if (a < GEMINI_RETRY_DELAYS.length) {
-          if (onRetry) onRetry('Gemini перевантажений, повторюю спробу ' + (a + 2) + '…');
-          await geminiSleep(GEMINI_RETRY_DELAYS[a]);
+        if (e.kind === 'key' || e.kind === 'billing' || e.kind === 'denied' || e.kind === 'network') throw e; // інша модель не допоможе
+        if (e.kind === 'notfound') { dropGeminiModel(model); break; }
+        if (e.kind === 'unsupported') { coolGeminiModel(model, GEMINI_LIST_TTL); break; }
+        if (e.kind === 'quota') {
+          coolGeminiModel(model, e.zeroLimit ? GEMINI_LIST_TTL : e.daily ? msUntilPacificMidnight() : Math.max(e.retryMs, 60000));
+          break;
         }
+        if ((e.kind === 'overload' || e.kind === 'server') && a < GEMINI_RETRY_DELAYS.length) {
+          if (onRetry) onRetry(model + ' перевантажена, ще одна спроба…');
+          await geminiSleep(GEMINI_RETRY_DELAYS[a]);
+          continue;
+        }
+        if (e.kind === 'overload' || e.kind === 'server') coolGeminiModel(model, 2 * 60000);
+        break;
       }
     }
-    if (m + 1 < models.length && onRetry) onRetry('Пробую резервну модель Gemini…');
+    tried.push(model);
   }
-  throw lastErr;
+  if (!lastErr) throw new Error('немає доступних моделей Gemini');
+  var allQuota = lastErr.kind === 'quota';
+  var e2 = new Error(allQuota
+    ? 'на всіх безкоштовних моделях Gemini вичерпано ліміт (' + tried.join(', ') + '). Спробуйте пізніше'
+    : 'жодна модель Gemini зараз не відповіла (' + tried.join(', ') + '): ' + lastErr.message + '. Спробуйте трохи пізніше');
+  e2.kind = lastErr.kind; e2.status = lastErr.status;
+  throw e2;
 }
 async function geminiDiagnoses(text, onRetry) {
   var c = geminiCfg();
@@ -1443,7 +1594,7 @@ function aiBannerHtml() {
   else if (pendingAi.status === 'error') h += '<span class="ai-status err">✨ Gemini: ' + escapeHtml(pendingAi.error) + '</span> <button type="button" class="small" id="aiRetry">Повторити</button>';
   else if (!pendingAi.items.length) h += '<span class="ai-status">✨ Gemini не знайшов діагнозів у заключенні.</span>';
   else {
-    h += '<span class="ai-status">✨ Діагнози від Gemini додадуться разом із дослідженням (зайве приберіть ✕):</span><div class="ai-chips">' +
+    h += '<span class="ai-status">✨ Діагнози від Gemini' + (pendingAi.model ? ' (' + escapeHtml(pendingAi.model) + ')' : '') + ' додадуться разом із дослідженням (зайве приберіть ✕):</span><div class="ai-chips">' +
       pendingAi.items.map(function(it, i) {
         return '<span class="ai-chip" title="' + escapeHtml([it.category, it.location, it.notes].filter(Boolean).join(' · ')) + '">' + escapeHtml(it.diagnosis) +
           (it.location ? ' <small>· ' + escapeHtml(it.location) + '</small>' : '') +
@@ -1459,7 +1610,7 @@ function runPendingAi(text) {
   return geminiDiagnoses(text, function(note) {
     job.note = note;
     if (pendingAi === job && pendingProtocolFile) setPendingProtocol(pendingProtocolFile);
-  }).then(function(items) { job.status = 'done'; job.items = items; },
+  }).then(function(items) { job.status = 'done'; job.items = items; job.model = geminiLastModel; },
                                     function(e) { job.status = 'error'; job.error = e.message; })
     .then(function() {
       if (job.targetId) { // дослідження вже створено, поки Gemini думав
@@ -1493,7 +1644,7 @@ function reviewAiDiagnoses(items, sid, text) {
     var ov = document.createElement('div');
     ov.className = 'dx-overlay ui-dialog';
     ov.innerHTML = '<div class="dx-modal" role="dialog" aria-modal="true"><div class="dx-head"><h3>✨ Діагнози з заключення · ' + escapeHtml(sid) + '</h3></div>' +
-      '<div class="ui-body"><p class="ui-msg" style="margin-bottom:8px">Gemini знайшов у протоколі. Зніміть позначки з зайвого:</p><div class="ai-review">' +
+      '<div class="ui-body"><p class="ui-msg" style="margin-bottom:8px">Gemini (' + escapeHtml(geminiLastModel || '') + ') знайшов у протоколі. Зніміть позначки з зайвого:</p><div class="ai-review">' +
       items.map(function(it, i) {
         return '<label><input type="checkbox" checked data-i="' + i + '"><span><strong>' + escapeHtml(it.diagnosis) + '</strong> ' + categoryTag(it.category) +
           '<small>' + escapeHtml([it.location, it.notes].filter(Boolean).join(' · ') || '—') + '</small></span></label>';
@@ -1517,18 +1668,33 @@ function openGeminiSettings() {
     '<p class="ui-msg">Коли ви додаєте протокол DOCX, сайт бере з нього заключення (або опис знахідок), надсилає в Gemini і додає знайдені діагнози до дослідження. Дані власника в Gemini не надсилаються.</p>' +
     '<label class="field"><span>API-ключ Gemini</span><input type="password" id="gmKey" autocomplete="off" placeholder="AIza…"></label>' +
     '<p class="ui-hint">Ключ можна створити безкоштовно в Google AI Studio: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. Зберігається лише в цьому браузері.</p>' +
-    '<label class="field"><span>Модель</span><input type="text" id="gmModel" autocomplete="off"></label>' +
+    '<label class="field"><span>Модель</span><select id="gmModel"></select></label>' +
+    '<p class="ui-hint" id="gmChain"></p>' +
     '<label style="display:flex;gap:8px;align-items:center;font-size:14px;margin-top:6px"><input type="checkbox" id="gmAuto" style="width:17px;height:17px;min-height:0"> Аналізувати заключення автоматично при додаванні протоколу</label>' +
     '<p class="ui-err" hidden></p><p class="ui-hint" id="gmOk" hidden></p></div>' +
-    '<div class="ms-footer"><span>' + (c.key ? '<button type="button" class="danger" id="gmDel">Видалити ключ</button>' : '') + '</span><span>' +
+    '<div class="ms-footer" style="flex-wrap:wrap;gap:8px"><span>' + (c.key ? '<button type="button" class="danger" id="gmDel">Видалити ключ</button>' : '') + '</span><span style="display:flex;flex-wrap:wrap;gap:8px;margin-left:auto">' +
     '<button type="button" id="gmTest">Перевірити</button><button type="button" class="ui-cancel">Скасувати</button>' +
     '<button type="button" class="ui-ok" style="background:var(--accent);border-color:var(--accent);color:#fff">Зберегти</button></span></div></div>';
   document.body.appendChild(ov);
   var $ = function(id) { return ov.querySelector('#' + id); };
-  $('gmKey').value = c.key; $('gmModel').value = c.model || GEMINI_DEFAULT_MODEL; $('gmAuto').checked = c.auto !== false;
+  $('gmKey').value = c.key; $('gmAuto').checked = c.auto !== false;
+  var fillModels = function(sel) {
+    var st = geminiState(), now = Date.now();
+    var opts = ['<option value="auto">Авто — сама обирає й перемикає (рекомендовано)</option>'];
+    st.models.forEach(function(n) { opts.push('<option value="' + escapeHtml(n) + '">' + escapeHtml(n) + (st.cool[n] > now ? ' — відпочиває' : '') + '</option>'); });
+    if (sel && sel !== 'auto' && st.models.indexOf(sel) === -1) opts.push('<option value="' + escapeHtml(sel) + '">' + escapeHtml(sel) + '</option>');
+    $('gmModel').innerHTML = opts.join('');
+    $('gmModel').value = sel || 'auto';
+    var chainTxt = st.models.slice(0, GEMINI_MAX_TRIES).map(function(n) {
+      return n + (n === st.lastOk ? ' ✓' : '') + (st.cool[n] > now ? ' (відпочиває до ' + new Date(st.cool[n]).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }) + ')' : '');
+    });
+    $('gmChain').textContent = chainTxt.length ? 'Порядок у режимі «Авто»: ' + chainTxt.join(' → ') + (st.fetchedAt ? '. Список оновлено ' + new Date(st.fetchedAt).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + '.' : '')
+                                         : 'Список моделей завантажиться автоматично під час «Перевірити» або першого аналізу.';
+  };
+  fillModels(c.model);
   var err = ov.querySelector('.ui-err'), ok = $('gmOk');
   var show = function(e, m) { err.hidden = !e; err.textContent = e || ''; ok.hidden = !m; ok.textContent = m || ''; };
-  var read = function() { return { key: $('gmKey').value.trim(), model: $('gmModel').value.trim() || GEMINI_DEFAULT_MODEL, auto: $('gmAuto').checked }; };
+  var read = function() { return { key: $('gmKey').value.trim(), model: $('gmModel').value || 'auto', auto: $('gmAuto').checked }; };
   var close = function() { if (ov.parentNode) ov.parentNode.removeChild(ov); };
   ov.querySelector('.ui-cancel').onclick = close;
   if ($('gmDel')) $('gmDel').onclick = function() { setGeminiCfg(null); close(); notify('Ключ Gemini видалено з браузера'); };
@@ -1536,14 +1702,17 @@ function openGeminiSettings() {
     var n = read(); if (!n.key) { show('Вставте API-ключ.'); return; }
     var old = geminiCfg(); setGeminiCfg(n); show(null, 'Перевіряю…');
     try {
-      await geminiFetch('/models/' + encodeURIComponent(n.model.replace(/^models\//, '')), { method: 'GET' });
-      show(null, '✓ Ключ працює, модель «' + n.model + '» доступна.');
+      if (old.key !== n.key) saveGeminiState({});                 // новий ключ — новий список і ліміти
+      var list = await refreshGeminiModels(true);
+      fillModels(n.model);
+      show(null, '✓ Ключ працює. Знайдено моделей Flash: ' + list.length + '. Перша в черзі: ' + (list[0] || '—') + '.');
     } catch (e) { show('Не вдалося: ' + e.message); }
     setGeminiCfg(old.key ? old : null);
   };
   ov.querySelector('.ui-ok').onclick = function() {
     var n = read();
     if (!n.key) { show('Вставте API-ключ або натисніть «Скасувати».'); return; }
+    if (n.key !== geminiCfg().key) saveGeminiState({});
     setGeminiCfg(n); close(); notify('Gemini налаштовано');
   };
   ov.addEventListener('click', function(e) { if (e.target === ov) close(); });
@@ -2151,6 +2320,9 @@ document.addEventListener('DOMContentLoaded', function() {
     th.addEventListener('click', function() { toggleStudySort(th.dataset.sort); });
     th.addEventListener('keydown', function(e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleStudySort(th.dataset.sort); } });
   });
+  var dp = document.getElementById('detail-panel');
+  if (dp && window.MutationObserver) new MutationObserver(syncLayout).observe(dp, { attributes: true, attributeFilter: ['class'] });
+  syncLayout();
   var gmBtn = document.getElementById('geminiBtn');
   if (gmBtn) { gmBtn.addEventListener('click', openGeminiSettings); updateGeminiBtn(); }
   var impBtn = document.getElementById('importProtocolBtn');
