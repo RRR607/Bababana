@@ -8,7 +8,7 @@
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230e6a87'/%3E%3Ctext x='16' y='21' font-family='Arial' font-size='13' font-weight='700' fill='white' text-anchor='middle'%3EКТ%3C/text%3E%3C/svg%3E">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="sync.js?v=2026-11-28h"></script>
+<script src="sync.js?v=2026-11-28j"></script>
 <style>
 :root {
   --bg:#f3f5f7; --surface:#fff; --surface-2:#f7f9fa; --border:#dfe4e8; --border-strong:#c5cdd4;
@@ -255,7 +255,7 @@ div:has(> #__pwdInput) > p { font-weight:600 !important; color:var(--text) !impo
       <option>Мурчак</option><option>Пацюк</option><option>Птах</option><option>Рептилія</option>
       <option>Змія</option><option>Інше</option>
     </select></label>
-    <label class="field f-blue"><span>Порода <span class="req">*</span></span>
+    <label class="field f-blue"><span>Порода</span>
     <input type="text" name="breed" id="breedInput" class="pick-input" placeholder="Оберіть…" readonly autocomplete="off"
            onclick="openBreedPicker()"
            onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openBreedPicker();}"></label>
@@ -315,7 +315,7 @@ div:has(> #__pwdInput) > p { font-weight:600 !important; color:var(--text) !impo
              onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openContrastPicker();}">
     </div>
     <div class="form-actions">
-      <p class="hint">Поля зі стрілкою відкривають список вибору. Усі поля, крім ваги, обов'язкові.</p>
+      <p class="hint">Поля зі стрілкою відкривають список вибору. Усі поля, крім породи й ваги, обов'язкові.</p>
       <span class="form-buttons">
         <button type="button" id="cancelEditBtn" class="hidden">Скасувати</button>
         <button type="submit" id="studySubmitBtn">Додати дослідження</button>
@@ -1210,7 +1210,7 @@ function selectStudy(id) {
 }
 var editingId = null;
 var STUDY_FIELDS = [
-  ['studyId', 'ID дослідження'], ['patientName', 'Кличка'], ['species', 'Вид'], ['breed', 'Порода'], ['age', 'Вік'],
+  ['studyId', 'ID дослідження'], ['patientName', 'Кличка'], ['species', 'Вид'], ['age', 'Вік'],
   ['sex', 'Стать'], ['owner', 'Власник'], ['date', 'Дата']
 ];
 function validateStudyForm(form) {
@@ -1379,6 +1379,10 @@ function parseProtocolLines(lines) {
     v = v.replace(/^[:\-–\s]+/, '').replace(/\s+/g, ' ').trim();
     if (v && !isPlaceholder(v)) out[L[0]] = v;
   });
+  // Рядок про контрастування: «В / в контрастування: без контрастного посилення та з контрастним (iohexol)…»
+  for (var c = 0; c < head.length; c++) {
+    if (/контраст/i.test(head[c]) && !labelOf(head[c])) { out.contrast = head[c]; break; }
+  }
   return out;
 }
 function mapSpecies(v) {
@@ -1409,6 +1413,26 @@ function mapDate(v) {
   }
   return '';
 }
+/* Повертає значення для поля «Контраст»: NO_CONTRAST, тип контрастування або '' (не визначено). */
+function mapContrast(line) {
+  var t = String(line || '').toLowerCase().replace(/\s+/g, ' ');
+  if (!t) return '';
+  var NB = "(?:^|[^а-яіїєґa-z'])";
+  var agent = /iohexol|йогексол|омніпак|omnipaque|ультравіст|ultravist|йопромід|iopromide|візипак|визипак|visipaque|оптирей|optiray|ioversol|йоверсол|гадо|gado|урографін|тразограф|барі[йю]|barium/;
+  var withC = new RegExp(NB + '(?:з|із|зі)\\s+(?:внутрішньовенн\\S*\\s+)?контраст').test(t) || agent.test(t) ||
+              /контраст\S*\s+(?:препарат\S*\s+)?(?:введен|вводил|застосован)/.test(t) && !/не\s+(?:введен|вводил|застосов)/.test(t);
+  var noneC = /без\s+контраст|не\s+(?:проводил|застосов|вводил|використов)|нативн/.test(t);
+  if (!withC) return noneC ? NO_CONTRAST : '';
+  var kinds = [[/мієлограф/, 'Мієлографія'], [/цистограф/, 'Ретроградна цистографія'], [/фістулограф/, 'Фістулографія'],
+               [/сіалограф/, 'Сіалографія'], [/дакріоцист/, 'Дакріоцистографія'], [/лімфограф/, 'Лімфографія'],
+               [/перорал|орал|per os|через рот/, 'Орального'],
+               [/внутрішньовенн|в\s*\/\s*в|\bi\.?v\b|внутрівенн/, 'Внутрішньовенно']];
+  for (var i = 0; i < kinds.length; i++) if (kinds[i][0].test(t)) return kinds[i][1];
+  return 'Внутрішньовенно';
+}
+var ZONE_ABBR = { 'очп': ['Черевна порожнина'], 'огп': ['Грудна клітка'], 'огк': ['Грудна клітка'], 'огкл': ['Грудна клітка'],
+                  'омт': ['Таз'], 'гм': ['Голова'], 'гп': ['Грудна клітка'], 'чп': ['Черевна порожнина'],
+                  'огп+очп': ['Грудна клітка', 'Черевна порожнина'], 'огк+очп': ['Грудна клітка', 'Черевна порожнина'] };
 function mapBodyParts(v) {
   var base = listFromDatalist('bodyPartList');
   var parts = [];
@@ -1418,6 +1442,11 @@ function mapBodyParts(v) {
     if (!t) return;
     var exact = base.filter(function(b) { return b.toLowerCase() === l; })[0];
     if (exact) return add(exact);
+    var ab = l.replace(/[.\s]/g, '');
+    if (ZONE_ABBR[ab]) return ZONE_ABBR[ab].forEach(add);
+    if (/органи?\s+черевн/.test(l)) return add('Черевна порожнина');
+    if (/органи?\s+грудн/.test(l)) return add('Грудна клітка');
+    if (/органи?\s+малого\s+таз/.test(l)) return add('Таз');
     if (/хреб|шийн.*відд|грудн.*відд|поперек|крижов/.test(l)) {
       if (/ший|шийн/.test(l)) add('Хребет (шия)');
       if (/груд/.test(l)) add('Хребет (груди)');
@@ -1481,6 +1510,8 @@ async function importProtocol(file) {
   put('breed', info.breed); put('species', mapSpecies(info.species)); put('sex', mapSex(info.sex)); put('date', mapDate(info.date));
   if (info.weight) { var w = /(\d+(?:[.,]\d+)?)/.exec(info.weight); if (w) put('weight', w[1]); }
   if (info.breed) rememberCustom('breed', [info.breed], listFromDatalist('breedList'));
+  var cv = mapContrast(info.contrast);
+  if (cv) { var cEl = document.getElementById('contrastInput'); if (cEl) cEl.value = cv; }
   if (info.zone) {
     bodyPartsBuffer = mapBodyParts(info.zone);
     rememberCustom('bodyPart', bodyPartsBuffer, listFromDatalist('bodyPartList'));
@@ -1491,7 +1522,7 @@ async function importProtocol(file) {
   var missing = validateStudyForm(form);
   var sec = document.getElementById('study-form-section');
   if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  var got = ['studyId', 'owner', 'patientName', 'species', 'breed', 'age', 'sex', 'zone', 'date'].filter(function(k) { return info[k]; }).length;
+  var got = ['studyId', 'owner', 'patientName', 'species', 'breed', 'age', 'sex', 'zone', 'date', 'contrast'].filter(function(k) { return info[k]; }).length;
   if (info.studyId && studies.some(function(x) { return x.id === info.studyId; })) {
     form.elements.studyId.classList.add('invalid');
     uiAlert('Дослідження з ID «' + info.studyId + '» вже є в журналі. Змініть ID або прикріпіть протокол до наявного дослідження в його деталях.', 'ID вже існує');
