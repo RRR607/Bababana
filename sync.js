@@ -658,6 +658,8 @@
   }
 
   function save() {
+    // Спершу переносимо в журнал те, що введено у формах сторінки (напр. обрані діагнози).
+    try { if (window.beforeCTSave && window.beforeCTSave() === false) return Promise.resolve(); } catch (e) { console.error(e); }
     if (!client()) { openSetup(); return Promise.resolve(); }
     busy = true; render();
     // Вікно входу треба відкрити синхронно в обробнику кліку, інакше браузер його заблокує.
