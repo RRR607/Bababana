@@ -8,7 +8,7 @@
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230e6a87'/%3E%3Ctext x='16' y='21' font-family='Arial' font-size='13' font-weight='700' fill='white' text-anchor='middle'%3EКТ%3C/text%3E%3C/svg%3E">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="sync.js?v=2026-11-28j"></script>
+<script src="sync.js?v=2026-11-28k"></script>
 <style>
 :root {
   --bg:#f3f5f7; --surface:#fff; --surface-2:#f7f9fa; --border:#dfe4e8; --border-strong:#c5cdd4;
@@ -73,9 +73,22 @@ button.small { min-height:34px; padding:6px 12px; }
 #studiesTable th.sortable .sort-ind { font-size:10px; color:var(--muted); opacity:.6; margin-left:2px; }
 #studiesTable th.sorted { color:var(--accent); }
 #studiesTable th.sorted .sort-ind { color:var(--accent); opacity:1; }
-.pending-protocol { grid-column:1 / -1; display:flex; align-items:center; gap:10px; padding:9px 12px; border-left:4px solid #3b6d11; background:#eaf3de; border-radius:0 var(--radius-sm) var(--radius-sm) 0; font-size:13.5px; color:#173404; }
+.pending-protocol { grid-column:1 / -1; display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:9px 12px; border-left:4px solid #3b6d11; background:#eaf3de; border-radius:0 var(--radius-sm) var(--radius-sm) 0; font-size:13.5px; color:#173404; }
 .pending-protocol strong { font-weight:600; }
 .pending-protocol button { margin-left:auto; min-height:28px; padding:2px 10px; font-size:12.5px; }
+#geminiBtn.on { border-color:#a99cf0; background:#f1eefe; color:#3c3489; }
+.ai-chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+.ai-chip { display:inline-flex; align-items:center; gap:4px; padding:3px 4px 3px 10px; border-radius:999px; background:#fff; border:1px solid #c0dd97; font-size:12.5px; }
+.ai-chip small { color:var(--muted); }
+.ai-chip button { min-height:0; width:22px; height:22px; padding:0; border:0; background:transparent; color:var(--muted); border-radius:50%; font-size:12px; }
+.ai-chip button:hover { background:#fdecec; color:var(--danger); }
+.ai-status { font-size:12.5px; color:#3c3489; }
+.ai-status.err { color:var(--danger); }
+.ai-review label { display:flex; gap:10px; align-items:flex-start; padding:8px 2px; border-bottom:1px solid var(--border); font-size:14px; cursor:pointer; }
+.ai-review label:last-child { border-bottom:0; }
+.ai-review input { width:17px; height:17px; min-height:0; margin-top:2px; accent-color:var(--accent); flex-shrink:0; }
+.ai-review small { display:block; color:var(--muted); font-size:12.5px; margin-top:2px; }
+.ai-src { max-height:110px; overflow:auto; font-size:12px; color:var(--muted); background:var(--surface-2); border-radius:6px; padding:8px 10px; white-space:pre-wrap; margin:0 0 10px; }
 #importProtocolBtn { background:#3b6d11; border-color:#3b6d11; color:#fff; }
 #importProtocolBtn:hover { background:#2f570e; border-color:#2f570e; }
 .chips-input, .contrast-block { display:flex; flex-direction:column; gap:5px; min-width:0; }
@@ -236,6 +249,7 @@ div:has(> #__pwdInput) > p { font-weight:600 !important; color:var(--text) !impo
   </div>
   <div class="toolbar">
     <button type="button" id="importProtocolBtn" title="Заповнити нове дослідження з протоколу DOCX">📄 Додати протокол</button>
+    <button type="button" id="geminiBtn" class="secondary" title="Gemini: діагнози з заключення протоколу">✨ Gemini</button>
     <button id="changePasswordBtn" class="secondary">Змінити пароль</button>
   </div>
 </header>
@@ -842,7 +856,8 @@ async function attachProtocolFile(file) {
     renderDetail();
     renderStudiesTable();
     notify('Файл «' + file.name + '» прикріплено до ' + st.id + '. На Google Диск він потрапить після «Зберегти».');
-  } catch (e) { uiAlert('Не вдалося прикріпити файл: ' + e.message); }
+  } catch (e) { uiAlert('Не вдалося прикріпити файл: ' + e.message); return; }
+  if (ext === 'docx' && geminiReady() && geminiCfg().auto) analyzeFileForStudy(file, st.id);
 }
 async function openProtocolFile() {
   var st = currentStudy();
@@ -1269,6 +1284,237 @@ function startEditStudy(id) {
   document.getElementById('study-form-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
   if (form.elements.patientName) form.elements.patientName.focus();
 }
+/* ── Gemini: діагнози з заключення протоколу ───────────────────────────────── */
+var GEMINI_KEY = 'ctGemini';
+var GEMINI_DEFAULT_MODEL = 'gemini-flash-latest';
+var GEMINI_BASE = window.CT_GEMINI_BASE || 'https://generativelanguage.googleapis.com/v1beta';
+var pendingAi = null; // { status: 'loading'|'done'|'error', items, text, error, targetId }
+function geminiCfg() {
+  try { return Object.assign({ key: '', model: GEMINI_DEFAULT_MODEL, auto: true }, JSON.parse(localStorage.getItem(GEMINI_KEY) || '{}')); }
+  catch (e) { return { key: '', model: GEMINI_DEFAULT_MODEL, auto: true }; }
+}
+function setGeminiCfg(c) { try { if (c) localStorage.setItem(GEMINI_KEY, JSON.stringify(c)); else localStorage.removeItem(GEMINI_KEY); } catch (e) {} updateGeminiBtn(); }
+function geminiReady() { return !!geminiCfg().key; }
+function updateGeminiBtn() {
+  var b = document.getElementById('geminiBtn');
+  if (!b) return;
+  var c = geminiCfg();
+  b.classList.toggle('on', !!c.key);
+  b.textContent = c.key ? (c.auto ? '✨ Gemini: увімк.' : '✨ Gemini: вимк.') : '✨ Gemini';
+}
+/* Текст для аналізу: розділ «Заключення/Висновок», а якщо його немає — описова частина до «Рекомендовано». */
+function extractConclusion(lines) {
+  if (!lines || !lines.length) return '';
+  var head = /^(?:заключення|висновок|висновки|висновок кт|кт[- ]?висновок|кт[- ]?ознаки|заключение)\s*[:.\-–—]?\s*/i;
+  var stop = /^(?:рекомендовано|рекомендації|рекомендується|лікар|підпис|рис\.?\s*\d)/i;
+  var out = [], on = false;
+  for (var i = 0; i < lines.length; i++) {
+    var l = lines[i];
+    if (!on && head.test(l)) { on = true; l = l.replace(head, ''); if (l) out.push(l); continue; }
+    if (on) { if (stop.test(l)) break; out.push(l); }
+  }
+  if (!out.length) {
+    var start = -1;
+    for (var j = 0; j < lines.length; j++) if (/^Провівши аналіз|виявлено\s*:?\s*$/i.test(lines[j])) { start = j; break; }
+    if (start === -1) for (var k = 0; k < lines.length; k++) if (/^Дата[^:]*:/i.test(lines[k])) { start = k; break; }
+    for (var m = start + 1; m >= 1 && m < lines.length; m++) { if (/^рекомендовано/i.test(lines[m])) { out.push(lines[m]); break; } if (!/^рис\.?\s*\d*$/i.test(lines[m])) out.push(lines[m]); }
+  }
+  return out.join('\n').replace(/\n\.$/, '').trim().slice(0, 15000);
+}
+function geminiPrompt(text) {
+  var groups = Object.keys(DIAGNOSES);
+  var dict = groups.map(function(g) { return '## ' + g + '\n' + DIAGNOSES[g].join('; '); }).join('\n');
+  return 'Ти — асистент ветеринарного лікаря-рентгенолога. Нижче текст протоколу КТ-дослідження тварини (заключення або опис знахідок).\n' +
+    'Виділи всі патологічні знахідки та діагнози, які лікар описав як наявні. Не включай структури, описані як норма або «без патологічних змін», і не вигадуй того, чого немає в тексті.\n' +
+    'Для кожного діагнозу:\n' +
+    '- diagnosis: назва ТОЧНО як у довіднику нижче, якщо є відповідна; якщо немає — коротка назва українською (2–6 слів, з великої літери);\n' +
+    '- category: одна з категорій: ' + groups.join(' | ') + ';\n' +
+    '- location: коротка анатомічна локалізація з тексту (напр. «ліва носова порожнина, ретробульбарний простір»), або порожньо;\n' +
+    '- notes: до 120 символів — ключові ознаки (розмір, характер, контрастування), або порожньо.\n' +
+    'Якщо патологій немає — поверни один діагноз «Норма (без патологічних змін)» з категорією «Загальні / Онкоскринінг».\n' +
+    'Відповідь — лише JSON без пояснень: {"diagnoses":[{"diagnosis":"","category":"","location":"","notes":""}]}\n\n' +
+    'ДОВІДНИК ДІАГНОЗІВ:\n' + dict + '\n\nТЕКСТ ПРОТОКОЛУ:\n"""\n' + text + '\n"""';
+}
+function parseGeminiJson(t) {
+  t = String(t || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
+  try { return JSON.parse(t); } catch (e) {}
+  var a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a !== -1 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch (e) {} }
+  a = t.indexOf('['); b = t.lastIndexOf(']');
+  if (a !== -1 && b > a) { try { return { diagnoses: JSON.parse(t.slice(a, b + 1)) }; } catch (e) {} }
+  throw new Error('Gemini повернув відповідь у незрозумілому форматі');
+}
+function normalizeAiItems(list) {
+  var groups = Object.keys(DIAGNOSES), base = baseDiagnoses(), seen = {}, out = [];
+  (Array.isArray(list) ? list : []).forEach(function(x) {
+    if (!x) return;
+    var d = String(x.diagnosis || x.name || '').replace(/\s+/g, ' ').trim().replace(/[.;]+$/, '');
+    if (!d) return;
+    var canon = base.filter(function(b) { return b.toLowerCase() === d.toLowerCase(); })[0];
+    if (canon) d = canon; else d = d.charAt(0).toUpperCase() + d.slice(1);
+    if (seen[d.toLowerCase()]) return;
+    seen[d.toLowerCase()] = 1;
+    var cat = String(x.category || '').trim();
+    var catCanon = groups.filter(function(g) { return g.toLowerCase() === cat.toLowerCase(); })[0];
+    out.push({ diagnosis: d, category: canon ? diagnosisCategory(d) : (catCanon || 'Інше'),
+               location: String(x.location || '').trim().slice(0, 200), notes: String(x.notes || '').trim().slice(0, 300) });
+  });
+  return out;
+}
+async function geminiFetch(path, opts) {
+  var c = geminiCfg();
+  var r;
+  try {
+    r = await fetch(GEMINI_BASE + path, Object.assign({}, opts, { headers: Object.assign({ 'x-goog-api-key': c.key, 'Content-Type': 'application/json' }, (opts && opts.headers) || {}) }));
+  } catch (e) { throw new Error('немає зв\'язку з Gemini (перевірте інтернет)'); }
+  var data = null;
+  try { data = await r.json(); } catch (e) {}
+  if (!r.ok) {
+    var msg = (data && data.error && data.error.message) || ('HTTP ' + r.status);
+    if (r.status === 400 && /API key/i.test(msg)) msg = 'ключ Gemini недійсний';
+    else if (r.status === 403) msg = 'ключ не має доступу до Gemini API (' + msg + ')';
+    else if (r.status === 404) msg = 'модель «' + c.model + '» не знайдено — змініть модель у налаштуваннях Gemini';
+    else if (r.status === 429) msg = 'перевищено ліміт запитів Gemini, спробуйте за хвилину';
+    throw new Error(msg);
+  }
+  return data;
+}
+async function geminiDiagnoses(text) {
+  var c = geminiCfg();
+  if (!c.key) throw new Error('не вказано ключ Gemini');
+  var model = String(c.model || GEMINI_DEFAULT_MODEL).replace(/^models\//, '');
+  var data = await geminiFetch('/models/' + encodeURIComponent(model) + ':generateContent', {
+    method: 'POST',
+    body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: geminiPrompt(text) }] }],
+                           generationConfig: { responseMimeType: 'application/json' } })
+  });
+  var cand = data && data.candidates && data.candidates[0];
+  if (!cand) throw new Error((data && data.promptFeedback && data.promptFeedback.blockReason) ? 'Gemini відхилив запит: ' + data.promptFeedback.blockReason : 'Gemini не повернув відповіді');
+  var txt = ((cand.content && cand.content.parts) || []).filter(function(p) { return p.text && !p.thought; }).map(function(p) { return p.text; }).join('');
+  var j = parseGeminiJson(txt);
+  return normalizeAiItems(Array.isArray(j) ? j : j.diagnoses);
+}
+function addPathologiesToStudy(st, items) {
+  if (!st.pathologies) st.pathologies = [];
+  var n = 0;
+  items.forEach(function(it) {
+    if (st.pathologies.some(function(p) { return p.diagnosis === it.diagnosis && (p.location || '') === (it.location || ''); })) return;
+    st.pathologies.push({ id: Date.now().toString(36) + Math.random().toString(36).substr(2, 5), shortId: 'D-' + (st.pathologies.length + 1),
+                          category: it.category || diagnosisCategory(it.diagnosis), diagnosis: it.diagnosis, location: it.location || '', notes: it.notes || '' });
+    n++;
+  });
+  return n;
+}
+function aiBannerHtml() {
+  if (!pendingAi) return '';
+  var h = '<div style="flex-basis:100%">';
+  if (pendingAi.status === 'loading') h += '<span class="ai-status">✨ Gemini аналізує заключення…</span>';
+  else if (pendingAi.status === 'error') h += '<span class="ai-status err">✨ Gemini: ' + escapeHtml(pendingAi.error) + '</span> <button type="button" class="small" id="aiRetry">Повторити</button>';
+  else if (!pendingAi.items.length) h += '<span class="ai-status">✨ Gemini не знайшов діагнозів у заключенні.</span>';
+  else {
+    h += '<span class="ai-status">✨ Діагнози від Gemini додадуться разом із дослідженням (зайве приберіть ✕):</span><div class="ai-chips">' +
+      pendingAi.items.map(function(it, i) {
+        return '<span class="ai-chip" title="' + escapeHtml([it.category, it.location, it.notes].filter(Boolean).join(' · ')) + '">' + escapeHtml(it.diagnosis) +
+          (it.location ? ' <small>· ' + escapeHtml(it.location) + '</small>' : '') +
+          '<button type="button" data-ai-drop="' + i + '" aria-label="Прибрати">✕</button></span>';
+      }).join('') + '</div>';
+  }
+  return h + '</div>';
+}
+function runPendingAi(text) {
+  var job = { status: 'loading', items: [], text: text, targetId: (pendingAi && pendingAi.targetId) || null };
+  pendingAi = job;
+  if (pendingProtocolFile) setPendingProtocol(pendingProtocolFile);
+  return geminiDiagnoses(text).then(function(items) { job.status = 'done'; job.items = items; },
+                                    function(e) { job.status = 'error'; job.error = e.message; })
+    .then(function() {
+      if (job.targetId) { // дослідження вже створено, поки Gemini думав
+        var st = studies.filter(function(x) { return x.id === job.targetId; })[0];
+        if (st && job.status === 'done' && job.items.length) {
+          var n = addPathologiesToStudy(st, job.items); saveStudies(); renderStudiesTable(); renderDetail();
+          notify('Gemini: додано діагнозів до ' + st.id + ': ' + n);
+        } else if (job.status === 'error') uiAlert('Gemini не зміг визначити діагнози для ' + job.targetId + ': ' + job.error + '\nДодайте їх вручну.');
+      } else if (pendingAi === job && pendingProtocolFile) setPendingProtocol(pendingProtocolFile);
+    });
+}
+/* Файл прикріплено в деталях наявного дослідження → показуємо знайдені діагнози на підтвердження. */
+async function analyzeFileForStudy(file, studyId) {
+  var text;
+  try { text = extractConclusion(docxLines(await readZipEntry(await file.arrayBuffer(), 'word/document.xml'))); } catch (e) { return; }
+  if (!text) return;
+  notify('✨ Gemini аналізує заключення…');
+  var items;
+  try { items = await geminiDiagnoses(text); } catch (e) { uiAlert('Gemini: ' + e.message); return; }
+  var st = studies.filter(function(x) { return x.id === studyId; })[0];
+  if (!st) return;
+  if (!items.length) { notify('Gemini не знайшов діагнозів у заключенні.'); return; }
+  var chosen = await reviewAiDiagnoses(items, st.id, text);
+  if (!chosen || !chosen.length) return;
+  var n = addPathologiesToStudy(st, chosen);
+  saveStudies(); renderStudiesTable(); renderDetail();
+  notify('Додано діагнозів до ' + st.id + ': ' + n + '. Щоб відправити в Google — «💾 Зберегти».');
+}
+function reviewAiDiagnoses(items, sid, text) {
+  return new Promise(function(resolve) {
+    var ov = document.createElement('div');
+    ov.className = 'dx-overlay ui-dialog';
+    ov.innerHTML = '<div class="dx-modal" role="dialog" aria-modal="true"><div class="dx-head"><h3>✨ Діагнози з заключення · ' + escapeHtml(sid) + '</h3></div>' +
+      '<div class="ui-body"><p class="ui-msg" style="margin-bottom:8px">Gemini знайшов у протоколі. Зніміть позначки з зайвого:</p><div class="ai-review">' +
+      items.map(function(it, i) {
+        return '<label><input type="checkbox" checked data-i="' + i + '"><span><strong>' + escapeHtml(it.diagnosis) + '</strong> ' + categoryTag(it.category) +
+          '<small>' + escapeHtml([it.location, it.notes].filter(Boolean).join(' · ') || '—') + '</small></span></label>';
+      }).join('') + '</div><details style="margin-top:10px"><summary style="font-size:12.5px;color:var(--muted);cursor:pointer">Текст, який аналізувався</summary><pre class="ai-src"></pre></details></div>' +
+      '<div class="ms-footer"><span></span><span><button type="button" class="ui-cancel">Скасувати</button><button type="button" class="ui-ok" style="background:var(--accent);border-color:var(--accent);color:#fff">Додати обрані</button></span></div></div>';
+    ov.querySelector('.ai-src').textContent = text;
+    document.body.appendChild(ov);
+    var close = function(v) { if (ov.parentNode) ov.parentNode.removeChild(ov); resolve(v); };
+    ov.querySelector('.ui-cancel').onclick = function() { close(null); };
+    ov.querySelector('.ui-ok').onclick = function() {
+      close(Array.prototype.filter.call(ov.querySelectorAll('.ai-review input'), function(x) { return x.checked; }).map(function(x) { return items[+x.dataset.i]; }));
+    };
+    ov.addEventListener('click', function(e) { if (e.target === ov) close(null); });
+  });
+}
+function openGeminiSettings() {
+  var c = geminiCfg();
+  var ov = document.createElement('div');
+  ov.className = 'dx-overlay ui-dialog';
+  ov.innerHTML = '<div class="dx-modal" role="dialog" aria-modal="true"><div class="dx-head"><h3>✨ Gemini — діагнози з протоколу</h3></div><div class="ui-body">' +
+    '<p class="ui-msg">Коли ви додаєте протокол DOCX, сайт бере з нього заключення (або опис знахідок), надсилає в Gemini і додає знайдені діагнози до дослідження. Дані власника в Gemini не надсилаються.</p>' +
+    '<label class="field"><span>API-ключ Gemini</span><input type="password" id="gmKey" autocomplete="off" placeholder="AIza…"></label>' +
+    '<p class="ui-hint">Ключ можна створити безкоштовно в Google AI Studio: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. Зберігається лише в цьому браузері.</p>' +
+    '<label class="field"><span>Модель</span><input type="text" id="gmModel" autocomplete="off"></label>' +
+    '<label style="display:flex;gap:8px;align-items:center;font-size:14px;margin-top:6px"><input type="checkbox" id="gmAuto" style="width:17px;height:17px;min-height:0"> Аналізувати заключення автоматично при додаванні протоколу</label>' +
+    '<p class="ui-err" hidden></p><p class="ui-hint" id="gmOk" hidden></p></div>' +
+    '<div class="ms-footer"><span>' + (c.key ? '<button type="button" class="danger" id="gmDel">Видалити ключ</button>' : '') + '</span><span>' +
+    '<button type="button" id="gmTest">Перевірити</button><button type="button" class="ui-cancel">Скасувати</button>' +
+    '<button type="button" class="ui-ok" style="background:var(--accent);border-color:var(--accent);color:#fff">Зберегти</button></span></div></div>';
+  document.body.appendChild(ov);
+  var $ = function(id) { return ov.querySelector('#' + id); };
+  $('gmKey').value = c.key; $('gmModel').value = c.model || GEMINI_DEFAULT_MODEL; $('gmAuto').checked = c.auto !== false;
+  var err = ov.querySelector('.ui-err'), ok = $('gmOk');
+  var show = function(e, m) { err.hidden = !e; err.textContent = e || ''; ok.hidden = !m; ok.textContent = m || ''; };
+  var read = function() { return { key: $('gmKey').value.trim(), model: $('gmModel').value.trim() || GEMINI_DEFAULT_MODEL, auto: $('gmAuto').checked }; };
+  var close = function() { if (ov.parentNode) ov.parentNode.removeChild(ov); };
+  ov.querySelector('.ui-cancel').onclick = close;
+  if ($('gmDel')) $('gmDel').onclick = function() { setGeminiCfg(null); close(); notify('Ключ Gemini видалено з браузера'); };
+  $('gmTest').onclick = async function() {
+    var n = read(); if (!n.key) { show('Вставте API-ключ.'); return; }
+    var old = geminiCfg(); setGeminiCfg(n); show(null, 'Перевіряю…');
+    try {
+      await geminiFetch('/models/' + encodeURIComponent(n.model.replace(/^models\//, '')), { method: 'GET' });
+      show(null, '✓ Ключ працює, модель «' + n.model + '» доступна.');
+    } catch (e) { show('Не вдалося: ' + e.message); }
+    setGeminiCfg(old.key ? old : null);
+  };
+  ov.querySelector('.ui-ok').onclick = function() {
+    var n = read();
+    if (!n.key) { show('Вставте API-ключ або натисніть «Скасувати».'); return; }
+    setGeminiCfg(n); close(); notify('Gemini налаштовано');
+  };
+  ov.addEventListener('click', function(e) { if (e.target === ov) close(); });
+}
+
 /* ── «📄 Додати протокол»: дані з протоколу DOCX → форма нового дослідження ── */
 var pendingProtocolFile = null;
 function setPendingProtocol(file) {
@@ -1276,10 +1522,16 @@ function setPendingProtocol(file) {
   var el = document.getElementById('pendingProtocol');
   if (!el) return;
   el.classList.toggle('hidden', !file);
+  if (!file) pendingAi = null;
   el.innerHTML = file ? '📎 <span>Протокол <strong>' + escapeHtml(file.name) + '</strong> прикріпиться до дослідження після «Додати дослідження».</span>' +
-    '<button type="button" class="small" id="pendingProtocolDrop">Не прикріплювати</button>' : '';
+    '<button type="button" class="small" id="pendingProtocolDrop">Не прикріплювати</button>' + aiBannerHtml() : '';
   var b = document.getElementById('pendingProtocolDrop');
   if (b) b.addEventListener('click', function() { setPendingProtocol(null); });
+  el.querySelectorAll('[data-ai-drop]').forEach(function(x) {
+    x.addEventListener('click', function() { if (pendingAi && pendingAi.items) { pendingAi.items.splice(+x.dataset.aiDrop, 1); setPendingProtocol(pendingProtocolFile); } });
+  });
+  var rb = document.getElementById('aiRetry');
+  if (rb) rb.addEventListener('click', function() { if (pendingAi) runPendingAi(pendingAi.text); });
 }
 async function attachImportedProtocol(st, file) {
   try {
@@ -1490,9 +1742,9 @@ function idFromFileName(name) {
 async function importProtocol(file) {
   var isDocx = /\.docx$/i.test(file.name);
   if (!isDocx && !/\.(pdf|doc)$/i.test(file.name)) { uiAlert('Підтримуються протоколи DOCX (дані зчитуються автоматично) та PDF.'); return; }
-  var info = {};
+  var info = {}, allLines = [];
   if (isDocx) {
-    try { info = parseProtocolLines(docxLines(await readZipEntry(await file.arrayBuffer(), 'word/document.xml'))); }
+    try { allLines = docxLines(await readZipEntry(await file.arrayBuffer(), 'word/document.xml')); info = parseProtocolLines(allLines); }
     catch (e) { uiAlert('Не вдалося прочитати протокол: ' + e.message); return; }
   }
   if (!info.studyId) { var fid = idFromFileName(file.name); if (fid) info.studyId = fid; }
@@ -1518,7 +1770,10 @@ async function importProtocol(file) {
     renderBodyPartChips();
   }
   saveStudyDraft();
+  pendingAi = null;
   setPendingProtocol(file);
+  var conclusion = extractConclusion(allLines);
+  if (conclusion && geminiReady() && geminiCfg().auto) runPendingAi(conclusion);
   var missing = validateStudyForm(form);
   var sec = document.getElementById('study-form-section');
   if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1587,7 +1842,15 @@ function addStudy(e) {
   studies.push(newStudy);
   saveStudies();
   var protoFile = pendingProtocolFile;
+  var ai = pendingAi;
   setPendingProtocol(null);
+  if (ai) {
+    if (ai.status === 'done' && ai.items && ai.items.length) {
+      var na = addPathologiesToStudy(newStudy, ai.items);
+      saveStudies();
+      notify('Gemini: додано діагнозів до ' + newStudy.id + ': ' + na);
+    } else if (ai.status === 'loading') ai.targetId = newStudy.id; // додамо, коли Gemini відповість
+  }
   if (protoFile) attachImportedProtocol(newStudy, protoFile);
   resetStudyForm(form);
   clearStudyDraft();
@@ -1854,6 +2117,8 @@ document.addEventListener('DOMContentLoaded', function() {
     th.addEventListener('click', function() { toggleStudySort(th.dataset.sort); });
     th.addEventListener('keydown', function(e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleStudySort(th.dataset.sort); } });
   });
+  var gmBtn = document.getElementById('geminiBtn');
+  if (gmBtn) { gmBtn.addEventListener('click', openGeminiSettings); updateGeminiBtn(); }
   var impBtn = document.getElementById('importProtocolBtn');
   if (impBtn) {
     var impInput = document.createElement('input');
