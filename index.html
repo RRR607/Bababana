@@ -8,7 +8,7 @@
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230e6a87'/%3E%3Ctext x='16' y='21' font-family='Arial' font-size='13' font-weight='700' fill='white' text-anchor='middle'%3EКТ%3C/text%3E%3C/svg%3E">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="sync.js?v=2026-11-28k"></script>
+<script src="sync.js?v=2026-11-28m"></script>
 <style>
 :root {
   --bg:#f3f5f7; --surface:#fff; --surface-2:#f7f9fa; --border:#dfe4e8; --border-strong:#c5cdd4;
@@ -83,7 +83,7 @@ button.small { min-height:34px; padding:6px 12px; }
 .ai-chip button { min-height:0; width:22px; height:22px; padding:0; border:0; background:transparent; color:var(--muted); border-radius:50%; font-size:12px; }
 .ai-chip button:hover { background:#fdecec; color:var(--danger); }
 .ai-status { font-size:12.5px; color:#3c3489; }
-.ai-status.err { color:var(--danger); }
+.ai-status.err { color:var(--danger); overflow-wrap:anywhere; }
 .ai-review label { display:flex; gap:10px; align-items:flex-start; padding:8px 2px; border-bottom:1px solid var(--border); font-size:14px; cursor:pointer; }
 .ai-review label:last-child { border-bottom:0; }
 .ai-review input { width:17px; height:17px; min-height:0; margin-top:2px; accent-color:var(--accent); flex-shrink:0; }
@@ -1372,22 +1372,53 @@ async function geminiFetch(path, opts) {
   if (!r.ok) {
     var msg = (data && data.error && data.error.message) || ('HTTP ' + r.status);
     if (r.status === 400 && /API key/i.test(msg)) msg = 'ключ Gemini недійсний';
+    else if (/free tier is not available|set up billing|billing to upgrade|access is restricted/i.test(msg)) msg = 'Google не дає безкоштовний доступ до Gemini для проєкту цього ключа. Створіть ключ в іншому проєкті (особистий Gmail) або увімкніть оплату на aistudio.google.com/billing';
+    else if (/denied access|PERMISSION_DENIED/i.test(msg)) msg = 'Google заблокував доступ до Gemini для проєкту цього ключа. Створіть новий ключ з особистого Gmail-акаунта';
     else if (r.status === 403) msg = 'ключ не має доступу до Gemini API (' + msg + ')';
     else if (r.status === 404) msg = 'модель «' + c.model + '» не знайдено — змініть модель у налаштуваннях Gemini';
     else if (r.status === 429) msg = 'перевищено ліміт запитів Gemini, спробуйте за хвилину';
-    throw new Error(msg);
+    else if (r.status === 503 || /high demand|overloaded|unavailable/i.test(msg)) msg = 'сервери Gemini зараз перевантажені, спробуйте трохи пізніше';
+    else if (r.status >= 500) msg = 'тимчасова помилка на боці Gemini (' + r.status + '), спробуйте ще раз';
+    var err = new Error(msg); err.status = r.status;
+    throw err;
   }
   return data;
 }
-async function geminiDiagnoses(text) {
+var GEMINI_FALLBACK_MODEL = 'gemini-flash-lite-latest';
+var GEMINI_RETRY_DELAYS = window.CT_GEMINI_RETRY_DELAYS || [2000, 6000];
+function geminiSleep(ms) { return new Promise(function(r) { setTimeout(r, ms); }); }
+/* Перевантаження (503), тимчасові збої (5xx) і короткочасний ліміт (429) — повторюємо із паузою,
+   а якщо основна модель так і не відповіла — пробуємо легшу резервну модель. */
+async function geminiGenerate(body, onRetry) {
+  var c = geminiCfg();
+  var main = String(c.model || GEMINI_DEFAULT_MODEL).replace(/^models\//, '');
+  var models = [main];
+  if (main !== GEMINI_FALLBACK_MODEL) models.push(GEMINI_FALLBACK_MODEL);
+  var lastErr;
+  for (var m = 0; m < models.length; m++) {
+    for (var a = 0; a <= GEMINI_RETRY_DELAYS.length; a++) {
+      try {
+        return await geminiFetch('/models/' + encodeURIComponent(models[m]) + ':generateContent', { method: 'POST', body: body });
+      } catch (e) {
+        lastErr = e;
+        var transient = e.status === 503 || e.status === 500 || e.status === 502 || e.status === 504 || e.status === 429;
+        if (m > 0 && e.status === 404) break;          // резервної моделі немає — нічого страшного
+        if (!transient) { if (m === 0) throw e; break; }
+        if (a < GEMINI_RETRY_DELAYS.length) {
+          if (onRetry) onRetry('Gemini перевантажений, повторюю спробу ' + (a + 2) + '…');
+          await geminiSleep(GEMINI_RETRY_DELAYS[a]);
+        }
+      }
+    }
+    if (m + 1 < models.length && onRetry) onRetry('Пробую резервну модель Gemini…');
+  }
+  throw lastErr;
+}
+async function geminiDiagnoses(text, onRetry) {
   var c = geminiCfg();
   if (!c.key) throw new Error('не вказано ключ Gemini');
-  var model = String(c.model || GEMINI_DEFAULT_MODEL).replace(/^models\//, '');
-  var data = await geminiFetch('/models/' + encodeURIComponent(model) + ':generateContent', {
-    method: 'POST',
-    body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: geminiPrompt(text) }] }],
-                           generationConfig: { responseMimeType: 'application/json' } })
-  });
+  var data = await geminiGenerate(JSON.stringify({ contents: [{ role: 'user', parts: [{ text: geminiPrompt(text) }] }],
+                                                    generationConfig: { responseMimeType: 'application/json' } }), onRetry);
   var cand = data && data.candidates && data.candidates[0];
   if (!cand) throw new Error((data && data.promptFeedback && data.promptFeedback.blockReason) ? 'Gemini відхилив запит: ' + data.promptFeedback.blockReason : 'Gemini не повернув відповіді');
   var txt = ((cand.content && cand.content.parts) || []).filter(function(p) { return p.text && !p.thought; }).map(function(p) { return p.text; }).join('');
@@ -1408,7 +1439,7 @@ function addPathologiesToStudy(st, items) {
 function aiBannerHtml() {
   if (!pendingAi) return '';
   var h = '<div style="flex-basis:100%">';
-  if (pendingAi.status === 'loading') h += '<span class="ai-status">✨ Gemini аналізує заключення…</span>';
+  if (pendingAi.status === 'loading') h += '<span class="ai-status">✨ ' + escapeHtml(pendingAi.note || 'Gemini аналізує заключення…') + '</span>';
   else if (pendingAi.status === 'error') h += '<span class="ai-status err">✨ Gemini: ' + escapeHtml(pendingAi.error) + '</span> <button type="button" class="small" id="aiRetry">Повторити</button>';
   else if (!pendingAi.items.length) h += '<span class="ai-status">✨ Gemini не знайшов діагнозів у заключенні.</span>';
   else {
@@ -1425,7 +1456,10 @@ function runPendingAi(text) {
   var job = { status: 'loading', items: [], text: text, targetId: (pendingAi && pendingAi.targetId) || null };
   pendingAi = job;
   if (pendingProtocolFile) setPendingProtocol(pendingProtocolFile);
-  return geminiDiagnoses(text).then(function(items) { job.status = 'done'; job.items = items; },
+  return geminiDiagnoses(text, function(note) {
+    job.note = note;
+    if (pendingAi === job && pendingProtocolFile) setPendingProtocol(pendingProtocolFile);
+  }).then(function(items) { job.status = 'done'; job.items = items; },
                                     function(e) { job.status = 'error'; job.error = e.message; })
     .then(function() {
       if (job.targetId) { // дослідження вже створено, поки Gemini думав
@@ -1444,7 +1478,7 @@ async function analyzeFileForStudy(file, studyId) {
   if (!text) return;
   notify('✨ Gemini аналізує заключення…');
   var items;
-  try { items = await geminiDiagnoses(text); } catch (e) { uiAlert('Gemini: ' + e.message); return; }
+  try { items = await geminiDiagnoses(text, function(n) { notify('✨ ' + n); }); } catch (e) { uiAlert('Gemini: ' + e.message); return; }
   var st = studies.filter(function(x) { return x.id === studyId; })[0];
   if (!st) return;
   if (!items.length) { notify('Gemini не знайшов діагнозів у заключенні.'); return; }
