@@ -120,7 +120,20 @@ class H(BaseHTTPRequestHandler):
         if p == "/_state":
             with LOCK:
                 files = {k: {**v, "content": v["content"].decode("utf-8", "replace")} for k, v in S["files"].items()}
-                return self.send_json(200, {"files": files, "sheets": S["sheets"], "calls": S["calls"]})
+                return self.send_json(200, {"files": files, "sheets": S["sheets"], "calls": S["calls"],
+                                            "meta": {sid: {t: {"groups": v["groups"], "links": {f"{a},{b}": u for (a, b), u in v["links"].items()}}
+                                                           for t, v in m.items()} for sid, m in S.get("meta", {}).items()},
+                                            "batch": S.get("batch", {})})
+        if p == "/_set_rows":
+            with LOCK:
+                S["sheets"][q["ss"]][q["tab"]] = json.loads(self.body())
+            return self.send_json(200, {})
+        if p == "/_expand":
+            with LOCK:
+                for t, v in S["meta"][q["ss"]].items():
+                    for g in v["groups"]:
+                        g["collapsed"] = False
+            return self.send_json(200, {})
         if p in ("/_disable_sheets", "/_enable_sheets"):
             S["sheets_disabled"] = p == "/_disable_sheets"
             return self.send_json(200, {})
@@ -141,6 +154,16 @@ class H(BaseHTTPRequestHandler):
             with LOCK:
                 S["access"].add(at)
             return self.send_json(200, {"access_token": at, "expires_in": 3600, "scope": "drive.file"})
+        if p == "/o/test_code":
+            code = new_id("code_")
+            with LOCK:
+                S["codes"][code] = {"client_id": q.get("client_id"), "redirect_uri": "postmessage"}
+            return self.send_json(200, {"code": code})
+        if p == "/revoke":
+            with LOCK:
+                S["refresh"].discard(q.get("token")); S["access"].discard(q.get("token"))
+                S["calls"].append("REVOKED")
+            return self.send_json(200, {})
         # ── OAuth ──
         if p == "/o/oauth2/v2/auth":
             code = new_id("code_")
@@ -158,8 +181,12 @@ class H(BaseHTTPRequestHandler):
                 req = S["codes"].pop(f.get("code"), None)
                 if not req or req["client_id"] != f["client_id"]:
                     return self.send_json(400, {"error": "invalid_grant"})
-                ch = base64.urlsafe_b64encode(hashlib.sha256(f["code_verifier"].encode()).digest()).rstrip(b"=").decode()
-                if ch != req["code_challenge"] or f["redirect_uri"] != req["redirect_uri"]:
+                if req.get("code_challenge"):
+                    ch = base64.urlsafe_b64encode(hashlib.sha256(f["code_verifier"].encode()).digest()).rstrip(b"=").decode()
+                    ok = ch == req["code_challenge"]
+                else:
+                    ok = True
+                if not ok or f["redirect_uri"] != req["redirect_uri"]:
                     return self.send_json(400, {"error": "invalid_grant", "error_description": "pkce"})
                 at, rt = new_id("at_"), new_id("rt_")
                 with LOCK:
@@ -239,6 +266,9 @@ class H(BaseHTTPRequestHandler):
             with LOCK:
                 add_file(sid, b["properties"]["title"], SHEET, ["root"])
                 S["sheets"][sid] = {s["properties"]["title"]: [] for s in b["sheets"]}
+                S.setdefault("meta", {})[sid] = {t: {"sheetId": 100 + i, "rowCount": 1000, "columnCount": 26, "groups": [], "links": {}}
+                                                  for i, t in enumerate(S["sheets"][sid])}
+                S.setdefault("batch", {})[sid] = []
                 S.setdefault("hidden", {})[sid] = [s["properties"]["title"] for s in b["sheets"] if s["properties"].get("hidden")]
             return self.send_json(200, {"spreadsheetId": sid})
         m = re.fullmatch(r"/v4/spreadsheets/([^/:]+)(:batchUpdate)?(?:/values(?::(batchClear|batchUpdate)|/([^:]+)(:append)?))?", p)
@@ -248,12 +278,66 @@ class H(BaseHTTPRequestHandler):
             if sh is None:
                 return self.send_json(404, {"error": {"message": "not found"}})
             with LOCK:
+                meta = S.setdefault("meta", {}).setdefault(sid, {})
+                for t in sh:
+                    meta.setdefault(t, {"sheetId": 100 + len(meta), "rowCount": 1000, "columnCount": 26, "groups": [], "links": {}})
                 if meta_update:
-                    for r in json.loads(self.body())["requests"]:
-                        sh[r["addSheet"]["properties"]["title"]] = []
+                    reqs = json.loads(self.body())["requests"]
+                    S.setdefault("batch", {}).setdefault(sid, []).append(reqs)
+                    byid = {v["sheetId"]: t for t, v in meta.items()}
+                    for r in reqs:
+                        k = next(iter(r)); v = r[k]
+                        if k == "addSheet":
+                            t = v["properties"]["title"]; sh[t] = []
+                            meta[t] = {"sheetId": 100 + len(meta), "rowCount": 1000, "columnCount": 26, "groups": [], "links": {}}
+                        elif k == "appendDimension":
+                            mt = meta[byid[v["sheetId"]]]
+                            mt["rowCount" if v["dimension"] == "ROWS" else "columnCount"] += v["length"]
+                        elif k == "deleteDimensionGroup":
+                            mt = meta[byid[v["range"]["sheetId"]]]; rg = v["range"]
+                            before = len(mt["groups"])
+                            mt["groups"] = [g for g in mt["groups"] if not (g["range"]["startIndex"] == rg["startIndex"] and g["range"]["endIndex"] == rg["endIndex"])]
+                            if len(mt["groups"]) == before:
+                                return self.send_json(400, {"error": {"message": "No grouping to delete"}})
+                        elif k == "addDimensionGroup":
+                            mt = meta[byid[v["range"]["sheetId"]]]; rg = v["range"]
+                            if rg["endIndex"] > mt["rowCount"]:
+                                return self.send_json(400, {"error": {"message": "exceeds grid limits"}})
+                            mt["groups"].append({"range": {"dimension": "ROWS", "startIndex": rg["startIndex"], "endIndex": rg["endIndex"]}, "depth": 1, "collapsed": False})
+                        elif k == "updateDimensionGroup":
+                            dg = v["dimensionGroup"]; mt = meta[byid[dg["range"]["sheetId"]]]
+                            hit = [g for g in mt["groups"] if g["range"]["startIndex"] == dg["range"]["startIndex"] and g["range"]["endIndex"] == dg["range"]["endIndex"]]
+                            if not hit:
+                                return self.send_json(400, {"error": {"message": "No group found"}})
+                            hit[0]["collapsed"] = dg["collapsed"]
+                        elif k == "updateCells":
+                            if "start" in v:
+                                tab = byid[v["start"]["sheetId"]]; mt = meta[tab]; r0 = v["start"].get("rowIndex", 0)
+                                if r0 + len(v["rows"]) > mt["rowCount"]:
+                                    return self.send_json(400, {"error": {"message": "exceeds grid limits"}})
+                                rows = sh[tab]
+                                while len(rows) < r0 + len(v["rows"]):
+                                    rows.append([])
+                                for i, row in enumerate(v["rows"]):
+                                    vals = []
+                                    for j, c in enumerate(row.get("values", [])):
+                                        uv = c.get("userEnteredValue", {})
+                                        val = uv.get("stringValue", uv.get("numberValue", ""))
+                                        vals.append(val)
+                                        for run in c.get("textFormatRuns", []):
+                                            if run.get("format", {}).get("link"):
+                                                mt["links"][(r0 + i, j)] = run["format"]["link"]["uri"]
+                                    while vals and vals[-1] == "":
+                                        vals.pop()
+                                    rows[r0 + i] = vals
+                            else:
+                                tab = byid[v["range"]["sheetId"]]
+                                sh[tab] = []; meta[tab]["links"] = {}
                     return self.send_json(200, {})
                 if not vop and not rng and method == "GET":
-                    return self.send_json(200, {"sheets": [{"properties": {"title": t}} for t in sh]})
+                    return self.send_json(200, {"sheets": [{"properties": {"title": t, "sheetId": meta[t]["sheetId"],
+                        "gridProperties": {"rowCount": meta[t]["rowCount"], "columnCount": meta[t]["columnCount"]}},
+                        "rowGroups": [dict(g) for g in meta[t]["groups"]]} for t in sh]})
                 if vop == "batchClear":
                     for r in json.loads(self.body())["ranges"]:
                         sh[parse_range(r)[0]] = []

@@ -1,3 +1,5 @@
+import urllib.parse
+import re
 #!/usr/bin/env python3
 """Наскрізний тест статичного сайту: два «комп'ютери» (два профілі браузера) і мок Google.
 
@@ -16,15 +18,25 @@ RESULTS = []
 
 INIT = """
 window.CT_GOOGLE_BASE = '%s';
+window.CT_OVERVIEW_DELAY = 50;
+window.CT_OVERVIEW_CHUNK = 3;
+window.CT_SNAPSHOT_EVERY = 4;
+window.CT_GM_FLUSH_DELAY = 50;
+window.CT_PCACHE_TIMEOUT = 8000;
 window.google = { accounts: { oauth2: {
   initTokenClient: function (cfg) { return { requestAccessToken: function (o) {
     window.__tokenRequests = (window.__tokenRequests || 0) + 1;
     fetch('%s/o/test_token?client_id=' + encodeURIComponent(cfg.client_id)).then(function (r) { return r.json(); })
       .then(function (t) { cfg.callback(t); });
   } }; },
+  initCodeClient: function (cfg) { return { requestCode: function () {
+    window.__codeRequests = (window.__codeRequests || 0) + 1;
+    fetch('%s/o/test_code?client_id=' + encodeURIComponent(cfg.client_id)).then(function (r) { return r.json(); })
+      .then(function (t) { cfg.callback(t); });
+  } }; },
   revoke: function (t, cb) { if (cb) cb(); }
 } } };
-""" % (MOCK, MOCK)
+""" % (MOCK, MOCK, MOCK)
 
 
 def check(name, cond, detail=""):
@@ -32,8 +44,9 @@ def check(name, cond, detail=""):
     print(("PASS " if cond else "FAIL ") + name + (f"  [{str(detail)[:400]}]" if detail and not cond else ""))
 
 
-def http(url):
-    with urllib.request.urlopen(url, timeout=30) as r:
+def http(url, data=None, method=None):
+    req = urllib.request.Request(url, data=data, method=method or ("POST" if data is not None else "GET"))
+    with urllib.request.urlopen(req, timeout=30) as r:
         return r.read().decode()
 
 
@@ -57,7 +70,9 @@ async def save(pg, button="#ctSaveBtn"):
     await pg.evaluate("document.getElementById('ctToast').style.display='none'")
     await pg.click(button)
     await pg.wait_for_function("!document.getElementById('ctSaveBtn').disabled && document.getElementById('ctToast').style.display==='block'", timeout=30000)
-    return await pg.inner_text("#ctToast")
+    text = await pg.inner_text("#ctToast")
+    await pg.evaluate("CTSync.overviewIdle()")   # аркуші огляду пишуться у фоні
+    return text
 
 
 async def fill_study(pg, sid, name, date, owner="Іваненко О.", breed="Бігль", part="Таз", species="Собака"):
@@ -121,10 +136,22 @@ async def main():
             json.dump({"web": {"client_id": CLIENT_ID, "javascript_origins": [ORIGIN]}}, open(web_json, "w"))
             await pa.set_input_files("#ctKeyFile", web_json); await pa.wait_for_timeout(300)
             check("ключ Web application прочитано", "Ключ прочитано" in await pa.inner_text(".ct-setup-msg"))
+            await pa.uncheck("#ctRemember")
             text = await save(pa, "#ctSetupGo")
             check("ПК-А: «Збережено в Google»", "Збережено в Google" in text, text)
-            check("ключ збережено в localStorage, токен — лише в sessionStorage",
-                  await pa.evaluate(f"JSON.parse(localStorage.ctGoogleClient).client_id === '{CLIENT_ID}' && !!sessionStorage.ctGoogleToken && !localStorage.ctGoogleToken"))
+            chip = lambda pg: pg.evaluate("[document.getElementById('ctSyncChip').className, document.getElementById('ctSyncChip').innerText, document.getElementById('ctPill').style.display]")
+            c = await chip(pa)
+            check("індикатор біля «Зберегти»: синхронізовано щойно, плашка внизу схована", c[0] == "ct-chip ok" and "Синхронізовано · щойно" in c[1] and c[2] == "none", c)
+            check("індикатор стоїть одразу перед «Зберегти»", await pa.evaluate("document.getElementById('ctSaveBtn').previousElementSibling.id") == "ctSyncChip")
+            await ctx_a.set_offline(True); await pa.wait_for_timeout(200)
+            c = await chip(pa)
+            check("індикатор: немає мережі", c[0] == "ct-chip off" and "Немає мережі" in c[1], c)
+            await ctx_a.set_offline(False); await pa.wait_for_timeout(300)
+            await pa.evaluate("(()=>{const st=CTSync.state(); st.meta.lastPull=st.meta.lastSync=new Date(Date.now()-7*60000).toISOString(); window.dispatchEvent(new Event('offline'))})()")
+            c = await chip(pa)
+            check("індикатор: «7 хв тому»", "7 хв тому" in c[1], c)
+            check("ключ і токен збережено в localStorage",
+                  await pa.evaluate(f"JSON.parse(localStorage.ctGoogleClient).client_id === '{CLIENT_ID}' && !!localStorage.ctGoogleToken"))
             st = mock_state(); files = st["files"]
             doc = [k for k, v in files.items() if v["appProperties"].get("ctjournal") == "protocol" and not v["trashed"]]
             check("Протоколи/2026/11/18/CT-0101 — Google Документ",
@@ -134,7 +161,45 @@ async def main():
             check("таблиця в теці «Журнал КТ», прихована черга змін", path_of(files, ss_id) == "Журнал КТ/Журнал КТ-досліджень" and "Журнал змін" in tabs)
             log = tabs["Журнал змін"]
             check("у черзі запис із посиланням на документ", len(log) == 2 and json.loads(log[1][4])["protocolFile"]["docId"] == doc[0], log[-1][:4])
-            check("огляд: вага й посилання", tabs["Дослідження"][1][6] == "12.5" and tabs["Дослідження"][1][-1].startswith("https://docs.google.com/document/"))
+            mt = st["meta"][ss_id]
+            check("огляд: вага числом, дата як дата, посилання «Відкрити»",
+                  tabs["Дослідження"][1][6] == 12.5 and isinstance(tabs["Дослідження"][1][1], int) and tabs["Дослідження"][1][16] == "Відкрити"
+                  and mt["Дослідження"]["links"].get("1,16", "").startswith("https://docs.google.com/document/"), tabs["Дослідження"][1])
+            # ── діагнози: групи в «Дослідження», плоский «Діагнози», оформлення один раз ──
+            await pa.evaluate("""(()=>{const s=studies.find(x=>x.id==='CT-0101'); s.pathologies=[
+               {id:'a',shortId:'D-1',category:'Новоутворення',diagnosis:'Новоутворення печінки',location:'права частка',notes:'3 см'},
+               {id:'b',shortId:'D-2',category:'Метастазування',diagnosis:'Метастазування в легені',location:'',notes:''}]; saveStudies();})()""")
+            await save(pa)
+            st = mock_state(); tabs = st["sheets"][ss_id]; mt = st["meta"][ss_id]
+            T_ = tabs["Дослідження"]
+            check("«Дослідження»: рядок тварини + діагнози під ним",
+                  T_[1][0] == "CT-0101" and T_[1][11] == "▸ 2 діагнози" and T_[1][12] == "Новоутворення, Метастазування"
+                  and T_[2][:11] == [""] * 11 and T_[2][11] == "• Новоутворення печінки" and T_[2][13] == "права частка" and T_[3][11] == "• Метастазування в легені", T_[:4])
+            check("діагнози згорнуті в групу", mt["Дослідження"]["groups"] == [{"range": {"dimension": "ROWS", "startIndex": 2, "endIndex": 4}, "depth": 1, "collapsed": True}], mt["Дослідження"]["groups"])
+            D_ = tabs["Діагнози"]
+            check("«Діагнози» плоский з даними тварини", D_[0][7] == "Діагноз" and len(D_) == 3 and D_[1][:3] == ["CT-0101", T_[1][1], "Рекс"] and D_[2][7] == "Метастазування в легені" and D_[0][11] == "Джерело" and D_[1][11] == "Лікар", D_)
+            batches = st["batch"][ss_id]
+            fmt = [b for b in batches if any("setBasicFilter" in r for r in b)]
+            check("оформлення (фільтр, кольори, захист) застосовано один раз", len(fmt) == 1 and any("addProtectedRange" in r for r in fmt[0]) and sum("addConditionalFormatRule" in r for r in fmt[0]) > 20, len(fmt))
+            # користувач розгорнув групу — після наступного «Зберегти» вона лишається розгорнутою
+            mt["Дослідження"]["groups"][0]["collapsed"] = False
+            http(MOCK + "/_expand?ss=" + ss_id)
+            await pa.evaluate("(()=>{const s=studies.find(x=>x.id==='CT-0101'); s.age='4 р'; saveStudies();})()")
+            await save(pa)
+            st = mock_state(); g = st["meta"][ss_id]["Дослідження"]["groups"]
+            check("розгорнута група лишається розгорнутою", len(g) == 1 and g[0]["collapsed"] is False, g)
+            nb = len(st["batch"][ss_id])
+            await save(pa)
+            check("«Зберегти» без змін — таблиця не переписується", len(mock_state()["batch"][ss_id]) == nb, len(mock_state()["batch"][ss_id]) - nb)
+            big = [b for b in st["batch"][ss_id] if any("updateCells" in r and "start" in r["updateCells"] for r in b)]
+            check("великі аркуші пишуться частинами (по 3 рядки в тесті)", any(sum(1 for r in b if "updateCells" in r and "start" in r["updateCells"]) <= 2 for b in big) and len(big) >= 2, len(big))
+            check("повторне збереження без повторного оформлення", len([b for b in st["batch"][ss_id] if any("setBasicFilter" in r for r in b)]) == 1)
+            await pa.evaluate("(()=>{const s=studies.find(x=>x.id==='CT-0101'); s.pathologies=[]; s.age='3 р'; saveStudies();})()")
+            await save(pa)
+            st = mock_state()
+            check("без діагнозів — без групи, «без діагнозів»", st["meta"][ss_id]["Дослідження"]["groups"] == [] and st["sheets"][ss_id]["Дослідження"][1][11] == "без діагнозів"
+                  and len(st["sheets"][ss_id]["Діагнози"]) == 1)
+            tabs = st["sheets"][ss_id]
             check("пристрій у черзі змін", "Linux" in log[1][1] or "Chrome" in log[1][1], log[1][1])
             await pa.click("#studiesTable tbody tr[data-id='CT-0101']")
             check("протокол: «На Google Диску»", "На Google Диску" in await pa.inner_text("#protocolFileInfo"))
@@ -151,7 +216,7 @@ async def main():
             ctx_b, pb = await new_pc()
             await pb.goto(ORIGIN + "/")
             await pb.wait_for_selector("#ctSetup")
-            await pb.fill("#ctClientId", CLIENT_ID)
+            await pb.fill("#ctClientId", CLIENT_ID); await pb.uncheck("#ctRemember")
             await save(pb, "#ctSetupGo")
             check("ПК-Б отримав дослідження з ПК-А", (await rows(pb)) == ["CT-0101"], await rows(pb))
             check("одна спільна таблиця", len(mock_state()["sheets"]) == 1)
@@ -160,11 +225,43 @@ async def main():
 
             # ── злиття ──────────────────────────────────────────────────
             await fill_study(pa, "CT-0102", "Мурка", "2026-11-19", species="Кішка", breed="Сфінкс")
+            c = await pa.evaluate("[document.getElementById('ctSyncChip').className, document.getElementById('ctSyncChip').innerText]")
+            check("індикатор: «1 не збережено»", c[0] == "ct-chip warn" and "1 не збережено" in c[1], c)
             await fill_study(pb, "CT-0103", "Бім", "2026-11-19", breed="Метис")
             await save(pa); await save(pb); await save(pa)
             ra, rb = sorted(await rows(pa)), sorted(await rows(pb))
             check("різні дослідження з двох ПК зливаються", ra == rb == ["CT-0101", "CT-0102", "CT-0103"], (ra, rb))
 
+            # ── автоматичне отримання змін (без «Зберегти» на ПК-Б) ─────
+            await fill_study(pa, "CT-0104", "Авто", "2026-11-19"); await save(pa)
+            await pb.evaluate("window.dispatchEvent(new Event('focus'))")
+            await pb.wait_for_timeout(2000)
+            check("ПК-Б отримує нове дослідження сам (повернення до вкладки)", "CT-0104" in await rows(pb), await rows(pb))
+            await pb.wait_for_timeout(4500)
+            await pa.click("#studiesTable tbody tr[data-id='CT-0104']")
+            fpdf = os.path.join(tmp, "auto.pdf"); open(fpdf, "wb").write(b"%PDF-1.4 auto")
+            await pa.set_input_files("#protocolFileInput", fpdf); await pa.wait_for_timeout(400)
+            await save(pa)
+            await pb.evaluate("window.dispatchEvent(new Event('focus'))")
+            await pb.wait_for_timeout(2500)
+            await pb.click("#studiesTable tbody tr[data-id='CT-0104']")
+            info_b = await pb.inner_text("#protocolFileInfo")
+            check("ПК-Б бачить файл з ПК-А без перезавантаження", "auto.pdf" in info_b and "На Google Диску" in info_b, info_b)
+            # файл з ПК-А не губиться, коли на ПК-Б те саме дослідження змінене й не збережене
+            await pb.wait_for_timeout(4500)
+            await pb.click("#studiesTable tbody tr[data-id='CT-0102'] .edit-study")
+            await pb.fill("[name=age]", "7 р"); await pb.click("#studySubmitBtn"); await pb.wait_for_timeout(200)
+            await pa.click("#studiesTable tbody tr[data-id='CT-0102']")
+            fpdf2 = os.path.join(tmp, "dirty.pdf"); open(fpdf2, "wb").write(b"%PDF-1.4 dirty")
+            await pa.set_input_files("#protocolFileInput", fpdf2); await pa.wait_for_timeout(400)
+            await save(pa)
+            await pb.evaluate("window.dispatchEvent(new Event('focus'))"); await pb.wait_for_timeout(2500)
+            await pb.click("#studiesTable tbody tr[data-id='CT-0102']")
+            check("ПК-Б: незбережена правка + файл з ПК-А — видно обидва",
+                  "dirty.pdf" in await pb.inner_text("#protocolFileInfo") and await pb.evaluate("studies.find(s=>s.id==='CT-0102').age") == "7 р")
+            await save(pb); await pa.reload(); await pa.wait_for_timeout(2500)
+            pa3 = await pa.evaluate("JSON.stringify([studies.find(s=>s.id==='CT-0102').age, (studies.find(s=>s.id==='CT-0102').protocolFile||{}).name])")
+            check("після «Зберегти» на ПК-Б: на ПК-А і правка, і файл", json.loads(pa3) == ["7 р", "dirty.pdf"], pa3)
             # ── конфлікт: перемагає останнє збереження ──────────────────
             for pg, owner in ((pa, "Власник з ПК-А"), (pb, "Власник з ПК-Б")):
                 await pg.click("#studiesTable tbody tr[data-id='CT-0101'] .edit-study")
@@ -173,7 +270,7 @@ async def main():
             oa = await pa.evaluate("studies.find(s=>s.id==='CT-0101').owner"); ob = await pb.evaluate("studies.find(s=>s.id==='CT-0101').owner")
             check("конфлікт: на обох ПК — пізніше збереження (ПК-Б)", oa == ob == "Власник з ПК-Б", (oa, ob))
             check("перезаписана версія — у резервних копіях браузера",
-                  await pa.evaluate("JSON.parse(localStorage.ctBackups||'[]').some(b => b.kind==='overwritten' && b.study.owner==='Власник з ПК-А')"))
+                  await pa.evaluate("(CTStore.get('backups')||[]).some(b => b.kind==='overwritten' && b.study.owner==='Власник з ПК-А')"))
 
             # ── зміна дати → документ у теку нової дати ─────────────────
             await pa.click("#studiesTable tbody tr[data-id='CT-0101'] .edit-study")
@@ -214,19 +311,143 @@ async def main():
             calls = [c for c in mock_state()["calls"][n0:] if not c.split(" ", 1)[1].startswith("/_")]
             check("правки без «Зберегти» не звертаються до Google", not calls, calls)
 
+            # ── кеш протоколів: аркуш «Кеш протоколів», спільний для комп'ютерів ──
+            await pa.evaluate("""CTSync.protoCachePut({key: CTSync.protoKey('Рецидивуючого абсцедування.\\nПанкреатиту.'), num: '2390', source: 'Gemini', model: 'gemini-3.8-flash',
+                items: [{diagnosis: 'Абсцес', category: "М'які тканини", location: 'правий поперековий мʼяз', notes: 'рецидив'}, {diagnosis: 'Панкреатит', category: 'Черевна порожнина', location: '', notes: ''}]})""")
+            await pa.wait_for_timeout(800)
+            ptab = next(iter(mock_state()["sheets"].values())).get("Кеш протоколів", [])
+            check("аркуш «Кеш протоколів» без «Комп'ютера»: час, номер, ключ, ким зроблено, модель, діагнози, дані",
+                  len(ptab) == 2 and ptab[0] == ["Час", "Номер протоколу", "Ключ висновку", "Ким зроблено", "Модель", "Діагнози", "Дані (JSON)"]
+                  and ptab[1][1] == "2390" and ptab[1][3] == "Gemini" and ptab[1][5] == "Абсцес (правий поперековий мʼяз); Панкреатит" and len(ptab[1]) == 7, ptab)
+            hit = await pb.evaluate("CTSync.protoCacheRefresh().then(()=>{const h=CTSync.protoCacheGet(CTSync.protoKey('  рецидивуючого   абсцедування.\\nПАНКРЕАТИТУ. ')); return h && [h.num, h.source, h.items.map(i=>i.diagnosis)]})")
+            check("ПК-Б знаходить протокол у кеші таблиці (пробіли й регістр не важливі)", hit == ["2390", "Gemini", ["Абсцес", "Панкреатит"]], hit)
+            # стара розкладка (з «Комп'ютер») перетворюється один раз, і записи з неї читаються
+            old = [["Час", "Комп'ютер", "Номер протоколу", "Ключ висновку", "Ким зроблено", "Модель", "Діагнози", "Дані (JSON)"],
+                   ["2026-11-29T10:00:00Z", "Mac · Chrome", "2111", "#oldkey", "Лікар", "gemini-3.6-flash", "Отит", json.dumps({"v": 1, "items": [{"diagnosis": "Отит", "category": "Голова та ЦНС", "location": "", "notes": ""}]}, ensure_ascii=False)]]
+            ss_now = next(iter(mock_state()["sheets"]))
+            http(MOCK + "/_set_rows?ss=" + ss_now + "&tab=" + urllib.parse.quote("Кеш протоколів"), data=json.dumps(old, ensure_ascii=False).encode(), method="POST")
+            hit2 = await pb.evaluate("(()=>{const st=CTSync.state(); st.meta.pc={}; return CTSync.protoCacheRefresh().then(()=>{const h=CTSync.protoCacheGet('#oldkey'); return h && [h.num, h.source, h.items[0].diagnosis]})})()")
+            ptab2 = next(iter(mock_state()["sheets"].values()))["Кеш протоколів"]
+            check("стару розкладку перетворено: стовпець «Комп'ютер» прибрано, запис знайдено",
+                  hit2 == ["2111", "Лікар", "Отит"] and ptab2[0][:7] == ["Час", "Номер протоколу", "Ключ висновку", "Ким зроблено", "Модель", "Діагнози", "Дані (JSON)"]
+                  and ptab2[1][:3] == ["2026-11-29T10:00:00Z", "2111", "#oldkey"] and (len(ptab2[1]) == 7 or ptab2[1][7] == ""), [hit2, ptab2])
+
+            # ── спільний лічильник Gemini: аркуш «Gemini» ──
+            ev = "(n)=>{for(let i=0;i<n;i++) CTSync.geminiEvent({kind:'ok', model:'gemini-3.8-flash', tokens:1200, day: geminiDayKey()})}"
+            await pa.evaluate(ev, 2)
+            await pa.evaluate("CTSync.geminiEvent({kind:'quota', model:'gemini-3.8-flash', limits:{rpd:250}, exhausted:false, day: geminiDayKey()})")
+            await pa.wait_for_timeout(800)
+            gtab = next(iter(mock_state()["sheets"].values())).get("Gemini", [])
+            check("аркуш «Gemini» без «Комп'ютера»: заголовок і 3 рядки з ПК-А (записано у фоні)",
+                  gtab[:1] == [["Час", "Google-доба", "Модель", "Подія", "Токени", "Ліміти", "ID"]] and len(gtab) == 4 and all(len(r) <= 7 for r in gtab), gtab[:4])
+            await save(pb)
+            u_b = await pb.evaluate("(()=>{const u=geminiUsage(); const m=u.models['gemini-3.8-flash']||{}; return [m.req, m.tok, (u.limits['gemini-3.8-flash']||{}).rpd, u.shared]})()")
+            check("ПК-Б бачить запити й ліміт з ПК-А", u_b == [2, 2400, 250, True], u_b)
+            await pb.evaluate(ev, 1)
+            await save(pb); await save(pa)
+            u_a = await pa.evaluate("(()=>{const m=geminiUsage().models['gemini-3.8-flash']||{}; return [m.req, m.tok]})()")
+            check("ПК-А: 2 свої + 1 з ПК-Б = 3, без подвійного підрахунку", u_a == [3, 3600], u_a)
+            await pa.evaluate("CTSync.geminiEvent({kind:'quota', model:'gemini-3.8-flash', limits:{rpd:250}, exhausted:true, day: geminiDayKey()})")
+            await pa.wait_for_timeout(500); await save(pb)
+            check("«вичерпано на сьогодні» з ПК-А видно на ПК-Б", await pb.evaluate("(()=>{const u=geminiUsage(); return geminiUsed(u.models['gemini-3.8-flash'], u.limits['gemini-3.8-flash'])})()") == 250)
+            # стара розкладка аркуша «Gemini» (з «Комп'ютер») перетворюється, підрахунок не ламається
+            ss_now = next(iter(mock_state()["sheets"]))
+            g_old = [["Час", "Комп'ютер", "Google-доба", "Модель", "Подія", "Токени", "Ліміти", "ID"]]
+            today = await pb.evaluate("geminiDayKey()")
+            g_old += [["2026-11-30T09:00:00Z", "Win · Edge", today, "gemini-3.6-flash", "ok", 500, "", "gold1"],
+                      ["2026-11-30T09:01:00Z", "Win · Edge", today, "gemini-3.6-flash", "ok", 700, "", "gold2"]]
+            http(MOCK + "/_set_rows?ss=" + ss_now + "&tab=Gemini", data=json.dumps(g_old, ensure_ascii=False).encode(), method="POST")
+            mg = await pb.evaluate("(()=>{const st=CTSync.state(); st.meta.gm={}; return CTSync.protoCacheRefresh();})()")
+            await save(pb)
+            u_m = await pb.evaluate("(()=>{const m=geminiUsage().models['gemini-3.6-flash']||{}; return [m.req, m.tok]})()")
+            gtab2 = next(iter(mock_state()["sheets"].values()))["Gemini"]
+            check("стару розкладку «Gemini» перетворено, запити пораховано", u_m == [2, 1200] and gtab2[0][:7] == ["Час", "Google-доба", "Модель", "Подія", "Токени", "Ліміти", "ID"]
+                  and gtab2[1][:3] == ["2026-11-30T09:00:00Z", today, "gemini-3.6-flash"], [u_m, gtab2[:3]])
+            await pb.click("#geminiBtn") if await pb.evaluate("geminiReady()") else None
+
             # ── нова вкладка: токена немає → вхід при «Зберегти» ─────────
             pa2 = await ctx_a.new_page()
             pa2.on("pageerror", lambda e: errors.append(str(e)))
             await pa2.goto(ORIGIN + "/"); await pa2.wait_for_timeout(600)
-            check("нова вкладка: дані з localStorage, вікна налаштування немає",
-                  sorted(await rows(pa2)) == ["CT-0101", "CT-0103"] and await pa2.locator("#ctSetup").count() == 0)
+            check("нова вкладка: дані зі сховища браузера, вікна налаштування немає",
+                  sorted(await rows(pa2)) == ["CT-0101", "CT-0103", "CT-0104"] and await pa2.locator("#ctSetup").count() == 0)
             await save(pa2)
-            check("нова вкладка: «Зберегти» запитує вхід і синхронізує", await pa2.evaluate("window.__tokenRequests") == 1)
+            check("нова вкладка: «Зберегти» без повторного входу", not await pa2.evaluate("window.__tokenRequests"))
             await pa.wait_for_timeout(200)
+
+            # ── браузер закрито й відкрито знову ───────────────────────
+            state = await ctx_a.storage_state(indexed_db=True)
+            await ctx_a.close()
+            ctx_r = await b.new_context(viewport={"width": 1366, "height": 900}, storage_state=state)
+            await ctx_r.route("https://accounts.google.com/**", lambda r: r.abort())
+            await ctx_r.add_init_script(INIT)
+            pr = await ctx_r.new_page()
+            await pr.goto(ORIGIN + "/"); await pr.wait_for_timeout(1500)
+            check("після перезапуску браузера ключ на місці, вікна налаштування немає",
+                  await pr.locator("#ctSetup").count() == 0 and await pr.evaluate("!!localStorage.ctGoogleClient"))
+            await save(pr)
+            check("після перезапуску «Зберегти» працює без повторного входу", await pr.evaluate("!window.__tokenRequests"))
+            await ctx_r.close()
+
+            # ── постійний вхід: ПК-В без жодних кліків після першого входу ──
+            ctx_c, pc = await new_pc()
+            await pc.goto(ORIGIN + "/"); await pc.wait_for_selector("#ctSetup")
+            json.dump({"web": {"client_id": CLIENT_ID, "client_secret": "mock-secret", "javascript_origins": [ORIGIN]}}, open(web_json, "w"))
+            await pc.set_input_files("#ctKeyFile", web_json); await pc.wait_for_timeout(300)
+            check("постійний вхід увімкнено за замовчуванням, secret прочитано",
+                  await pc.is_checked("#ctRemember") and await pc.input_value("#ctClientSecret") == "mock-secret")
+            text = await save(pc, "#ctSetupGo")
+            check("перший вхід (код авторизації) і синхронізація", "Збережено в Google" in text and await pc.evaluate("window.__codeRequests") == 1, text)
+            check("refresh-токен збережено", await pc.evaluate("!!localStorage.ctGoogleRefresh"))
+            # ПК-Б додає дослідження; ПК-В закривають на добу (токен прострочено)
+            await fill_study(pb, "CT-0200", "Нове з ПК-Б", "2026-11-21"); await save(pb)
+            st_c = await ctx_c.storage_state(indexed_db=True); await ctx_c.close()
+            for o in st_c["origins"]:
+                for it in o["localStorage"]:
+                    if it["name"] == "ctGoogleToken":
+                        it["value"] = json.dumps({"token": "expired", "exp": 0})
+            ctx_c2 = await b.new_context(viewport={"width": 1366, "height": 900}, storage_state=st_c)
+            await ctx_c2.route("https://accounts.google.com/**", lambda r: r.abort())
+            await ctx_c2.add_init_script(INIT)
+            pc2 = await ctx_c2.new_page(); pc2.on("pageerror", lambda e: errors.append(str(e)))
+            await pc2.goto(ORIGIN + "/")
+            await pc2.wait_for_function("document.querySelectorAll('#studiesTable tbody tr[data-id=\"CT-0200\"]').length === 1", timeout=15000)
+            check("відкриття сайту: зміни підтягнулись самі, без кліків і вікон Google",
+                  not await pc2.evaluate("window.__tokenRequests || window.__codeRequests"))
+            await pc2.click("#studiesTable tbody tr[data-id='CT-0200'] .edit-study")
+            await pc2.fill("[name=age]", "2 р"); await pc2.click("#studySubmitBtn")
+            text = await save(pc2)
+            check("«Зберегти» після перезапуску — без вікна входу", "Збережено в Google" in text and not await pc2.evaluate("window.__tokenRequests || window.__codeRequests"), text)
+            await pc2.click("#ctGoogleBtn"); await pc2.click("[data-a=logout]"); await pc2.wait_for_timeout(500)
+            check("«Вийти з Google» видаляє постійний вхід і відкликає його",
+                  not await pc2.evaluate("!!localStorage.ctGoogleRefresh") and "REVOKED" in mock_state()["calls"])
+            await ctx_c2.close()
+
+            # ── знімок черги змін: новий комп'ютер не читає чергу від початку ──
+            st = mock_state()
+            snaps = [(k, v) for k, v in st["files"].items() if v["appProperties"].get("ctjournal") == "snapshot" and not v["trashed"]]
+            all_snaps = [k for k, v in st["files"].items() if v["appProperties"].get("ctjournal") == "snapshot"]
+            check("знімок створено в теці «Журнал КТ», старі — у кошику", len(snaps) == 1 and path_of(st["files"], snaps[0][0]).startswith("Журнал КТ/")
+                  and snaps[0][1]["appProperties"].get("enc") == "gzip", [len(snaps), len(all_snaps)])
+            up_to = int(snaps[0][1]["appProperties"]["upTo"]) if snaps else 0
+            log_len = len(next(iter(st["sheets"].values()))["Журнал змін"])
+            calls0 = len(st["calls"])
+            ctx_n, pn = await new_pc()
+            await pn.goto(ORIGIN + "/"); await pn.wait_for_selector("#ctSetup")
+            await pn.fill("#ctClientId", CLIENT_ID); await pn.uncheck("#ctRemember")
+            await save(pn, "#ctSetupGo")
+            calls = mock_state()["calls"][calls0:]
+            log_reads = [c for c in calls if "Журнал змін'!A" in c and c.startswith("GET")]
+            first_from = int(re.search(r"!A(\d+):", log_reads[0]).group(1)) if log_reads else 0
+            check("новий ПК: знімок завантажено, черга читається з рядка після знімка",
+                  up_to > 2 and first_from == up_to + 1 and any("alt" not in c and snaps and snaps[0][0] in c for c in calls), [up_to, first_from, log_len])
+            rb_ = sorted(await rows(pb)); rn_ = sorted(await rows(pn))
+            check("новий ПК: ті самі дані, що й на інших", rn_ == rb_ and len(rn_) > 0, [rn_, rb_])
+            check("новий ПК: усе синхронізовано", await pn.evaluate("CTSync.unsaved()") == 0)
+            await ctx_n.close()
 
             check("сторінки без JS-помилок", not errors, errors)
             check("системні alert/confirm не використовуються", not native, native)
-            await pa2.screenshot(path=os.path.join(HERE, "site.png"), full_page=True)
             await pb.click("#ctGoogleBtn"); await pb.wait_for_timeout(300)
             await pb.screenshot(path=os.path.join(HERE, "site-google.png"))
             await b.close()
@@ -237,4 +458,5 @@ async def main():
     sys.exit(1 if failed else 0)
 
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())
