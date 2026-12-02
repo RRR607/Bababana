@@ -30,7 +30,7 @@
   var LOG_HEADERS = ['Збережено', "Комп'ютер", 'ID', 'Дія', 'Дані'];
   var TAB_GEMINI = 'Gemini';
   var TAB_PCACHE = 'Кеш протоколів';
-  var PCACHE_HEADERS = ['Час', 'Номер протоколу', 'Ключ висновку', 'Ким зроблено', 'Модель', 'Діагнози', 'Дані (JSON)'];
+  var PCACHE_HEADERS = ['Час', '№', 'Ключ висновку', 'Ким зроблено', 'Модель', 'Діагнози', 'Дані (JSON)'];
   var PCACHE_OLD_HEADER = "Комп'ютер";   // стара розкладка (8 стовпців) мала його другим
   var GEMINI_HEADERS = ['Час', 'Google-доба', 'Модель', 'Подія', 'Токени', 'Ліміти', 'ID'];
   var FOLDER_MIME = 'application/vnd.google-apps.folder';
@@ -82,7 +82,10 @@
   function canon(study) { return JSON.stringify(sorted(clean(study))); }
   function canonHash(study) { return hashStr(canon(study)); }
   function persistPage() {
+    var renum = false;
+    try { renum = !!(window.ensureStudySeq && window.ensureStudySeq()); } catch (e) { console.error(e); }
     window.CTStore.set('studies', studiesArr());
+    if (renum) noteLocal();   // дубль № після синхронізації — виправлений номер піде в Google
     try {
       if (window.populateBreedFilter) window.populateBreedFilter();
       if (window.renderStudiesTable) window.renderStudiesTable();
@@ -573,11 +576,11 @@
     if (!e || !e.key || !Array.isArray(e.items)) return;
     var c = pcState(), old = c.map[e.key];
     if (old && String(old.at) > String(e.at)) return;      // діє найновіший запис
-    c.map[e.key] = { at: e.at, num: e.num || '', source: e.source, model: e.model || '', items: e.items };
+    c.map[e.key] = { at: e.at, num: e.num ? String(e.num) : '', source: e.source, model: e.model || '', items: e.items };
   }
   function pcRow(e) {
     var readable = e.items.map(function (x) { return x.diagnosis + (x.location ? ' (' + x.location + ')' : ''); }).join('; ') || '— патологій не знайдено';
-    return [e.at, e.num || '', e.key, e.source, e.model || '', readable, JSON.stringify({ v: 1, items: e.items })];
+    return [e.at, e.num ? String(e.num) : '', e.key, e.source, e.model || '', readable, JSON.stringify({ v: 1, items: e.items })];
   }
   function protoCachePut(e) {
     e = Object.assign({ at: new Date().toISOString() }, e);
@@ -627,10 +630,35 @@
   function pcIsOldRow(r) { return r.length >= 8 || (r[7] && String(r[7]).charAt(0) === '{'); }
   async function pcMigrate(tok) {
     var c = pcState();
-    if (c.layout === 2 + ':' + S.meta.ss) return;
-    await dropComputerColumn(tok, TAB_PCACHE, PCACHE_HEADERS, pcIsOldRow);
-    c.layout = 2 + ':' + S.meta.ss;
+    if (c.layout === 3 + ':' + S.meta.ss) return;
+    var dropped = await dropComputerColumn(tok, TAB_PCACHE, PCACHE_HEADERS, pcIsOldRow);
+    await pcIdsToSeq(tok, dropped);
+    c.layout = 3 + ':' + S.meta.ss;
     saveState();
+  }
+  /* Один раз на таблицю: у стовпці B замість ID дослідження («Номер протоколу») — порядковий №.
+     ID, для яких дослідження вже немає, стираються. Локальне дзеркало кешу — так само. */
+  function idToSeq(v) {
+    v = String(v || '').trim();
+    if (!v) return '';
+    var st = findStudy(v);
+    return st && st.seq ? String(st.seq) : '';
+  }
+  async function pcIdsToSeq(tok, force) {
+    var head = await G.rows(tok, S.meta.ss, TAB_PCACHE, 1, 1, 'H');
+    if (!head[0] || (head[0][1] === '№' && !force)) return false;
+    var col = [], from = 1;
+    for (;;) {
+      var part = await G.rows(tok, S.meta.ss, TAB_PCACHE, from, 2000, 'H');
+      part.forEach(function (r) { col.push(r[1] || ''); });
+      if (part.length < 2000) break;
+      from += part.length;
+    }
+    var fixed = col.map(function (v, i) { return [i === 0 ? '№' : idToSeq(v)]; });
+    await G.write(tok, S.meta.ss, "'" + TAB_PCACHE + "'!B1:B" + fixed.length, fixed);
+    var m = pcState().map;
+    Object.keys(m).forEach(function (k) { if (m[k].num && findStudy(m[k].num)) m[k].num = idToSeq(m[k].num); });
+    return true;
   }
   async function pcPull(tok) {
     var c = pcState(), n = 0;
@@ -901,7 +929,7 @@
   }
 
   // ── Оглядові аркуші «Дослідження» (тварини з діагнозами в згорнутих групах) і «Діагнози» (плоский, для фільтрів) ──
-  var FMT_VERSION = 'v8';
+  var FMT_VERSION = 'v10';
   var OVERVIEW_CHUNK = window.CT_OVERVIEW_CHUNK || 1500;   // рядків в одному updateCells
   var STUDY_COLS = ['ID', 'Дата', 'Кличка', 'Вид', 'Порода', 'Вік', 'Вага, кг', 'Стать', 'Власник', 'Ділянки тіла', 'Контраст', 'Діагнози', 'Локалізація', 'Примітки', 'Висновок', 'Протокол'];
   var STUDY_W = [80, 92, 110, 80, 150, 70, 70, 110, 150, 150, 130, 320, 200, 240, 260, 90];

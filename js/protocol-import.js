@@ -16,7 +16,7 @@ function setPendingProtocol(file) {
     x.addEventListener('click', function() { if (pendingAi && pendingAi.items) { pendingAi.items.splice(+x.dataset.aiDrop, 1); setPendingProtocol(pendingProtocolFile); } });
   });
   var rb = document.getElementById('aiRetry');
-  if (rb) rb.addEventListener('click', function() { if (pendingAi && pendingAi.text) runPendingAi(pendingAi.text, pendingAi.meta); });
+  if (rb) rb.addEventListener('click', function() { if (pendingAi && pendingAi.text) runPendingAi(pendingAi.text, pendingAi.meta, false, pendingAi.num); });
   var fb = document.getElementById('aiFresh');
   if (fb) fb.addEventListener('click', function() { if (pendingAi && pendingAi.text) runPendingAi(pendingAi.text, pendingAi.meta, true, pendingAi.num); });
 }
@@ -266,7 +266,11 @@ async function importProtocol(file) {
   setPendingProtocol(file);
   var conclusion = extractConclusion(allLines);
   if (isDocx && geminiReady() && geminiCfg().auto) {
-    if (conclusion) runPendingAi(conclusion, geminiMeta(form.elements.species.value, form.elements.age.value), false, form.elements.studyId.value);
+    if (conclusion) {
+      var who = { id: form.elements.studyId.value, patientName: form.elements.patientName.value, owner: form.elements.owner.value };
+      who.seq = seqForId(who.id);
+      runPendingAi(anonymizeConclusion(conclusion, who), geminiMeta(form.elements.species.value, form.elements.age.value), false, who.seq);
+    }
     else { pendingAi = { status: 'skip', items: [] }; setPendingProtocol(file); }
   }
   var missing = validateStudyForm(form);

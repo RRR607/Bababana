@@ -134,10 +134,46 @@ function loadStudies() {
     if (typeof s.conclusion !== 'string') s.conclusion = '';
     if (!('protocolFile' in s)) s.protocolFile = null;
   });
+  if (ensureStudySeq()) CTStore.set('studies', studies);   // піде в Google як зміна при «Зберегти»
+}
+/* ── Порядковий № дослідження ─────────────────────────────────────────────
+   Замість ID для всього, що стосується Gemini (кеш протоколів, звіти, текст висновку).
+   Номер не змінюється й не використовується повторно; відповідність № ↔ ID знає лише сайт.
+   Наявним дослідженням номери даються один раз — за датою, потім за ID (на всіх комп'ютерах однаково).
+   Якщо два комп'ютери дали один номер різним дослідженням — старіше лишає номер, інше отримує наступний вільний. */
+function seqOrder(a, b) {
+  var da = a.date || '', db = b.date || '';
+  if (da !== db) return da < db ? -1 : 1;
+  return String(a.id).localeCompare(String(b.id), 'uk', { numeric: true });
+}
+function maxStudySeq() {
+  var m = 0;
+  studies.forEach(function(s) { var n = +s.seq; if (n > m) m = n; });
+  return Math.max(m, +(localStorage.getItem('ctjournal_seq_max') || 0) || 0);
+}
+function ensureStudySeq() {
+  var changed = false, byNum = {}, need = [];
+  studies.slice().sort(seqOrder).forEach(function(s) {
+    var n = +s.seq;
+    if (!(n > 0) || Math.floor(n) !== n) { need.push(s); return; }
+    if (byNum[n]) { need.push(s); return; }          // дубль — старіше вже тримає номер
+    byNum[n] = s;
+  });
+  var next = maxStudySeq();
+  need.forEach(function(s) { s.seq = ++next; changed = true; });
+  try { if (next > +(localStorage.getItem('ctjournal_seq_max') || 0)) localStorage.setItem('ctjournal_seq_max', String(next)); } catch (e) {}
+  return changed;
+}
+window.ensureStudySeq = ensureStudySeq;
+/* № для дослідження з таким ID (ще не створене — наступний вільний). */
+function seqForId(id) {
+  var s = studies.filter(function(x) { return x.id === id; })[0];
+  return s && s.seq ? s.seq : maxStudySeq() + 1;
 }
 /* Журнал зберігається в IndexedDB (js/store.js): тут лише оновлюємо кеш, запис відбувається пакетом.
    Помилки запису (напр. диск заповнено) показує обробник CTStore.onError у app.js. */
 function saveStudies() {
+  ensureStudySeq();
   CTStore.set('studies', studies);
   if (window.CTSync) window.CTSync.noteLocal();
   return true;
@@ -153,7 +189,7 @@ function studyMatchesFilters(study) {
   if (filterContrast === 'without' && study.withContrast) return false;
   if (!searchQuery) return true;
   var q = searchQuery.toLowerCase();
-  var all = [study.id, study.date, study.patientName, study.species, study.breed, study.age, study.weight, study.sex, study.owner,
+  var all = [study.id, study.seq ? '№' + study.seq + ' № ' + study.seq : '', study.date, study.patientName, study.species, study.breed, study.age, study.weight, study.sex, study.owner,
     (study.bodyParts || []).join(' '), study.contrastType || '', study.conclusion || ''].filter(Boolean).join(' ').toLowerCase();
   if (all.indexOf(q) !== -1) return true;
   if (Array.isArray(study.pathologies)) {

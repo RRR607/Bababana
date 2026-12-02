@@ -57,6 +57,33 @@ function extractConclusion(lines) {
     return l.replace(/([.!?…])\s*[A-Za-zА-ЯҐЄІЇа-яґєії]$/, '$1');
   }).join('\n').trim().slice(0, 6000);
 }
+/* ── Знеособлення висновку ──────────────────────────────────────────────────
+   Якщо лікар вписав у висновок кличку, ID дослідження чи прізвище власника — перед відправкою в Gemini
+   вони замінюються: ID → «№ 123» (порядковий номер), кличка → «[тварина]», власник → «[власник]».
+   Кличку й прізвище шукаємо разом із відмінковими закінченнями («Мурка» → «Мурки», «Муркою»). */
+var AN_L = "A-Za-zА-ЯҐЄІЇа-яґєії'ʼ’";
+function anEsc(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+function anReplaceWord(text, word, repl) {
+  word = String(word || '').trim();
+  if (word.length < 3) return text;
+  var stem = word.length >= 4 && /[аяоеєиіїуюйь]$/i.test(word) ? word.slice(0, -1) : word;
+  var re = new RegExp('(^|[^' + AN_L + '])(' + anEsc(stem) + '[' + AN_L + ']{0,4})(?=$|[^' + AN_L + '])', 'gi');
+  return text.replace(re, function(m, pre) { return pre + repl; });
+}
+function anonymizeConclusion(text, who) {
+  if (!text || !who) return text;
+  var out = String(text), num = who.seq ? '№ ' + who.seq : '[номер]';
+  var id = String(who.id || '').trim();
+  if (id) {
+    var parts = [id].concat(id.split(/[\s\-_/\\.]+/).filter(function(p) { return p !== id && p.length >= 4 && /\d/.test(p); }));
+    parts.sort(function(a, b) { return b.length - a.length; }).forEach(function(p) {
+      out = out.replace(new RegExp('(^|[^0-9A-Za-zА-Яа-я])' + anEsc(p) + '(?=$|[^0-9A-Za-zА-Яа-я])', 'g'), function(m, pre) { return pre + num; });
+    });
+  }
+  String(who.patientName || '').split(/[\s,()«»"]+/).forEach(function(w) { out = anReplaceWord(out, w, '[тварина]'); });
+  String(who.owner || '').split(/[\s,()«»".]+/).forEach(function(w) { out = anReplaceWord(out, w, '[власник]'); });
+  return out;
+}
 /* meta — лише вид тварини й вік (інших даних про пацієнта й власника в Gemini не надсилаємо). */
 function geminiMeta(species, age) {
   var m = {};
@@ -542,7 +569,7 @@ function cacheSourceText(hit) {
   if (!hit) return '';
   var d = hit.at ? new Date(hit.at) : null;
   return (/^Лікар/.test(hit.source || '') ? 'Лікар' : 'Gemini' + (hit.model ? ' · ' + hit.model : '')) +
-         (d && !isNaN(d) ? ', ' + d.toLocaleDateString('uk-UA') : '') + (hit.num ? ', протокол ' + hit.num : '');
+         (d && !isNaN(d) ? ', ' + d.toLocaleDateString('uk-UA') : '') + (hit.num ? ', № ' + hit.num : '');
 }
 function runPendingAi(text, meta, force, num) {
   var job = { status: 'loading', items: [], text: text, meta: meta || {}, num: num || '', targetId: (pendingAi && pendingAi.targetId) || null };
@@ -579,8 +606,10 @@ async function analyzeFileForStudy(file, studyId, manual, force) {
   }
   var st0 = studies.filter(function(x) { return x.id === studyId; })[0];
   var meta = geminiMeta(st0 && st0.species, st0 && st0.age);
+  var num = st0 && st0.seq || '';
+  text = anonymizeConclusion(text, st0);
   var r;
-  try { r = await diagnosesWithCache(text, meta, studyId, function(n) { notify('✨ ' + n); }, force); }
+  try { r = await diagnosesWithCache(text, meta, num, function(n) { notify('✨ ' + n); }, force); }
   catch (e) { uiAlert('Gemini: ' + e.message); return; }
   var items = r.items;
   var st = studies.filter(function(x) { return x.id === studyId; })[0];
@@ -589,7 +618,7 @@ async function analyzeFileForStudy(file, studyId, manual, force) {
   var res = await reviewAiDiagnoses(items, st.id, text, st.pathologies || [], meta, r);
   if (res === 'fresh') return analyzeFileForStudy(file, studyId, manual, true);
   if (!res) return;
-  rememberDoctorChoice(r.key, studyId, r.model, items, res.kept);
+  rememberDoctorChoice(r.key, num, r.model, items, res.kept);
   var chosen = res.chosen;
   if (!chosen.length) return;
   var n = addPathologiesToStudy(st, chosen, r.model);
@@ -749,9 +778,9 @@ function promptTestReport(rows, tot) {
   var out = ['# Тест промту Gemini — Журнал КТ',
     '', 'Дата: ' + now.toLocaleString('uk-UA') + ' · версія сайту: ' + ((document.querySelector('script[src*="gemini.js"]') || { getAttribute: function() { return ''; } }).getAttribute('src').split('v=')[1] || '—'),
     'Перевірено: ' + tot.done + ' · повний збіг: ' + tot.exact + ' · знайдено з діагнозів лікаря: ' + rec + '% · зайвого в Gemini: ' + (tot.ai ? 100 - prec : 0) + '%' + (tot.err ? ' · помилок: ' + tot.err : ''),
-    'Клички, власники, породи та ID досліджень у файл не потрапляють.', ''];
+    'Клички, власники, породи та ID досліджень у файл не потрапляють; дослідження позначені порядковим № (знайти на сайті — пошуком «№ 123»).', ''];
   rows.forEach(function(r, i) {
-    out.push('## Випадок ' + (i + 1) + (r.error ? ' — ПОМИЛКА' : r.exact ? ' — збіг' : ' — розбіжність'));
+    out.push('## ' + (r.seq ? '№ ' + r.seq : 'Випадок ' + (i + 1)) + (r.error ? ' — ПОМИЛКА' : r.exact ? ' — збіг' : ' — розбіжність'));
     out.push('Тварина: ' + ([r.species, r.age].filter(Boolean).join(', ') || '—') + (r.model ? ' · модель: ' + r.model : ''));
     if (r.error) { out.push('Помилка: ' + r.error, ''); return; }
     out.push('', '### Висновок (надіслано в Gemini)', '```', r.text, '```');
@@ -825,12 +854,13 @@ function openPromptTest() {
       row.innerHTML = '<div class="pt-id">' + escapeHtml(st.id) + ' <span>' + escapeHtml([st.patientName, st.species].filter(Boolean).join(', ')) + '</span></div><div class="pt-res">…</div>';
       out.appendChild(row);
       var res = row.querySelector('.pt-res');
-      var rep = { species: st.species || '', age: st.age || '' };
+      var rep = { species: st.species || '', age: st.age || '', seq: st.seq || '' };
       report.rows.push(rep);
       try {
         var got = await window.CTSync.downloadBlob(st);
         var text = extractConclusion(docxLines(await readZipEntry(await got.blob.arrayBuffer(), 'word/document.xml')));
         if (!text) throw new Error('у протоколі немає розділу «Висновок»');
+        text = anonymizeConclusion(text, st);
         var items = await geminiDiagnoses(text, null, geminiMeta(st.species, st.age));
         var c = compareDiagnoses(st.pathologies || [], items);
         var exact = !c.missing.length && !c.extra.length;

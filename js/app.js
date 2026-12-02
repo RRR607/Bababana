@@ -61,7 +61,7 @@ function addStudy(e) {
   var ai = pendingAi;
   setPendingProtocol(null);
   if (ai) {
-    if (ai.status === 'done') rememberDoctorChoice(ai.key, newStudy.id, ai.model, ai.original, ai.items || []);
+    if (ai.status === 'done') rememberDoctorChoice(ai.key, newStudy.seq, ai.model, ai.original, ai.items || []);
     if (ai.status === 'done' && ai.items && ai.items.length) {
       var na = addPathologiesToStudy(newStudy, ai.items, ai.model);
       saveStudies();

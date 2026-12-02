@@ -49,7 +49,7 @@ function renderStudiesTable() {
       '<td>' + highlight(study.age || '', searchQuery) + '</td>' +
       '<td>' + highlight(study.weight || '', searchQuery) + '</td>' +
       '<td>' + highlight(study.owner || '', searchQuery) + '</td>' +
-      '<td>' + highlight((study.bodyParts || []).join(', '), searchQuery) + '</td>' +
+      '<td>' + ((study.bodyParts || []).length ? '<div class="cell-lines">' + study.bodyParts.map(function(b) { return '<div>' + highlight(b, searchQuery) + '</div>'; }).join('') + '</div>' : '') + '</td>' +
       '<td>' + contrast + '</td>' +
       '<td class="dx-cell">' + dx + '</td>' +
       '<td class="row-btns"><button class="edit-study" data-id="' + escapeHtml(study.id) + '">Редагувати</button>' +
