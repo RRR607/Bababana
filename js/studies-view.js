@@ -30,6 +30,17 @@ function renderStudiesTable() {
         ' <button type="button" class="patient-filter-x" title="Показати всі дослідження">✕</button></span>');
     }
   }
+  var tb = document.getElementById('trashBtn');
+  if (tb) { tb.textContent = '🗑 Кошик' + (trash.length ? ' · ' + trash.length : ''); tb.classList.toggle('has-trash', trash.length > 0); }
+  if (typeof renderStats === 'function') renderStats();
+  renderIdGapBanner();
+  var dl = document.getElementById('doctorList');
+  if (dl) {
+    var docs = {};
+    studies.forEach(function(s) { if (s.doctor) docs[s.doctor] = 1; });
+    var html = Object.keys(docs).sort(function(a, b) { return a.localeCompare(b, 'uk'); }).map(function(d) { return '<option value="' + escapeHtml(d) + '"></option>'; }).join('');
+    if (dl.innerHTML !== html) dl.innerHTML = html;
+  }
   var pcount = patientCounts();
   filtered.forEach(function(study) {
     var tr = document.createElement('tr');
@@ -95,7 +106,8 @@ function renderDetailInner() {
       kv('Кличка', e(study.patientName)) + kv('Вид / порода', e(study.species) + ' · ' + e(study.breed)) +
       kv('Вік', e(study.age)) + kv('Вага', study.weight ? escapeHtml(study.weight) + ' кг' : '—') + kv('Стать', e(study.sex)) + '</div></div>' +
     '<div class="grp grp-owner"><div class="grp-h">👤 Власник і дата</div><div class="grp-kv">' +
-      kv('Власник', e(study.owner)) + kv('Дата', e(study.date)) + '</div></div>' +
+      kv('Власник', e(study.owner)) + kv('Дата', e(study.date)) + kv('Лікар', e(study.doctor)) +
+      kv('Протокол створено', study.protocolCreated ? escapeHtml(fmtDateTimeUa(study.protocolCreated)) : '—') + '</div></div>' +
     '<div class="grp grp-study"><div class="grp-h">🩻 Дослідження</div><div class="grp-kv">' +
       kv('Ділянки тіла', parts) + kv('Контраст', contrast) + '</div></div>' + patientHistoryHtml(study);
   var n = (study.pathologies || []).length;
@@ -193,6 +205,9 @@ async function attachProtocolFile(file) {
     var meta = await window.CTSync.storeFile(st.id, blob);
     var prev = st.protocolFile;
     st.protocolFile = meta;
+    if (ext === 'docx' && (!st.doctor || !st.protocolCreated)) {
+      try { var dm = await docxMeta(await file.arrayBuffer()); if (!st.doctor && dm.doctor) st.doctor = dm.doctor; if (!st.protocolCreated && dm.created) st.protocolCreated = dm.created; } catch (e) {}
+    }
     if (!saveStudies()) { st.protocolFile = prev; return; }
     renderDetail();
     renderStudiesTable();
@@ -288,3 +303,34 @@ function patientHistoryHtml(study) {
   });
   return h + '</div>';
 }
+
+/* ── ⚠ Пропущені ID після додавання дослідження ── */
+function renderIdGapBanner() {
+  var b = document.getElementById('idGapBanner');
+  if (!b) return;
+  var g = lastIdGap;
+  if (g) {
+    var ids = {};
+    studies.concat(trash).forEach(function(s) { ids[s.id] = 1; });
+    var ign = idGapIgnored();
+    g.missing = g.missing.filter(function(x) { return !ids[x] && ign.indexOf(x) === -1; });
+    if (g.far && ign.indexOf('far:' + g.id) !== -1) g.far = null;
+    if (!ids[g.id]) g = lastIdGap = null;
+  }
+  if (!g || (!g.missing.length && !g.far)) { b.hidden = true; b.innerHTML = ''; return; }
+  var msg = g.missing.length
+    ? '⚠ Після додавання <b>' + escapeHtml(g.id) + '</b>: серед 10 найближчих досліджень немає ' + plural(g.missing.length, 'номера', 'номерів', 'номерів') + ' <b>' +
+      g.missing.map(escapeHtml).join(', ') + '</b>. Можливо, ' + (g.missing.length > 1 ? 'їх' : 'його') + ' пропустили під час внесення.'
+    : '⚠ ID <b>' + escapeHtml(g.id) + '</b> далеко від інших (найближчий — <b>' + escapeHtml(g.far) + '</b>). Перевірте, чи немає помилки в номері.';
+  b.innerHTML = '<span>' + msg + '</span><span class="idgap-btns">' +
+    '<button type="button" class="small idgap-ignore">Не нагадувати про ' + (g.missing.length ? (g.missing.length > 1 ? 'ці номери' : 'цей номер') : 'цей ID') + '</button>' +
+    '<button type="button" class="small idgap-close" title="Закрити">✕</button></span>';
+  b.hidden = false;
+}
+document.addEventListener('click', function(e) {
+  if (!e.target.closest || !e.target.closest('#idGapBanner')) return;
+  if (e.target.closest('.idgap-ignore') && lastIdGap) {
+    ignoreIdGaps(lastIdGap.missing.length ? lastIdGap.missing : ['far:' + lastIdGap.id]);
+    lastIdGap = null; renderIdGapBanner();
+  } else if (e.target.closest('.idgap-close')) { lastIdGap = null; renderIdGapBanner(); }
+});

@@ -26,6 +26,8 @@ function addStudy(e) {
     sex: fd.get('sex'),
     owner: fd.get('owner').trim(),
     date: fd.get('date'),
+    doctor: (fd.get('doctor') || '').trim(),
+    protocolCreated: fd.get('protocolCreated') || '',
     bodyParts: bodyPartsBuffer.slice(),
     withContrast: wc,
     contrastType: wc ? cv : ''
@@ -49,9 +51,9 @@ function addStudy(e) {
     notify('Зміни в ' + savedId + ' збережено. Щоб відправити в Google — «💾 Зберегти».');
     return;
   }
-  if (studies.some(function(s) { return s.id === id; })) {
+  if (idTaken(id)) {
     form.elements.studyId.classList.add('invalid');
-    uiAlert('ID "' + id + '" вже існує.');
+    uiAlert(idTaken(id) === 'trash' ? 'Дослідження з ID "' + id + '" лежить у кошику. Відновіть його або видаліть назавжди в «🗑 Кошик».' : 'ID "' + id + '" вже існує.');
     return;
   }
   var newStudy = Object.assign({ id: id }, data, { pathologies: [], conclusion: '', protocolFile: null });
@@ -76,6 +78,7 @@ function addStudy(e) {
   clearStudyDraft();
   populateBreedFilter();
   selectedStudyId = newStudy.id;
+  lastIdGap = checkIdGaps(newStudy.id);
   renderStudiesTable();
   renderDetail();
   notify('Створено: ' + newStudy.id);
@@ -132,19 +135,18 @@ async function deleteStudy(id) {
   var r = await uiDialog({
     title: 'Видалити дослідження ' + id,
     message: 'Буде видалено дослідження ' + id + (st.patientName ? ' (' + st.patientName + ')' : '') +
-      ' разом із діагнозами та файлом заключення.\nПісля «Зберегти» — і на інших комп\'ютерах.',
+      ' разом із діагнозами та файлом заключення.\nВоно ' + TRASH_DAYS + ' днів лежатиме в «🗑 Кошику» — звідти його можна відновити (і на інших комп\'ютерах після «Зберегти»).',
     fields: [{ label: 'Пароль', type: 'password' }], okText: 'Видалити', danger: true, hint: passwordHint(),
     validate: function(v) { return v[0] === getPassword() ? '' : 'Невірний пароль.'; }
   });
   if (!r.ok) return;
-  studies = studies.filter(function(s) { return s.id !== id; });
+  moveToTrash(id);
   if (selectedStudyId === id) selectedStudyId = null;
   if (editingId === id) cancelEditStudy();
-  saveStudies();
   populateBreedFilter();
   renderStudiesTable();
   renderDetail();
-  notify('Дослідження ' + id + ' видалено.');
+  notify('Дослідження ' + id + ' переміщено в 🗑 Кошик (' + TRASH_DAYS + ' днів).');
 }
 async function deletePathology(studyId, pid) {
   if (!await requirePassword('видалення діагнозу')) return;
@@ -449,6 +451,8 @@ function startApp() {
   var contrastF = document.getElementById('contrastFilter');
   if (contrastF) contrastF.addEventListener('change', function(e) { filterContrast = e.target.value; renderStudiesTable(); });
 
+  var trashBtnEl = document.getElementById('trashBtn');
+  if (trashBtnEl) trashBtnEl.addEventListener('click', openTrash);
   var resetBtn = document.getElementById('resetFilters');
   if (resetBtn) resetBtn.addEventListener('click', function() {
     filterPatient = '';
@@ -502,4 +506,48 @@ function startApp() {
       }
     });
   }
+}
+
+/* ── 🗑 Кошик: список видалених, відновлення, остаточне видалення ─────────── */
+function openTrash() {
+  if (purgeTrash()) saveStudies();
+  var ov = document.createElement('div');
+  ov.className = 'dx-overlay ui-dialog trash-dialog';
+  var render = function() {
+    var list = trash.slice().sort(function(a, b) { return String(b.deletedAt).localeCompare(String(a.deletedAt)); });
+    var rows = list.map(function(s) {
+      var left = trashDaysLeft(s), d = new Date(s.deletedAt);
+      return '<tr data-id="' + escapeHtml(s.id) + '"><td class="id-cell">' + escapeHtml(s.id) + '</td><td>' + escapeHtml(s.date || '') + '</td>' +
+        '<td>' + escapeHtml(s.patientName || '') + '</td><td>' + escapeHtml(s.species || '') + '</td><td>' + escapeHtml(s.owner || '') + '</td>' +
+        '<td>' + ((s.pathologies || []).length) + '</td>' +
+        '<td>' + (isNaN(d) ? '—' : d.toLocaleDateString('uk-UA')) + '<div class="trash-left' + (left <= 3 ? ' soon' : '') + '">ще ' + left + ' ' + plural(left, 'день', 'дні', 'днів') + '</div></td>' +
+        '<td class="row-btns"><button type="button" class="tr-restore">↩ Відновити</button><button type="button" class="danger tr-forever">Назавжди</button></td></tr>';
+    }).join('');
+    ov.innerHTML = '<div class="dx-modal" role="dialog" aria-modal="true"><div class="dx-head"><h3>🗑 Кошик · ' + list.length + '</h3></div><div class="ui-body">' +
+      '<p class="ui-msg">Видалені дослідження зберігаються ' + TRASH_DAYS + ' днів разом із діагнозами й файлом протоколу, потім видаляються остаточно. ' +
+      'Відновлення й видалення діють і на інших комп\'ютерах після «💾 Зберегти».</p>' +
+      (list.length ? '<div class="trash-wrap"><table class="trash-table"><thead><tr><th>ID</th><th>Дата</th><th>Кличка</th><th>Вид</th><th>Власник</th><th>Діагнозів</th><th>Видалено</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+                   : '<p class="ui-hint">Кошик порожній.</p>') +
+      '</div><div class="ms-footer" style="justify-content:flex-end"><button type="button" class="ui-cancel">Закрити</button></div></div>';
+  };
+  render();
+  document.body.appendChild(ov);
+  var close = function() { if (ov.parentNode) ov.parentNode.removeChild(ov); };
+  ov.addEventListener('click', async function(e) {
+    if (e.target === ov || e.target.closest('.ui-cancel')) { close(); return; }
+    var tr = e.target.closest('tr[data-id]');
+    if (!tr) return;
+    var id = tr.dataset.id;
+    if (e.target.closest('.tr-restore')) {
+      if (findStudyById(id)) { uiAlert('У журналі вже є дослідження з ID «' + id + '». Змініть його ID, а потім відновіть це.'); return; }
+      restoreFromTrash(id);
+      populateBreedFilter(); renderStudiesTable(); renderDetail(); render();
+      notify('Дослідження ' + id + ' відновлено.');
+    } else if (e.target.closest('.tr-forever')) {
+      if (!await requirePassword('остаточного видалення ' + id)) return;
+      deleteForever(id);
+      renderStudiesTable(); render();
+      notify('Дослідження ' + id + ' видалено назавжди.');
+    }
+  });
 }

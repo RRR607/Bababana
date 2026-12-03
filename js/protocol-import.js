@@ -108,6 +108,29 @@ var PROTO_LABELS = [
   ['zone', new RegExp('^(?:Зон[аи]|Ділянк[аи]|Област[ьі])\\s+(?:обстеження|дослідження|сканування)' + PROTO_SEP, 'i')],
   ['date', new RegExp('^Дата[^:]*:\\s*', 'i')]
 ];
+/* Метадані DOCX (docProps/core.xml): хто заповнив (останній, хто редагував; інакше — автор) і коли створено.
+   Повертає { doctor, created } — created як локальний час «YYYY-MM-DDTHH:MM» (для поля datetime-local). */
+function xmlText(xml, tag) {
+  var m = new RegExp('<' + tag + '(?:\\s[^>]*)?>([^<]*)</' + tag + '>').exec(xml || '');
+  return m ? m[1].replace(/&amp;/g, '&').replace(/&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim() : '';
+}
+function localDateTime(iso) {
+  var d = new Date(iso);
+  if (!iso || isNaN(d)) return '';
+  var p = function(n) { return (n < 10 ? '0' : '') + n; };
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+async function docxMeta(buf) {
+  var xml = '';
+  try { xml = await readZipEntry(buf, 'docProps/core.xml'); } catch (e) { return {}; }
+  var doctor = xmlText(xml, 'cp:lastModifiedBy') || xmlText(xml, 'dc:creator');
+  if (/^(user|admin|администратор|адміністратор|користувач|microsoft office user|пользователь)$/i.test(doctor)) doctor = '';
+  return { doctor: doctor, created: localDateTime(xmlText(xml, 'dcterms:created') || xmlText(xml, 'dcterms:modified')) };
+}
+function fmtDateTimeUa(v) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(v || '');
+  return m ? m[3] + '.' + m[2] + '.' + m[1] + ' ' + m[4] + ':' + m[5] : (v || '');
+}
 function isPlaceholder(v) { return /^(Виберіть елемент|Клацніть або торкніться|Click or tap|Choose an item)/i.test(v || ''); }
 function parseProtocolLines(lines) {
   lines = (lines || []).map(function(l) { return String(l).replace(/\n/g, ' '); });
@@ -236,7 +259,12 @@ async function importProtocol(file) {
   if (!isDocx && !/\.(pdf|doc)$/i.test(file.name)) { uiAlert('Підтримуються протоколи DOCX (дані зчитуються автоматично) та PDF.'); return; }
   var info = {}, allLines = [];
   if (isDocx) {
-    try { allLines = docxLines(await readZipEntry(await file.arrayBuffer(), 'word/document.xml')); info = parseProtocolLines(allLines); }
+    try {
+      var buf = await file.arrayBuffer();
+      allLines = docxLines(await readZipEntry(buf, 'word/document.xml')); info = parseProtocolLines(allLines);
+      var dm = await docxMeta(buf);
+      info.doctor = dm.doctor; info.created = dm.created;
+    }
     catch (e) { uiAlert('Не вдалося прочитати протокол: ' + e.message); return; }
   }
   if (!info.studyId) { var fid = idFromFileName(file.name); if (fid) info.studyId = fid; }
@@ -252,6 +280,7 @@ async function importProtocol(file) {
   }
   if (info.breed) info.breed = normalizeBreed(info.breed);
   put('breed', info.breed); put('species', mapSpecies(info.species)); put('sex', mapSex(info.sex)); put('date', mapDate(info.date));
+  put('doctor', info.doctor); put('protocolCreated', info.created);
   if (info.weight) { var w = /(\d+(?:[.,]\d+)?)/.exec(info.weight); if (w) put('weight', w[1]); }
   if (info.breed) rememberCustom('breed', [info.breed], listFromDatalist('breedList'));
   var cv = mapContrast(info.contrast);
@@ -278,7 +307,7 @@ async function importProtocol(file) {
   var sec = document.getElementById('study-form-section');
   if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
   var got = ['studyId', 'owner', 'patientName', 'species', 'breed', 'age', 'sex', 'zone', 'date', 'contrast'].filter(function(k) { return info[k]; }).length;
-  if (info.studyId && studies.some(function(x) { return x.id === info.studyId; })) {
+  if (info.studyId && idTaken(info.studyId)) {
     form.elements.studyId.classList.add('invalid');
     uiAlert('Дослідження з ID «' + info.studyId + '» вже є в журналі. Змініть ID або прикріпіть протокол до наявного дослідження в його деталях.', 'ID вже існує');
   } else if (!isDocx) uiAlert('З PDF дані не зчитуються — заповніть поля вручну. Файл прикріпиться після «Додати дослідження».', 'Протокол PDF');

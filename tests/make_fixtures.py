@@ -16,8 +16,13 @@ FINDINGS = [
 ]
 
 
-def protocol(path, header, extra_rows=(), zone="", date="", conclusion=None):
+def protocol(path, header, extra_rows=(), zone="", date="", conclusion=None, doctor=None, created=None):
     d = Document()
+    import datetime
+    d.core_properties.author = "Шаблон Клініки"
+    d.core_properties.last_modified_by = doctor or ""
+    if created:
+        d.core_properties.created = created
     d.add_paragraph("Протокол КТ дослідження (тестовий)")
     t = d.add_table(rows=0, cols=2)
     for label, value in header:
@@ -42,7 +47,9 @@ def make():
     h1 = [("ID пацієнта:", "33564732-2393"), ("Власник:", "Петренко Ірина"), ("Вид тварини:", "кішка"), ("Порода:", "Британська короткошерста"),
           ("Кличка:", "Мурка"), ("Вік:", "12 років"), ("Стать:", "female")]
     c1 = ["Новоутворення лівої носової порожнини з інвазією в ретробульбарний простір.", "Отиту лівого середнього вуха.І"]
-    protocol("fixture_protocol.docx", h1, zone="голова, шия", date="14.11.2026", conclusion=c1)
+    import datetime
+    protocol("fixture_protocol.docx", h1, zone="голова, шия", date="14.11.2026", conclusion=c1,
+             doctor="Тестовий Лікар", created=datetime.datetime(2026, 11, 14, 9, 30, tzinfo=datetime.timezone.utc))
     protocol("fixture_noconcl.docx", h1, zone="голова, шия", date="14.11.2026")
     h2 = [("ID пацієнта:", "4512"), ("Власник:", "Коваль Олег"), ("Вид тварини:", "собака"), ("Порода:", ""),
           ("Кличка:", "Айк"), ("Вік:", "5 р"), ("Стать:", "male")]

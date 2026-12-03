@@ -339,7 +339,7 @@ function startEditStudy(id) {
   setEditMode(id);
   resetStudyForm(form);
   var v = { studyId: st.id, patientName: st.patientName, species: st.species, breed: st.breed, age: st.age,
-            weight: st.weight, sex: st.sex, owner: st.owner, date: st.date };
+            weight: st.weight, sex: st.sex, owner: st.owner, date: st.date, doctor: st.doctor, protocolCreated: st.protocolCreated };
   Object.keys(v).forEach(function(k) { if (form.elements[k]) form.elements[k].value = v[k] || ''; });
   bodyPartsBuffer = (st.bodyParts || []).slice();
   renderBodyPartChips();

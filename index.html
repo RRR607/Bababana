@@ -8,9 +8,9 @@
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230e6a87'/%3E%3Ctext x='16' y='21' font-family='Arial' font-size='13' font-weight='700' fill='white' text-anchor='middle'%3EКТ%3C/text%3E%3C/svg%3E">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="js/store.js?v=2026-12-03a"></script>
-<script src="js/sync.js?v=2026-12-03a"></script>
-<link rel="stylesheet" href="css/app.css?v=2026-12-03a">
+<script src="js/store.js?v=2026-12-03d"></script>
+<script src="js/sync.js?v=2026-12-03d"></script>
+<link rel="stylesheet" href="css/app.css?v=2026-12-03d">
 </head>
 <body>
 <header class="app-header">
@@ -99,9 +99,13 @@
              onclick="openContrastPicker()"
              onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openContrastPicker();}">
     </div>
+    <label class="field f-gray"><span>Лікар</span>
+      <input type="text" name="doctor" list="doctorList" placeholder="Хто заповнив протокол" autocomplete="off"><datalist id="doctorList"></datalist></label>
+    <label class="field f-gray"><span>Протокол створено</span>
+      <input type="datetime-local" name="protocolCreated"></label>
     <div id="pendingProtocol" class="pending-protocol hidden"></div>
     <div class="form-actions">
-      <p class="hint">Поля зі стрілкою відкривають список вибору. Усі поля, крім породи й ваги, обов'язкові.</p>
+      <p class="hint">Поля зі стрілкою відкривають список вибору. Усі поля, крім породи, ваги, лікаря й часу створення протоколу, обов'язкові.</p>
       <span class="form-buttons">
         <button type="button" id="cancelEditBtn" class="hidden">Скасувати</button>
         <button type="submit" id="studySubmitBtn">Додати дослідження</button>
@@ -110,11 +114,26 @@
   </form>
 </section>
 
+<section id="stats-section">
+  <div class="st-head">
+    <h2>📊 Статистика</h2>
+    <div class="st-periods" id="statsPeriods">
+      <button type="button" data-p="month">Місяць</button><button type="button" data-p="3m">3 міс</button><button type="button" data-p="year">Рік</button><button type="button" data-p="all">Усе</button><button type="button" data-p="custom">📅 Свій період</button>
+      <span class="st-custom" id="statsCustom" hidden><input type="date" id="statsFrom" aria-label="Від"> – <input type="date" id="statsTo" aria-label="До"></span>
+      <span class="st-range" id="statsRange"></span>
+    </div>
+  </div>
+  <div class="st-kpis" id="statsTiles"></div>
+  <button type="button" class="st-collapse" id="statsCollapse" aria-expanded="false">▾ Детальна статистика</button>
+  <div id="statsDetails" hidden></div>
+</section>
+
 <section id="study-list-section">
   <div class="section-head">
     <h2>Список досліджень</h2>
-    <p id="resultCount"></p>
+    <span class="head-right"><p id="resultCount"></p><button id="trashBtn" type="button" class="small" title="Видалені дослідження — можна відновити протягом 30 днів">🗑 Кошик</button></span>
   </div>
+  <div id="idGapBanner" class="idgap" hidden></div>
   <div class="search-box">
     <div class="search-wrap"><input type="text" id="searchInput" placeholder="Пошук за всіма даними…" aria-label="Пошук за всіма даними"></div>
     <select id="speciesFilter" aria-label="Фільтр за видом">
@@ -236,12 +255,13 @@
   </div>
 </div>
 
-<script src="js/dictionary.js?v=2026-12-03a"></script>
-<script src="js/core.js?v=2026-12-03a"></script>
-<script src="js/studies-view.js?v=2026-12-03a"></script>
-<script src="js/pickers.js?v=2026-12-03a"></script>
-<script src="js/gemini.js?v=2026-12-03a"></script>
-<script src="js/protocol-import.js?v=2026-12-03a"></script>
-<script src="js/app.js?v=2026-12-03a"></script>
+<script src="js/dictionary.js?v=2026-12-03d"></script>
+<script src="js/core.js?v=2026-12-03d"></script>
+<script src="js/studies-view.js?v=2026-12-03d"></script>
+<script src="js/stats.js?v=2026-12-03d"></script>
+<script src="js/pickers.js?v=2026-12-03d"></script>
+<script src="js/gemini.js?v=2026-12-03d"></script>
+<script src="js/protocol-import.js?v=2026-12-03d"></script>
+<script src="js/app.js?v=2026-12-03d"></script>
 </body>
 </html>

@@ -127,15 +127,61 @@ function restoreStudyDraft() {
 }
 function clearStudyDraft() { try { localStorage.removeItem(STUDY_DRAFT_KEY); } catch (e) {} }
 
+/* ── 🗑 Кошик ─────────────────────────────────────────────────────────────
+   Видалене дослідження не зникає, а отримує deletedAt і лежить у кошику 30 днів (синхронізується як звичайна
+   зміна, тож відновити можна з будь-якого комп'ютера; файл протоколу на Диску лишається). Через 30 днів —
+   видаляється остаточно (тоді й з Google, і файл протоколу). Усе, що працює з дослідженнями, бачить лише studies. */
+var trash = [];
+var TRASH_DAYS = 30;
+function trashDaysLeft(s) {
+  var t = Date.parse(s.deletedAt || '');
+  if (isNaN(t)) return TRASH_DAYS;
+  return Math.max(0, Math.ceil((t + TRASH_DAYS * 864e5 - Date.now()) / 864e5));
+}
+function purgeTrash() {
+  var before = trash.length;
+  trash = trash.filter(function(s) { return trashDaysLeft(s) > 0; });
+  return trash.length !== before;
+}
+function findTrashed(id) { for (var i = 0; i < trash.length; i++) if (trash[i].id === id) return trash[i]; return null; }
+function idTaken(id) { return studies.some(function(s) { return s.id === id; }) ? 'active' : findTrashed(id) ? 'trash' : ''; }
+function moveToTrash(id) {
+  var st = findStudyById(id);
+  if (!st) return null;
+  st.deletedAt = new Date().toISOString();
+  studies = studies.filter(function(s) { return s !== st; });
+  trash.push(st);
+  saveStudies();
+  return st;
+}
+function restoreFromTrash(id) {
+  var st = findTrashed(id);
+  if (!st || findStudyById(id)) return false;
+  delete st.deletedAt;
+  trash = trash.filter(function(s) { return s !== st; });
+  studies.push(st);
+  saveStudies();
+  return true;
+}
+function deleteForever(id) {
+  var before = trash.length;
+  trash = trash.filter(function(s) { return s.id !== id; });
+  if (trash.length !== before) saveStudies();
+  return trash.length !== before;
+}
+
 function loadStudies() {
-  studies = CTStore.get('studies');
-  if (!Array.isArray(studies)) studies = [];
+  var all = CTStore.get('studies');
+  if (!Array.isArray(all)) all = [];
+  studies = all.filter(function(s) { return s && !s.deletedAt; });
+  trash = all.filter(function(s) { return s && s.deletedAt; });
+  var purged = purgeTrash();
   studies.forEach(function(s) {
     if (!Array.isArray(s.bodyParts)) { s.bodyParts = s.bodyPart ? [s.bodyPart] : []; delete s.bodyPart; }
     if (typeof s.conclusion !== 'string') s.conclusion = '';
     if (!('protocolFile' in s)) s.protocolFile = null;
   });
-  if (ensureStudySeq()) CTStore.set('studies', studies);   // піде в Google як зміна при «Зберегти»
+  if (ensureStudySeq() || purged) CTStore.set('studies', studies.concat(trash));   // піде в Google як зміна при «Зберегти»
 }
 /* ── Порядковий № дослідження ─────────────────────────────────────────────
    Замість ID для всього, що стосується Gemini (кеш протоколів, звіти, текст висновку).
@@ -149,7 +195,7 @@ function seqOrder(a, b) {
 }
 function maxStudySeq() {
   var m = 0;
-  studies.forEach(function(s) { var n = +s.seq; if (n > m) m = n; });
+  studies.concat(trash).forEach(function(s) { var n = +s.seq; if (n > m) m = n; });
   return Math.max(m, +(localStorage.getItem('ctjournal_seq_max') || 0) || 0);
 }
 function ensureStudySeq() {
@@ -175,7 +221,7 @@ function seqForId(id) {
    Помилки запису (напр. диск заповнено) показує обробник CTStore.onError у app.js. */
 function saveStudies() {
   ensureStudySeq();
-  CTStore.set('studies', studies);
+  CTStore.set('studies', studies.concat(trash));
   if (window.CTSync) window.CTSync.noteLocal();
   return true;
 }
@@ -191,7 +237,7 @@ function studyMatchesFilters(study) {
   if (filterContrast === 'without' && study.withContrast) return false;
   if (!searchQuery) return true;
   var q = searchQuery.toLowerCase();
-  var all = [study.id, study.seq ? '№' + study.seq + ' № ' + study.seq : '', study.date, study.patientName, study.species, study.breed, study.age, study.weight, study.sex, study.owner,
+  var all = [study.id, study.seq ? '№' + study.seq + ' № ' + study.seq : '', study.date, study.patientName, study.species, study.breed, study.age, study.weight, study.sex, study.owner, study.doctor,
     (study.bodyParts || []).join(' '), study.contrastType || '', study.conclusion || ''].filter(Boolean).join(' ').toLowerCase();
   if (all.indexOf(q) !== -1) return true;
   if (Array.isArray(study.pathologies)) {
@@ -319,4 +365,40 @@ function dateGap(from, to) {
   if (m) p.push(m + ' міс');
   if (d || !p.length) p.push(d + ' дн');
   return p.join(' ');
+}
+
+/* ── Перевірка ID: пропуски серед 10 найближчих досліджень ────────────────
+   ID розбивається на префікс і число в кінці («33564732-2393» → «33564732-» + 2393). Серед досліджень з тим самим
+   префіксом (і в кошику теж) беремо 10 найближчих за номером; номери між ними, яких немає в журналі, — можливі
+   пропуски. Якщо таких понад 10 — нумерація, мабуть, не суцільна, і нічого не показуємо. Якщо найближчий
+   номер далі, ніж за 50, — можлива помилка в ID. Номери, про які сказали «не нагадувати», — в localStorage. */
+var IDGAP_IGNORE_KEY = 'ctjournal_idgap_ignore';
+var lastIdGap = null;
+function idParts(id) { var m = /^(.*?)(\d+)$/.exec(String(id || '').trim()); return m ? { pre: m[1], n: parseInt(m[2], 10), w: m[2].length } : null; }
+function idGapIgnored() { try { return JSON.parse(localStorage.getItem(IDGAP_IGNORE_KEY) || '[]') || []; } catch (e) { return []; } }
+function ignoreIdGaps(ids) {
+  var cur = idGapIgnored();
+  ids.forEach(function(x) { if (cur.indexOf(x) === -1) cur.push(x); });
+  try { localStorage.setItem(IDGAP_IGNORE_KEY, JSON.stringify(cur.slice(-2000))); } catch (e) {}
+}
+function checkIdGaps(id) {
+  var p = idParts(id);
+  if (!p) return null;
+  var pad = /^0/.test(String(id).trim().slice(p.pre.length));
+  var fmt = function(n) { var s = String(n); while (pad && s.length < p.w) s = '0' + s; return p.pre + s; };
+  var others = studies.concat(trash).map(function(s) { return s.id === id ? null : idParts(s.id); })
+    .filter(function(q) { return q && q.pre === p.pre; });
+  if (!others.length) return null;
+  var present = {};
+  others.forEach(function(q) { present[q.n] = 1; });
+  var near = others.map(function(q) { return q.n; }).filter(function(n, i, a) { return a.indexOf(n) === i; })
+    .sort(function(a, b) { return Math.abs(a - p.n) - Math.abs(b - p.n) || a - b; }).slice(0, 10);
+  var res = { id: id, missing: [], far: null };
+  if (Math.abs(near[0] - p.n) > 50) { res.far = fmt(near[0]); return res; }
+  var lo = Math.min.apply(null, near.concat([p.n])), hi = Math.max.apply(null, near.concat([p.n]));
+  var ign = idGapIgnored(), miss = [];
+  for (var k = lo + 1; k < hi && miss.length <= 10; k++) if (!present[k] && k !== p.n) miss.push(fmt(k));
+  if (miss.length > 10) return res;
+  res.missing = miss.filter(function(x) { return ign.indexOf(x) === -1; });
+  return res;
 }

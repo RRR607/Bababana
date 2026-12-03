@@ -844,6 +844,13 @@ function promptTestReport(rows, tot) {
       '- пропустив Gemini: ' + (r.cmp.missing.join('; ') || '—'),
       '- зайве в Gemini: ' + (r.cmp.extra.join('; ') || '—'), '');
   });
+  var hist = promptHistoryList().slice(0, 20);
+  if (hist.length) {
+    out.push('## Історія тестів (останні ' + hist.length + ')', '| Дата | Версія | Промт | Досл. | Повний збіг | Знайдено, % | Зайве, % |', '|---|---|---|---|---|---|---|');
+    hist.forEach(function(r) { out.push('| ' + String(r.at).slice(0, 16).replace('T', ' ') + ' | ' + (r.version || '') + ' | ' + (r.prompt || '') + ' | ' + r.n + ' | ' + r.exact + ' | ' + r.recall + ' | ' + r.extra + ' |'); });
+    out.push('');
+  }
+  out.push('Промт цього тесту: ' + geminiPromptId(), '');
   out.push('## Системна інструкція', '```', GEMINI_RULES.trim(), '```', '',
            '## Довідник (' + DIAGNOSIS_LIST.length + ' назв)', DIAGNOSIS_LIST.join('; '), '');
   return { name: 'gemini-test-' + now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()) + '-' + pad(now.getHours()) + pad(now.getMinutes()) + '.md',
@@ -856,6 +863,41 @@ function downloadTextFile(name, text) {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(function() { URL.revokeObjectURL(url); }, 4000);
 }
+/* ── Історія тестів промту ── */
+function siteVersion() {
+  var el = document.querySelector('script[src*="gemini.js"]');
+  return (el && el.getAttribute('src').split('v=')[1]) || '—';
+}
+function geminiPromptId() {
+  try { return window.CTSync && CTSync.protoKey ? CTSync.protoKey(geminiSystemPrompt()).replace(/^#/, '').slice(0, 6) : ''; } catch (e) { return ''; }
+}
+function promptTestPercents(tot) {
+  return { recall: tot.doctor ? Math.round(100 * tot.match / tot.doctor) : 0, extra: tot.ai ? 100 - Math.round(100 * tot.match / tot.ai) : 0 };
+}
+function promptHistoryList() {
+  var h = window.CTSync && CTSync.promptTestHistory ? CTSync.promptTestHistory() : [];
+  return h.slice().sort(function(a, b) { return String(b.at).localeCompare(String(a.at)); });
+}
+function promptHistoryHtml() {
+  var h = promptHistoryList().slice(0, 12);
+  if (!h.length) return '<p class="ui-hint">Історії ще немає — вона з\'явиться після першого тесту.</p>';
+  var delta = function(cur, prev, better) {
+    if (prev === undefined || prev === null || cur === prev) return '';
+    var up = cur > prev, good = better === 'up' ? up : !up;
+    return ' <span class="pt-d ' + (good ? 'good' : 'bad') + '">' + (up ? '▲' : '▼') + Math.abs(cur - prev) + '</span>';
+  };
+  return '<table class="pt-hist"><thead><tr><th>Дата</th><th>Версія</th><th>Промт</th><th>Досл.</th><th>Повний збіг</th><th>Знайдено</th><th>Зайве</th></tr></thead><tbody>' +
+    h.map(function(r, i) {
+      var p = h[i + 1], d = new Date(r.at);
+      var ex = r.n ? Math.round(100 * r.exact / r.n) : 0, exP = p && p.n ? Math.round(100 * p.exact / p.n) : undefined;
+      return '<tr' + (i === 0 ? ' class="last"' : '') + '><td>' + (isNaN(d) ? '—' : d.toLocaleDateString('uk-UA') + ' ' + d.toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' })) + '</td>' +
+        '<td>' + escapeHtml(r.version || '—') + '</td><td><code' + (p && p.prompt !== r.prompt ? ' class="changed" title="Промт змінився порівняно з попереднім тестом"' : '') + '>' + escapeHtml(r.prompt || '—') + '</code></td>' +
+        '<td>' + r.n + (r.errors ? ' <span class="pt-d bad" title="Помилок">!' + r.errors + '</span>' : '') + '</td>' +
+        '<td>' + r.exact + ' з ' + r.n + ' (' + ex + '%)' + delta(ex, exP, 'up') + '</td>' +
+        '<td>' + r.recall + '%' + delta(r.recall, p && p.recall, 'up') + '</td>' +
+        '<td>' + r.extra + '%' + delta(r.extra, p && p.extra, 'down') + '</td></tr>';
+    }).join('') + '</tbody></table>';
+}
 function openPromptTest() {
   if (!geminiReady()) { openGeminiSettings(); return; }
   var all = promptTestCandidates();
@@ -867,7 +909,8 @@ function openPromptTest() {
       ? '<label class="field"><span>Скільки досліджень перевірити (є ' + all.length + ')</span><input type="number" id="ptN" min="1" max="' + Math.min(20, all.length) + '" value="' + Math.min(5, all.length) + '"></label>' +
         '<p class="ui-hint">Кожне дослідження — один запит до Gemini з денного ліміту.</p>'
       : '<p class="ui-err">Немає досліджень із протоколом DOCX і збереженими діагнозами — тестувати нема на чому.</p>') +
-    '<div id="ptSummary" class="pt-summary" hidden></div><div id="ptOut" class="pt-out"></div></div>' +
+    '<div id="ptSummary" class="pt-summary" hidden></div><div id="ptOut" class="pt-out"></div>' +
+    '<details class="pt-hist-box" open><summary>📈 Історія тестів</summary><div id="ptHist">' + promptHistoryHtml() + '</div></details></div>' +
     '<div class="ms-footer" style="gap:8px;justify-content:flex-end">' +
     (all.length ? '<button type="button" id="ptSave" disabled title="Звіт у файлі .md — без кличок, власників і ID">💾 Зберегти звіт</button>' : '') +
     '<button type="button" class="ui-cancel">Закрити</button>' +
@@ -939,6 +982,13 @@ function openPromptTest() {
       $('ptSave').disabled = false;
     }
     running = false;
+    if (tot.done > tot.err && window.CTSync && CTSync.promptTestSave) {
+      var models = report.rows.map(function(r) { return r.model; }).filter(Boolean).filter(function(m, i, a) { return a.indexOf(m) === i; });
+      var pp = promptTestPercents(tot);
+      CTSync.promptTestSave({ version: siteVersion(), prompt: geminiPromptId(), models: models.join(', '), n: tot.done, exact: tot.exact,
+                              recall: pp.recall, extra: pp.extra, errors: tot.err });
+      var hb = $('ptHist'); if (hb) hb.innerHTML = promptHistoryHtml();
+    }
     if (ov.parentNode) { $('ptRun').disabled = false; $('ptN').disabled = false; $('ptRun').textContent = 'Запустити ще раз'; }
     updateGeminiBtn && updateGeminiBtn();
   };

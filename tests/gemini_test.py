@@ -322,6 +322,15 @@ async def main():
                     and "## Системна інструкція" in rep and "ПРАВИЛА" in rep and "Тварина: Кішка, 12 років" in rep, rep[:400])
             T.check("звіт тесту: без кличок, власників, ID", "Мурка" not in rep and "Барон" not in rep and "33564732" not in rep and "CT-0500" not in rep
                     and "Петренко" not in rep)
+            h1 = await pg.evaluate("CTSync.promptTestHistory()")
+            T.check("історія тестів: запис із версією, хешем промту, моделлю й відсотками",
+                    len(h1) == 1 and h1[0]["n"] == len(cand) and h1[0]["prompt"] == await pg.evaluate("geminiPromptId()") and len(h1[0]["prompt"]) == 6
+                    and h1[0]["models"].startswith("gemini-") and h1[0]["version"].startswith("20") and await pg.locator(".pt-hist tbody tr").count() == 1, h1)
+            T.check("звіт містить історію тестів", "## Історія тестів (останні 1)" in rep and "Промт цього тесту: " in rep)
+            await pg.click("#ptRun")
+            await pg.wait_for_function("CTSync.promptTestHistory().length === 2", timeout=20000); await pg.wait_for_timeout(300)
+            T.check("другий тест — два рядки в історії, новий зверху", await pg.locator(".pt-hist tbody tr").count() == 2 and await pg.locator(".pt-hist tr.last").count() == 1)
+            await pg.screenshot(path="/tmp/pt_hist.png")
             await pg.click(".pt-dialog .ui-cancel")
             T.check("без помилок JS", not errs, errs)
     finally:

@@ -179,7 +179,7 @@ async def main():
             st = mock_state(); tabs = st["sheets"][ss_id]; mt = st["meta"][ss_id]
             T_ = tabs["Дослідження"]
             check("«Дослідження»: рядок тварини + діагнози під ним",
-                  T_[1][0] == "CT-0101" and T_[1][11] == "▸ 2 діагнози: Новоутворення печінки, Метастазування в легені" and len(T_[0]) == 16 and "№" not in T_[0] and "Категорія" not in T_[0]
+                  T_[1][0] == "CT-0101" and T_[1][11] == "▸ 2 діагнози: Новоутворення печінки, Метастазування в легені" and len(T_[0]) == 18 and T_[0][16:] == ["Лікар", "Протокол створено"] and "№" not in T_[0] and "Категорія" not in T_[0]
                   and T_[2][:11] == [""] * 11 and T_[2][11] == "• Новоутворення печінки" and T_[2][12] == "права частка" and T_[3][11] == "• Метастазування в легені", T_[:4])
             check("діагнози згорнуті в групу", mt["Дослідження"]["groups"] == [{"range": {"dimension": "ROWS", "startIndex": 2, "endIndex": 4}, "depth": 1, "collapsed": True}], mt["Дослідження"]["groups"])
             D_ = tabs["Діагнози"]
@@ -309,6 +309,28 @@ async def main():
             check("видалення прибирає рядок зі списку", "CT-0102" not in await rows(pb))
             await save(pb); await save(pa)
             check("видалення дійшло до іншого ПК", "CT-0102" not in await rows(pa), await rows(pa))
+            # ── 🗑 кошик: синхронізується, відновлюється, через 30 днів — остаточно ──
+            check("видалене лежить у кошику на обох ПК", await pa.evaluate("trash.map(s=>s.id)") == ["CT-0102"] and await pb.evaluate("trash.map(s=>s.id)") == ["CT-0102"]
+                  and "Кошик · 1" in await pa.inner_text("#trashBtn"))
+            T_ = next(iter(mock_state()["sheets"].values()))["Дослідження"]
+            check("у кошику — не в аркуші «Дослідження»", all(r[0] != "CT-0102" for r in T_))
+            await pa.click("#trashBtn"); await pa.wait_for_selector(".trash-dialog")
+            check("вікно кошика: рядок і «ще 30 днів»", "CT-0102" in await pa.inner_text(".trash-dialog") and "ще 30 днів" in await pa.inner_text(".trash-dialog"))
+            await pa.click(".trash-dialog tr[data-id='CT-0102'] .tr-restore"); await pa.wait_for_timeout(200)
+            await pa.click(".trash-dialog .ui-cancel")
+            check("відновлено в списку ПК-А", "CT-0102" in await rows(pa) and await pa.evaluate("trash.length") == 0)
+            await save(pa); await save(pb)
+            check("відновлення дійшло до ПК-Б", "CT-0102" in await rows(pb) and await pb.evaluate("trash.length") == 0)
+            await pb.click("#studiesTable tbody tr[data-id='CT-0102'] .delete-study")
+            await pb.locator(".ui-dialog input").fill("2508"); await pb.click(".ui-dialog .ui-ok"); await pb.wait_for_timeout(300)
+            await pb.evaluate("trash[0].deletedAt = new Date(Date.now() - 31*864e5).toISOString()")
+            await pb.click("#trashBtn"); await pb.wait_for_selector(".trash-dialog")
+            check("через 30 днів — зникає з кошика", "Кошик порожній" in await pb.inner_text(".trash-dialog"))
+            await pb.click(".trash-dialog .ui-cancel")
+            await save(pb); await save(pa)
+            check("остаточне видалення дійшло до ПК-А", "CT-0102" not in await rows(pa) and await pa.evaluate("trash.length") == 0)
+            await fill_study(pa, "CT-0102", "Знову", "2026-11-25")
+            check("ID звільнився після остаточного видалення", "CT-0102" in await rows(pa))
 
             # ── без «Зберегти» до Google нічого не йде ──────────────────
             n0 = len(mock_state()["calls"])
@@ -355,6 +377,16 @@ async def main():
             lb2 = await pb.evaluate("CTSync.learnLog().filter(e=>e.key==='#lk').length")
             check("повторна синхронізація не дублює події", lb2 == 2, lb2)
 
+            # ── аркуш «Тести промту» ──
+            await pa.evaluate("CTSync.promptTestSave({version:'2026-12-03b', prompt:'a1b2c3', models:'gemini-3.8-flash', n:10, exact:7, recall:88, extra:9, errors:0})")
+            await pa.wait_for_timeout(800)
+            ttab = next(iter(mock_state()["sheets"].values())).get("Тести промту", [])
+            check("аркуш «Тести промту»: заголовок і рядок", len(ttab) == 2 and ttab[0][:9] == ["Час", "Версія сайту", "Промт", "Моделі", "Досліджень", "Повний збіг", "Знайдено, %", "Зайве, %", "Помилок"]
+                  and ttab[1][1:9] == ["2026-12-03b", "a1b2c3", "gemini-3.8-flash", 10, 7, 88, 9, 0], ttab)
+            await save(pb)
+            th = await pb.evaluate("CTSync.promptTestHistory().map(r=>[r.prompt, r.n, r.recall])")
+            check("ПК-Б отримав історію тестів", th == [["a1b2c3", 10, 88]], th)
+
             # ── спільний лічильник Gemini: аркуш «Gemini» ──
             ev = "(n)=>{for(let i=0;i<n;i++) CTSync.geminiEvent({kind:'ok', model:'gemini-3.8-flash', tokens:1200, day: geminiDayKey()})}"
             await pa.evaluate(ev, 2)
@@ -393,7 +425,7 @@ async def main():
             pa2.on("pageerror", lambda e: errors.append(str(e)))
             await pa2.goto(ORIGIN + "/"); await pa2.wait_for_timeout(600)
             check("нова вкладка: дані зі сховища браузера, вікна налаштування немає",
-                  sorted(await rows(pa2)) == ["CT-0101", "CT-0103", "CT-0104"] and await pa2.locator("#ctSetup").count() == 0)
+                  sorted(await rows(pa2)) == ["CT-0101", "CT-0102", "CT-0103", "CT-0104"] and await pa2.locator("#ctSetup").count() == 0)
             await save(pa2)
             check("нова вкладка: «Зберегти» без повторного входу", not await pa2.evaluate("window.__tokenRequests"))
             await pa.wait_for_timeout(200)
