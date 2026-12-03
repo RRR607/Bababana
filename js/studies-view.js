@@ -22,7 +22,15 @@ function renderStudiesTable() {
     th.querySelector('.sort-ind').textContent = on ? (studySort.dir > 0 ? '▲' : '▼') : '↕';
   });
   var rc = document.getElementById('resultCount');
-  if (rc) rc.textContent = 'Знайдено: ' + filtered.length + ' з ' + studies.length;
+  if (rc) {
+    rc.textContent = 'Знайдено: ' + filtered.length + ' з ' + studies.length;
+    if (filterPatient) {
+      var who = studies.filter(function(s) { return patientKeyOf(s) === filterPatient; })[0];
+      rc.insertAdjacentHTML('beforeend', ' <span class="patient-filter">🕘 Пацієнт: ' + escapeHtml(who ? [who.patientName, who.species, who.owner].filter(Boolean).join(' · ') : '—') +
+        ' <button type="button" class="patient-filter-x" title="Показати всі дослідження">✕</button></span>');
+    }
+  }
+  var pcount = patientCounts();
   filtered.forEach(function(study) {
     var tr = document.createElement('tr');
     if (study.id === selectedStudyId) tr.classList.add('selected');
@@ -43,7 +51,8 @@ function renderStudiesTable() {
     tr.innerHTML =
       '<td class="id-cell">' + highlight(study.id, searchQuery) + fileIcon + '</td>' +
       '<td>' + highlight(study.date || '', searchQuery) + '</td>' +
-      '<td>' + highlight(study.patientName || '', searchQuery) + '</td>' +
+      '<td>' + highlight(study.patientName || '', searchQuery) +
+        (pcount[patientKeyOf(study)] > 1 ? ' <span class="name-hist" title="Досліджень цього пацієнта: ' + pcount[patientKeyOf(study)] + '">🕘 ' + pcount[patientKeyOf(study)] + '</span>' : '') + '</td>' +
       '<td>' + highlight(study.species || '', searchQuery) + '</td>' +
       '<td>' + highlight(study.breed || '', searchQuery) + '</td>' +
       '<td>' + highlight(study.age || '', searchQuery) + '</td>' +
@@ -88,7 +97,7 @@ function renderDetailInner() {
     '<div class="grp grp-owner"><div class="grp-h">👤 Власник і дата</div><div class="grp-kv">' +
       kv('Власник', e(study.owner)) + kv('Дата', e(study.date)) + '</div></div>' +
     '<div class="grp grp-study"><div class="grp-h">🩻 Дослідження</div><div class="grp-kv">' +
-      kv('Ділянки тіла', parts) + kv('Контраст', contrast) + '</div></div>';
+      kv('Ділянки тіла', parts) + kv('Контраст', contrast) + '</div></div>' + patientHistoryHtml(study);
   var n = (study.pathologies || []).length;
   var dxTitle = document.getElementById('dxGroupTitle');
   if (dxTitle) dxTitle.textContent = '🩺 Діагнози / знахідки · ' + n;
@@ -226,4 +235,56 @@ async function removeProtocolFile() {
   saveStudies();
   renderDetail();
   renderStudiesTable();
+}
+
+/* ── 🕘 Історія пацієнта (у деталях) ─────────────────────────────────────── */
+function plural(n, one, few, many) {
+  var a = Math.abs(n) % 100, b = a % 10;
+  return a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many;
+}
+function fmtDateUa(d) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || ''));
+  return m ? m[3] + '.' + m[2] + '.' + m[1] : escapeHtml(d || '—');
+}
+function patientHistoryHtml(study) {
+  var hist = patientHistory(study), maybe = patientMaybeSame(study);
+  if (hist.length < 2 && !maybe.length) return '';
+  var dkey = function(x) { return String(x || '').trim().toLowerCase(); };
+  var h = '<div class="grp grp-history" id="patientHistory"><div class="grp-h">🕘 Історія пацієнта · ' + hist.length + ' ' + plural(hist.length, 'дослідження', 'дослідження', 'досліджень') +
+    '<span class="hist-sub">' + escapeHtml([study.patientName, study.species, study.owner].filter(Boolean).join(' · ')) + '</span></div>';
+  if (hist.length > 1) {
+    var old = hist[hist.length - 1], neu = hist[0], trend = [];
+    var span = dateGap(old.date, neu.date);
+    if (span) trend.push('Під наглядом <b>' + span + '</b>');
+    var w = hist.slice().reverse().map(function(s) { return String(s.weight || '').trim().replace(',', '.'); }).filter(function(x) { return x && !isNaN(+x); });
+    if (w.length > 1) trend.push('вага ' + w.slice(0, -1).map(escapeHtml).join(' → ') + ' → <b>' + escapeHtml(w[w.length - 1]) + ' кг</b>');
+    var nc = hist.filter(function(s) { return s.withContrast; }).length;
+    trend.push('з контрастом: ' + nc + ' з ' + hist.length);
+    h += '<div class="hist-trend">' + trend.join(' · ') +
+      ' <button type="button" class="small hist-filter" data-key="' + escapeHtml(patientKeyOf(study)) + '">🔎 Показати всі в списку</button></div><ul class="hist">';
+    hist.forEach(function(s, i) {
+      var prev = hist[i + 1];
+      var prevDx = prev ? (prev.pathologies || []).map(function(p) { return dkey(p.diagnosis); }) : null;
+      var gap = prev ? dateGap(prev.date, s.date) : '';
+      var dx = (s.pathologies || []).filter(function(p) { return p && p.diagnosis; }).map(function(p) {
+        var isNew = prevDx && prevDx.indexOf(dkey(p.diagnosis)) === -1;
+        return '<span' + (isNew ? ' class="new" title="Нове порівняно з попереднім дослідженням">● ' : '>') + escapeHtml(p.diagnosis) + '</span>';
+      }).join('');
+      h += '<li' + (s === study ? ' class="cur"' : '') + '><div class="h-top"><span class="h-date">' + fmtDateUa(s.date) + '</span>' +
+        (s === study ? '<span class="h-id-cur">' + escapeHtml(s.id) + '</span><span class="h-cur">поточне</span>'
+                     : '<a href="#" class="h-id" data-goto="' + escapeHtml(s.id) + '" title="Відкрити це дослідження">' + escapeHtml(s.id) + '</a>') +
+        '<span class="h-gap">' + (prev ? (gap ? '+' + gap : '') : 'перше') + '</span>' +
+        (s.withContrast ? '<span class="h-c">контраст</span>' : '') + '</div>' +
+        ((s.bodyParts || []).length ? '<div class="h-parts">' + s.bodyParts.map(escapeHtml).join(' · ') + '</div>' : '') +
+        '<div class="h-dx">' + (dx || '<em>без діагнозів</em>') + '</div></li>';
+    });
+    h += '</ul>';
+  }
+  maybe.forEach(function(s) {
+    h += '<div class="hist-maybe">❓ Можливо, та сама тварина: <b>' + escapeHtml(s.patientName || '') + '</b> · ' + escapeHtml(s.owner || '') +
+      ' · ' + fmtDateUa(s.date) + ' · <a href="#" class="h-id" data-goto="' + escapeHtml(s.id) + '">' + escapeHtml(s.id) + '</a>' +
+      '<button type="button" class="small hist-yes" data-other="' + escapeHtml(s.id) + '">✓ Так, той самий</button>' +
+      '<button type="button" class="small hist-no" data-other="' + escapeHtml(s.id) + '">✗ Ні</button></div>';
+  });
+  return h + '</div>';
 }

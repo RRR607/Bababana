@@ -61,9 +61,12 @@ function addStudy(e) {
   var ai = pendingAi;
   setPendingProtocol(null);
   if (ai) {
-    if (ai.status === 'done') rememberDoctorChoice(ai.key, newStudy.seq, ai.model, ai.original, ai.items || []);
+    if (ai.status === 'done') {
+      rememberDoctorChoice(ai.key, newStudy.seq, ai.model, ai.original, ai.items || []);
+      learnReview(newStudy, { key: ai.key, model: ai.model, cached: ai.cached }, ai.text, ai.meta, ai.original || [], ai.items || [], []);
+    }
     if (ai.status === 'done' && ai.items && ai.items.length) {
-      var na = addPathologiesToStudy(newStudy, ai.items, ai.model);
+      var na = addPathologiesToStudy(newStudy, ai.items, ai.model, ai.key);
       saveStudies();
       notify('Gemini: додано діагнозів до ' + newStudy.id + ': ' + na);
     } else if (ai.status === 'loading') ai.targetId = newStudy.id; // додамо, коли Gemini відповість
@@ -99,13 +102,15 @@ function commitPendingDiagnoses() {
   if (!st.pathologies) st.pathologies = [];
   var n = 0;
   selectedDiagnoses.forEach(function(d) {
-    st.pathologies.push({
+    var p = {
       id: Date.now().toString(36) + Math.random().toString(36).substr(2, 5),
       shortId: 'D-' + (st.pathologies.length + 1),
       diagnosis: d,
       location: location,
       notes: notes
-    });
+    };
+    st.pathologies.push(p);
+    learnLater(st, 'додано лікарем', p);
     n++;
   });
   saveStudies();
@@ -146,6 +151,7 @@ async function deletePathology(studyId, pid) {
   var st = null;
   for (var i = 0; i < studies.length; i++) if (studies[i].id === studyId) { st = studies[i]; break; }
   if (!st || !st.pathologies) return;
+  st.pathologies.forEach(function(p) { if (p.id === pid && p.source === 'gemini') learnLater(st, 'видалено лікарем', p); });
   st.pathologies = st.pathologies.filter(function(p) { return p.id !== pid; });
   st.pathologies.forEach(function(p, i) { p.shortId = 'D-' + (i + 1); });
   saveStudies();
@@ -292,6 +298,7 @@ function startApp() {
     var diagModal = document.getElementById('diagnosisModal');
     var diagOptions = document.getElementById('diagnosisOptions');
     var diagModalSearch = document.getElementById('diagnosisModalSearch');
+    document.getElementById('dxExportBtn').addEventListener('click', exportDiagnosesMd);
 
     if (diagModalSearch) {
       diagModalSearch.addEventListener('input', function() { renderDiagnosisOptions(diagModalSearch.value); });
@@ -444,12 +451,36 @@ function startApp() {
 
   var resetBtn = document.getElementById('resetFilters');
   if (resetBtn) resetBtn.addEventListener('click', function() {
+    filterPatient = '';
     searchQuery = filterSpecies = filterBreed = filterAge = filterOwner = filterBodyPart = filterContrast = '';
     ['searchInput','speciesFilter','breedFilter','ageFilter','ownerFilter','bodyPartFilter','contrastFilter'].forEach(function(id) {
       var el = document.getElementById(id);
       if (el) el.value = '';
     });
     renderStudiesTable();
+  });
+
+  // 🕘 Історія пацієнта: перехід до дослідження, «показати всі в списку», «той самий / ні»
+  var rcEl = document.getElementById('resultCount');
+  if (rcEl) rcEl.addEventListener('click', function(e) {
+    if (e.target.closest('.patient-filter-x')) { filterPatient = ''; renderStudiesTable(); }
+  });
+  var detEl = document.getElementById('studyDetails');
+  if (detEl) detEl.addEventListener('click', function(e) {
+    var go = e.target.closest('[data-goto]');
+    if (go) {
+      e.preventDefault();
+      selectStudy(go.dataset.goto);
+      var row = document.querySelector('#studiesTable tbody tr[data-id="' + CSS.escape(go.dataset.goto) + '"]');
+      if (row) row.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    var f = e.target.closest('.hist-filter');
+    if (f) { filterPatient = f.dataset.key; renderStudiesTable(); var t = document.getElementById('studiesTable'); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    var y = e.target.closest('.hist-yes');
+    if (y) { linkSamePatient(selectedStudyId, y.dataset.other); renderStudiesTable(); renderDetail(); notify('Дослідження ' + y.dataset.other + ' додано до історії пацієнта.'); return; }
+    var n = e.target.closest('.hist-no');
+    if (n) { rejectSamePatient(selectedStudyId, n.dataset.other); renderDetail(); }
   });
 
   var tbody = document.querySelector('#studiesTable tbody');

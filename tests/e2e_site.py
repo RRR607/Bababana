@@ -169,8 +169,8 @@ async def main():
             check("у черзі запис із посиланням на документ", len(log) == 2 and json.loads(log[1][4])["protocolFile"]["docId"] == doc[0], log[-1][:4])
             mt = st["meta"][ss_id]
             check("огляд: вага числом, дата як дата, посилання «Відкрити»",
-                  tabs["Дослідження"][1][6] == 12.5 and isinstance(tabs["Дослідження"][1][1], int) and tabs["Дослідження"][1][16] == "Відкрити"
-                  and mt["Дослідження"]["links"].get("1,16", "").startswith("https://docs.google.com/document/"), tabs["Дослідження"][1])
+                  tabs["Дослідження"][1][6] == 12.5 and isinstance(tabs["Дослідження"][1][1], int) and tabs["Дослідження"][1][15] == "Відкрити"
+                  and mt["Дослідження"]["links"].get("1,15", "").startswith("https://docs.google.com/document/"), tabs["Дослідження"][1])
             # ── діагнози: групи в «Дослідження», плоский «Діагнози», оформлення один раз ──
             await pa.evaluate("""(()=>{const s=studies.find(x=>x.id==='CT-0101'); s.pathologies=[
                {id:'a',shortId:'D-1',category:'Новоутворення',diagnosis:'Новоутворення печінки',location:'права частка',notes:'3 см'},
@@ -179,14 +179,14 @@ async def main():
             st = mock_state(); tabs = st["sheets"][ss_id]; mt = st["meta"][ss_id]
             T_ = tabs["Дослідження"]
             check("«Дослідження»: рядок тварини + діагнози під ним",
-                  T_[1][0] == "CT-0101" and T_[1][11] == "▸ 2 діагнози" and T_[1][12] == "Новоутворення, Метастазування"
-                  and T_[2][:11] == [""] * 11 and T_[2][11] == "• Новоутворення печінки" and T_[2][13] == "права частка" and T_[3][11] == "• Метастазування в легені", T_[:4])
+                  T_[1][0] == "CT-0101" and T_[1][11] == "▸ 2 діагнози: Новоутворення печінки, Метастазування в легені" and len(T_[0]) == 16 and "№" not in T_[0] and "Категорія" not in T_[0]
+                  and T_[2][:11] == [""] * 11 and T_[2][11] == "• Новоутворення печінки" and T_[2][12] == "права частка" and T_[3][11] == "• Метастазування в легені", T_[:4])
             check("діагнози згорнуті в групу", mt["Дослідження"]["groups"] == [{"range": {"dimension": "ROWS", "startIndex": 2, "endIndex": 4}, "depth": 1, "collapsed": True}], mt["Дослідження"]["groups"])
             D_ = tabs["Діагнози"]
-            check("«Діагнози» плоский з даними тварини", D_[0][7] == "Діагноз" and len(D_) == 3 and D_[1][:3] == ["CT-0101", T_[1][1], "Рекс"] and D_[2][7] == "Метастазування в легені" and D_[0][11] == "Джерело" and D_[1][11] == "Лікар", D_)
+            check("«Діагнози» плоский з даними тварини", D_[0][7] == "Діагноз" and len(D_) == 3 and D_[1][:3] == ["CT-0101", T_[1][1], "Рекс"] and D_[2][7] == "Метастазування в легені" and D_[0][10] == "Джерело" and "Категорія" not in D_[0] and D_[1][10] == "Лікар", D_)
             batches = st["batch"][ss_id]
             fmt = [b for b in batches if any("setBasicFilter" in r for r in b)]
-            check("оформлення (фільтр, кольори, захист) застосовано один раз", len(fmt) == 1 and any("addProtectedRange" in r for r in fmt[0]) and sum("addConditionalFormatRule" in r for r in fmt[0]) > 20, len(fmt))
+            check("оформлення (фільтр, кольори, захист) застосовано один раз", len(fmt) == 1 and any("addProtectedRange" in r for r in fmt[0]) and sum("addConditionalFormatRule" in r for r in fmt[0]) == 11 and any("frozenRowCount" in json.dumps(r) for r in fmt[0]), len(fmt))
             # користувач розгорнув групу — після наступного «Зберегти» вона лишається розгорнутою
             mt["Дослідження"]["groups"][0]["collapsed"] = False
             http(MOCK + "/_expand?ss=" + ss_id)
@@ -318,25 +318,42 @@ async def main():
             check("правки без «Зберегти» не звертаються до Google", not calls, calls)
 
             # ── кеш протоколів: аркуш «Кеш протоколів», спільний для комп'ютерів ──
-            await pa.evaluate("""CTSync.protoCachePut({key: CTSync.protoKey('Рецидивуючого абсцедування.\\nПанкреатиту.'), num: '2390', source: 'Gemini', model: 'gemini-3.8-flash',
+            await pa.evaluate("""CTSync.protoCachePut({key: CTSync.protoKey('Рецидивуючого абсцедування.\\nПанкреатиту.'), num: 7, source: 'Gemini', model: 'gemini-3.8-flash',
                 items: [{diagnosis: 'Абсцес', category: "М'які тканини", location: 'правий поперековий мʼяз', notes: 'рецидив'}, {diagnosis: 'Панкреатит', category: 'Черевна порожнина', location: '', notes: ''}]})""")
             await pa.wait_for_timeout(800)
             ptab = next(iter(mock_state()["sheets"].values())).get("Кеш протоколів", [])
             check("аркуш «Кеш протоколів» без «Комп'ютера»: час, номер, ключ, ким зроблено, модель, діагнози, дані",
-                  len(ptab) == 2 and ptab[0] == ["Час", "Номер протоколу", "Ключ висновку", "Ким зроблено", "Модель", "Діагнози", "Дані (JSON)"]
-                  and ptab[1][1] == "2390" and ptab[1][3] == "Gemini" and ptab[1][5] == "Абсцес (правий поперековий мʼяз); Панкреатит" and len(ptab[1]) == 7, ptab)
+                  len(ptab) == 2 and ptab[0] == ["Час", "№", "Ключ висновку", "Ким зроблено", "Модель", "Діагнози", "Дані (JSON)"]
+                  and ptab[1][1] == "7" and ptab[1][3] == "Gemini" and ptab[1][5] == "Абсцес (правий поперековий мʼяз); Панкреатит" and len(ptab[1]) == 7, ptab)
             hit = await pb.evaluate("CTSync.protoCacheRefresh().then(()=>{const h=CTSync.protoCacheGet(CTSync.protoKey('  рецидивуючого   абсцедування.\\nПАНКРЕАТИТУ. ')); return h && [h.num, h.source, h.items.map(i=>i.diagnosis)]})")
-            check("ПК-Б знаходить протокол у кеші таблиці (пробіли й регістр не важливі)", hit == ["2390", "Gemini", ["Абсцес", "Панкреатит"]], hit)
+            check("ПК-Б знаходить протокол у кеші таблиці (пробіли й регістр не важливі)", hit == ["7", "Gemini", ["Абсцес", "Панкреатит"]], hit)
             # стара розкладка (з «Комп'ютер») перетворюється один раз, і записи з неї читаються
             old = [["Час", "Комп'ютер", "Номер протоколу", "Ключ висновку", "Ким зроблено", "Модель", "Діагнози", "Дані (JSON)"],
-                   ["2026-11-29T10:00:00Z", "Mac · Chrome", "2111", "#oldkey", "Лікар", "gemini-3.6-flash", "Отит", json.dumps({"v": 1, "items": [{"diagnosis": "Отит", "category": "Голова та ЦНС", "location": "", "notes": ""}]}, ensure_ascii=False)]]
+                   ["2026-11-29T10:00:00Z", "Mac · Chrome", "CT-0101", "#oldkey", "Лікар", "gemini-3.6-flash", "Отит", json.dumps({"v": 1, "items": [{"diagnosis": "Отит", "category": "Голова та ЦНС", "location": "", "notes": ""}]}, ensure_ascii=False)]]
             ss_now = next(iter(mock_state()["sheets"]))
             http(MOCK + "/_set_rows?ss=" + ss_now + "&tab=" + urllib.parse.quote("Кеш протоколів"), data=json.dumps(old, ensure_ascii=False).encode(), method="POST")
+            seq101 = str(await pb.evaluate("studies.find(s=>s.id==='CT-0101').seq"))
             hit2 = await pb.evaluate("(()=>{const st=CTSync.state(); st.meta.pc={}; return CTSync.protoCacheRefresh().then(()=>{const h=CTSync.protoCacheGet('#oldkey'); return h && [h.num, h.source, h.items[0].diagnosis]})})()")
             ptab2 = next(iter(mock_state()["sheets"].values()))["Кеш протоколів"]
             check("стару розкладку перетворено: стовпець «Комп'ютер» прибрано, запис знайдено",
-                  hit2 == ["2111", "Лікар", "Отит"] and ptab2[0][:7] == ["Час", "Номер протоколу", "Ключ висновку", "Ким зроблено", "Модель", "Діагнози", "Дані (JSON)"]
-                  and ptab2[1][:3] == ["2026-11-29T10:00:00Z", "2111", "#oldkey"] and (len(ptab2[1]) == 7 or ptab2[1][7] == ""), [hit2, ptab2])
+                  seq101 not in ("", "None") and hit2 == [seq101, "Лікар", "Отит"] and ptab2[0][:7] == ["Час", "№", "Ключ висновку", "Ким зроблено", "Модель", "Діагнози", "Дані (JSON)"]
+                  and ptab2[1][:3] == ["2026-11-29T10:00:00Z", seq101, "#oldkey"] and (len(ptab2[1]) == 7 or ptab2[1][7] == "")
+                  and "CT-0101" not in json.dumps(ptab2, ensure_ascii=False), [hit2, ptab2])
+
+            # ── аркуш «Навчання»: рішення лікаря, спільні для комп'ютерів ──
+            await pa.evaluate("""CTSync.learnEvents([{num: 5, species: 'Собака', age: '3 р', event: 'прийнято', diagnosis: 'Отит', location: 'ліве вухо', model: 'gemini-3.8-flash', key: '#lk', text: 'Отит лівого вуха.'},
+                                                    {num: 5, species: 'Собака', age: '3 р', event: 'відхилено', diagnosis: 'Риніт', model: 'gemini-3.8-flash', key: '#lk'}])""")
+            await pa.wait_for_timeout(800)
+            ltab = next(iter(mock_state()["sheets"].values())).get("Навчання", [])
+            check("аркуш «Навчання»: заголовок і 2 рядки (записано у фоні)",
+                  len(ltab) == 3 and ltab[0] == ["Час", "№", "Вид", "Вік", "Подія", "Діагноз", "Локалізація", "Модель", "Ключ висновку", "Висновок", "ID"]
+                  and ltab[1][1:7] == ["5", "Собака", "3 р", "прийнято", "Отит", "ліве вухо"] and ltab[1][9] == "Отит лівого вуха." and ltab[2][4] == "відхилено", ltab)
+            await save(pb)
+            lb = await pb.evaluate("CTSync.learnLog().filter(e=>e.key==='#lk').map(e=>[e.num,e.event,e.diagnosis,e.text])")
+            check("ПК-Б отримав події навчання з таблиці", lb == [["5", "прийнято", "Отит", "Отит лівого вуха."], ["5", "відхилено", "Риніт", ""]], lb)
+            await save(pb)
+            lb2 = await pb.evaluate("CTSync.learnLog().filter(e=>e.key==='#lk').length")
+            check("повторна синхронізація не дублює події", lb2 == 2, lb2)
 
             # ── спільний лічильник Gemini: аркуш «Gemini» ──
             ev = "(n)=>{for(let i=0;i<n;i++) CTSync.geminiEvent({kind:'ok', model:'gemini-3.8-flash', tokens:1200, day: geminiDayKey()})}"

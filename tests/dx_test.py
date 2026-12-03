@@ -9,7 +9,7 @@ async def main():
     try:
         async with async_playwright() as p:
             b = await p.chromium.launch(channel="chrome")
-            ctx = await b.new_context(viewport={"width": 1366, "height": 900})
+            ctx = await b.new_context(viewport={"width": 1366, "height": 900}, accept_downloads=True)
             await ctx.route("https://accounts.google.com/**", lambda r: r.abort())
             pg = await ctx.new_page(); errs = []
             pg.on("pageerror", lambda e: errs.append(str(e)))
@@ -29,12 +29,12 @@ async def main():
             await pg.click("#ctSaveBtn"); await pg.wait_for_timeout(400)
             pth = await pg.evaluate("JSON.stringify(studies.find(s=>s.id==='CT-0201').pathologies.map(p=>[p.category,p.diagnosis,p.location,p.notes]))")
             T.check("«Зберегти» переносить діагнози в дослідження",
-                    json.loads(pth) == [["Інше", "Мій власний діагноз", "Ліва нирка", "Примітка 1"], ["Голова та ЦНС", "Гідроцефалія", "Ліва нирка", "Примітка 1"]], pth)
+                    json.loads(pth) == [[None, "Мій власний діагноз", "Ліва нирка", "Примітка 1"], [None, "Гідроцефалія", "Ліва нирка", "Примітка 1"]], pth)
             vals = await pg.evaluate("['diagnosisSearch'].map(i=>document.getElementById(i).value).concat([document.querySelector('[name=location]').value, document.querySelector('[name=notes]').value])")
             T.check("поля діагноз/локалізація/примітки очищено", vals == ["", "", ""], vals)
             if await pg.is_visible("#ctSetup"): await pg.click("#ctSetupSkip")
             await pg.click("#diagnosisSearch"); await pg.fill("#diagnosisModalSearch", "власний")
-            T.check("свій діагноз є у списку «Свої діагнози»", "свої діагнози" in (await pg.inner_text("#diagnosisOptions")).lower() and await pg.locator("#diagnosisOptions .ms-option[data-value='Мій власний діагноз']").count() == 1)
+            T.check("свій діагноз є у спільному списку, без груп-категорій", await pg.locator("#diagnosisOptions .ms-group").count() == 0 and await pg.locator("#diagnosisOptions .ms-option[data-value='Мій власний діагноз']").count() == 1)
             await pg.click("#dxDoneBtn")
             # видалення діагнозу зі списку
             await pg.click("#diagnosisSearch"); await pg.fill("#diagnosisModalSearch", "Гідроцефалія")
@@ -84,6 +84,20 @@ async def main():
             fv = await pg.evaluate("[...document.forms.newStudyForm.elements].filter(e=>e.name&&e.name!=='contrastValue').map(e=>e.value).join('')")
             T.check("і після перезавантаження", fv == "", fv)
             await pg.screenshot(path="/tmp/dx.png", full_page=True)
+            # 📄 список діагнозів у MD
+            await pg.evaluate("""(()=>{const s=studies.find(x=>x.id==='CT-0010'); s.pathologies=[
+              {id:'x1',shortId:'D-1',diagnosis:'Отит',location:'Ліве середнє вухо',notes:'секрет',source:'gemini'},
+              {id:'x2',shortId:'D-2',diagnosis:'Дивна назва від Gemini',location:'',notes:'',source:'gemini'}]; saveStudies();})()""")
+            await pg.click("#studiesTable tbody tr[data-id='CT-0010']"); await pg.click("#diagnosisSearch"); await pg.wait_for_selector("#diagnosisModal:not(.hidden)")
+            async with pg.expect_download() as dl:
+                await pg.click("#dxExportBtn")
+            d = await dl.value; rep = open(await d.path(), encoding="utf-8").read(); open("/tmp/dx_report.md", "w", encoding="utf-8").write(rep)
+            T.check("MD-файл списку діагнозів: розділи й статистика", d.suggested_filename.startswith("diagnozy-") and d.suggested_filename.endswith(".md")
+                    and "| Отит | 1 | 1 | Собака (1) | ліве середнє вухо (1) |" in rep and "## Приховані лікарем (✕) (2)" in rep and "## Трапляються в дослідженнях, але немає в довіднику (1)" in rep
+                    and "| Дивна назва від Gemini | 1 | 1 |" in rep and "жодного разу не використані" in rep, rep[:600])
+            T.check("MD-файл: без кличок, власників, ID і приміток", "CT-0010" not in rep and "секрет" not in rep and "Чернетка" not in rep
+                    and all(s not in rep for s in await pg.evaluate("studies.map(s=>s.patientName).concat(studies.map(s=>s.owner)).filter(Boolean)")))
+            await pg.click("#dxCloseBtn")
             T.check("без помилок JS", not errs, errs)
     finally:
         web.terminate()

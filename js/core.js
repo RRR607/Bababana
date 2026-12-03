@@ -3,6 +3,7 @@
 
 var studies = [];
 var selectedStudyId = null;
+var filterPatient = '';   // ключ пацієнта (кнопка «Показати всі в списку» в історії)
 var searchQuery = '', filterSpecies = '', filterBreed = '', filterAge = '', filterOwner = '', filterBodyPart = '', filterContrast = '';
 var bodyPartsBuffer = [];
 var selectedDiagnoses = new Set();
@@ -180,6 +181,7 @@ function saveStudies() {
 }
 
 function studyMatchesFilters(study) {
+  if (filterPatient && patientKeyOf(study) !== filterPatient) return false;
   if (filterSpecies && study.species !== filterSpecies) return false;
   if (filterBreed && (study.breed || '').toLowerCase() !== filterBreed.toLowerCase()) return false;
   if (filterAge && (study.age || '').toLowerCase().indexOf(filterAge.toLowerCase()) === -1) return false;
@@ -225,4 +227,96 @@ function toggleStudySort(key) {
   else studySort = { key: '', dir: 1 };
   try { localStorage.setItem(SORT_KEY, JSON.stringify(studySort)); } catch (e) {}
   renderStudiesTable();
+}
+
+/* ── Картка тварини: усі дослідження того ж пацієнта ──────────────────────
+   Пацієнт = вид + кличка + власник (без регістру, пробілів, ініціалів; власник — за найдовшим словом,
+   тож «Іваненко О.» = «Іваненко» = «Олена Іваненко»). Лікар може вручну приєднати дослідження
+   («Так, той самий» → linkedTo) або відхилити підказку («Ні» → notSame). Обидва поля синхронізуються. */
+function normWords(s) {
+  return String(s || '').toLowerCase().replace(/[ʼ’`]/g, "'").replace(/[^a-zа-яґєії0-9' -]+/gi, ' ')
+    .split(/[\s-]+/).filter(Boolean);
+}
+function normPetName(s) { return normWords(s).join(' '); }
+function normOwner(s) {
+  var w = normWords(s).filter(function(x) { return x.replace(/'/g, '').length >= 3; });
+  return w.sort(function(a, b) { return b.length - a.length || (a < b ? -1 : 1); })[0] || '';
+}
+function basePatientKey(s) {
+  var n = normPetName(s.patientName), o = normOwner(s.owner), sp = normWords(s.species).join(' ');
+  return n && o ? sp + '|' + n + '|' + o : '';
+}
+function patientKeyOf(s) { return (s && (s.linkedTo || basePatientKey(s))) || ''; }
+function patientHistory(study) {
+  var k = patientKeyOf(study);
+  if (!k) return [study];
+  return studies.filter(function(s) { return s === study || patientKeyOf(s) === k; })
+    .sort(function(a, b) { return String(b.date || '').localeCompare(String(a.date || '')) || String(b.id).localeCompare(String(a.id), 'uk', { numeric: true }); });
+}
+function patientCounts() {
+  var m = {};
+  studies.forEach(function(s) { var k = patientKeyOf(s); if (k) m[k] = (m[k] || 0) + 1; });
+  return m;
+}
+function nearlySame(a, b) {
+  if (a === b) return false;
+  if (Math.abs(a.length - b.length) > 2) return false;
+  if (a.length >= 3 && b.length >= 3 && (a.indexOf(b) === 0 || b.indexOf(a) === 0)) return true;
+  if (a.length !== b.length && Math.abs(a.length - b.length) !== 1) return false;
+  var i = 0, j = 0, diff = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++diff > 1) return false;
+    if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
+  }
+  return diff + (a.length - i) + (b.length - j) <= 1;
+}
+/* «Можливо, та сама тварина»: той самий вид і власник, кличка відрізняється на 1 літеру або є початком іншої. */
+function patientMaybeSame(study) {
+  var k = patientKeyOf(study);
+  if (!k) return [];
+  var sp = normWords(study.species).join(' '), o = normOwner(study.owner), n = normPetName(study.patientName);
+  var mine = patientHistory(study), mineIds = mine.map(function(s) { return s.id; });
+  var no = {};
+  mine.forEach(function(s) { (s.notSame || []).forEach(function(x) { no[x] = 1; }); });
+  var groups = {};
+  studies.forEach(function(s) {
+    if (mineIds.indexOf(s.id) !== -1) return;
+    var sk = patientKeyOf(s);
+    if (!sk || sk === k) return;
+    if (normWords(s.species).join(' ') !== sp || normOwner(s.owner) !== o) return;
+    if (!nearlySame(n, normPetName(s.patientName))) return;
+    if (no[sk] || (s.notSame || []).indexOf(k) !== -1) return;
+    if (!groups[sk] || String(s.date || '') > String(groups[sk].date || '')) groups[sk] = s;
+  });
+  return Object.keys(groups).map(function(x) { return groups[x]; });
+}
+function linkSamePatient(studyId, otherId) {
+  var a = findStudyById(studyId), b = findStudyById(otherId);
+  if (!a || !b) return;
+  var k = patientKeyOf(a), ok = patientKeyOf(b);
+  studies.forEach(function(s) { if (patientKeyOf(s) === ok) s.linkedTo = k; });
+  saveStudies();
+}
+function rejectSamePatient(studyId, otherId) {
+  var a = findStudyById(studyId), b = findStudyById(otherId);
+  if (!a || !b) return;
+  var ok = patientKeyOf(b);
+  a.notSame = (a.notSame || []).filter(function(x) { return x !== ok; }).concat([ok]);
+  saveStudies();
+}
+function findStudyById(id) { for (var i = 0; i < studies.length; i++) if (studies[i].id === id) return studies[i]; return null; }
+/* Різниця між датами «+1 р 2 міс 5 дн». */
+function dateGap(from, to) {
+  var a = new Date(from), b = new Date(to);
+  if (isNaN(a) || isNaN(b) || b < a) return '';
+  var m = (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth());
+  var d = b.getDate() - a.getDate();
+  if (d < 0) { m--; d += new Date(b.getFullYear(), b.getMonth(), 0).getDate(); }
+  var y = Math.floor(m / 12); m = m % 12;
+  var p = [];
+  if (y) p.push(y + ' р');
+  if (m) p.push(m + ' міс');
+  if (d || !p.length) p.push(d + ' дн');
+  return p.join(' ');
 }

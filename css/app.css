@@ -317,3 +317,32 @@ div:has(> #__pwdInput) > p { font-weight:600 !important; color:var(--text) !impo
 #studiesTable .dx-list { gap:0; }
 #studiesTable .dx-line { border-radius:0; border-bottom:1px solid #ecdcae; }
 #studiesTable .dx-line:last-child { border-bottom:none; }
+
+/* 🕘 Історія пацієнта */
+.grp-history { background:#eeedfe; border-color:#534ab7; color:#26215c; }
+.hist-sub { font-size:12.5px; font-weight:500; text-transform:none; letter-spacing:0; color:#534ab7; margin-left:auto; }
+.hist-trend { font-size:13px; margin:2px 0 8px; color:#3c3489; display:flex; flex-wrap:wrap; gap:4px 6px; align-items:center; }
+.hist-trend .hist-filter { margin-left:auto; font-size:12.5px; padding:3px 10px; }
+.hist { list-style:none; margin:0; padding:0; position:relative; }
+.hist:before { content:''; position:absolute; left:7px; top:8px; bottom:8px; width:2px; background:#afa9ec; }
+.hist li { position:relative; padding:6px 8px 8px 26px; border-radius:8px; }
+.hist li:before { content:''; position:absolute; left:2px; top:12px; width:12px; height:12px; border-radius:50%; background:#fff; border:2px solid #534ab7; }
+.hist li.cur { background:#fff; box-shadow:0 0 0 1px #cecbf6; }
+.hist li.cur:before { background:#534ab7; }
+.hist .h-top { display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; font-size:14px; }
+.hist .h-date { font-weight:700; }
+.h-id, .h-id-cur { font-family:'Roboto Mono', monospace; color:#3c3489; }
+.h-id { text-decoration:underline; cursor:pointer; }
+.hist .h-gap { font-size:12px; color:#7f77dd; }
+.hist .h-parts { font-size:13px; color:#3c3489; }
+.hist .h-cur { font-size:11.5px; font-weight:700; color:#fff; background:#534ab7; border-radius:999px; padding:1px 8px; }
+.hist .h-dx { margin-top:4px; display:flex; flex-wrap:wrap; gap:4px; font-size:12.5px; }
+.hist .h-dx span { background:#faeeda; color:#633806; border-radius:999px; padding:1px 8px; }
+.hist .h-dx span.new { background:#fcebeb; color:#791f1f; font-weight:600; }
+.hist .h-dx em { color:#7f77dd; }
+.hist .h-c { font-size:11.5px; background:#e1f5ee; color:#085041; border-radius:999px; padding:1px 7px; }
+.hist-maybe { margin-top:8px; padding:8px 10px; border:1px dashed #7f77dd; border-radius:8px; font-size:13.5px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.hist-maybe button { font-size:12.5px; padding:3px 10px; }
+.name-hist { margin-left:4px; font-size:11.5px; font-weight:600; color:#534ab7; background:#eeedfe; border-radius:999px; padding:0 7px; white-space:nowrap; }
+.patient-filter { display:inline-flex; align-items:center; gap:6px; margin-left:8px; padding:2px 4px 2px 10px; border-radius:999px; background:#eeedfe; color:#3c3489; font-weight:600; }
+.patient-filter-x { padding:0 8px; font-size:12px; line-height:20px; border-radius:999px; }

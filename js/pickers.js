@@ -351,3 +351,72 @@ function startEditStudy(id) {
   document.getElementById('study-form-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
   if (form.elements.patientName) form.elements.patientName.focus();
 }
+
+/* ── 📄 Список діагнозів у .md для аналізу ─────────────────────────────────
+   Довідник, свої, приховані й ті, що трапляються лише в дослідженнях — зі статистикою використання.
+   Без кличок, власників, ID та приміток: лише назви діагнозів, вид тварини, локалізація. */
+function diagnosesReport() {
+  var k = function(x) { return String(x || '').trim().toLowerCase(); };
+  var stat = {};
+  studies.forEach(function(s) {
+    (s.pathologies || []).forEach(function(p) {
+      if (!p || !p.diagnosis) return;
+      var e = stat[k(p.diagnosis)] || (stat[k(p.diagnosis)] = { name: p.diagnosis, n: 0, ai: 0, sp: {}, loc: {} });
+      e.n++;
+      if (p.source === 'gemini') e.ai++;
+      var sp = s.species || 'вид не вказано';
+      e.sp[sp] = (e.sp[sp] || 0) + 1;
+      var l = String(p.location || '').trim().toLowerCase();
+      if (l) e.loc[l] = (e.loc[l] || 0) + 1;
+    });
+  });
+  var top = function(o, n) {
+    return Object.keys(o).sort(function(a, b) { return o[b] - o[a] || a.localeCompare(b, 'uk'); }).slice(0, n)
+      .map(function(x) { return x + ' (' + o[x] + ')'; }).join(', ');
+  };
+  var row = function(name) {
+    var e = stat[k(name)];
+    if (!e) return '| ' + name + ' | 0 | 0 | | |';
+    return '| ' + name + ' | ' + e.n + ' | ' + e.ai + ' | ' + top(e.sp, 4) + ' | ' + top(e.loc, 3) + ' |';
+  };
+  var head = '| Діагноз | Разів | з них ✨ Gemini | Вид | Часті локалізації |\n|---|---|---|---|---|';
+  var hidden = hiddenDiagnoses(), hidK = hidden.map(k);
+  var std = DIAGNOSIS_LIST.filter(function(d) { return hidK.indexOf(k(d)) === -1; });
+  var stdK = DIAGNOSIS_LIST.map(k);
+  var custom = (getCustomOptions().diagnosis || []).filter(function(d) { return stdK.indexOf(k(d)) === -1 && hidK.indexOf(k(d)) === -1; });
+  var known = stdK.concat(custom.map(k), hidK);
+  var onlyStudies = Object.keys(stat).filter(function(x) { return known.indexOf(x) === -1; }).map(function(x) { return stat[x].name; });
+  var byUse = function(a, b) { return ((stat[k(b)] || {}).n || 0) - ((stat[k(a)] || {}).n || 0) || a.localeCompare(b, 'uk'); };
+  var used = std.filter(function(d) { return stat[k(d)]; }).sort(byUse);
+  var unused = std.filter(function(d) { return !stat[k(d)]; }).sort(function(a, b) { return a.localeCompare(b, 'uk'); });
+  var totalDx = 0, totalAi = 0, withDx = 0;
+  studies.forEach(function(s) {
+    var p = (s.pathologies || []).filter(function(x) { return x && x.diagnosis; });
+    if (p.length) withDx++;
+    totalDx += p.length;
+    totalAi += p.filter(function(x) { return x.source === 'gemini'; }).length;
+  });
+  var now = new Date(), pad = function(n) { return (n < 10 ? '0' : '') + n; };
+  var ver = (document.querySelector('script[src*="pickers.js"]') || { getAttribute: function() { return ''; } }).getAttribute('src').split('v=')[1] || '—';
+  var out = ['# Список діагнозів — Журнал КТ', '',
+    'Дата: ' + now.toLocaleString('uk-UA') + ' · версія сайту: ' + ver,
+    'Досліджень: ' + studies.length + ' (з діагнозами: ' + withDx + ') · записів діагнозів: ' + totalDx + ' (✨ Gemini: ' + totalAi + ')',
+    'Клички, власники, ID досліджень і примітки у файл не потрапляють.', '',
+    '## Довідник — використовувані (' + used.length + ')', head].concat(used.map(row));
+  out.push('', '## Свої діагнози, додані лікарем (' + custom.length + ')', head);
+  out = out.concat(custom.slice().sort(byUse).map(row));
+  out.push('', '## Трапляються в дослідженнях, але немає в довіднику (' + onlyStudies.length + ')',
+    '_Назви, які прийшли від Gemini або з імпорту й не збігаються з довідником — кандидати в синоніми чи нові назви._', head);
+  out = out.concat(onlyStudies.sort(byUse).map(row));
+  out.push('', '## Довідник — жодного разу не використані (' + unused.length + ')', unused.join('; ') || '—');
+  out.push('', '## Приховані лікарем (✕) (' + hidden.length + ')', head);
+  out = out.concat(hidden.slice().sort(byUse).map(row));
+  out.push('');
+  return { name: 'diagnozy-' + now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()) + '-' + pad(now.getHours()) + pad(now.getMinutes()) + '.md',
+           text: out.join('\n') };
+}
+function exportDiagnosesMd() {
+  var f = diagnosesReport();
+  downloadTextFile(f.name, f.text);
+  notify('Список діагнозів збережено: ' + f.name);
+}

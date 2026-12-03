@@ -70,6 +70,16 @@ def parse_range(r):
     return tab, start, end
 
 
+def start_col(r):
+    m = re.fullmatch(r"'([^']+)'!([A-Z]+)\d+.*", unquote(r))
+    if not m:
+        return 0
+    n = 0
+    for ch in m.group(2):
+        n = n * 26 + ord(ch) - 64
+    return n - 1
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -369,8 +379,16 @@ class H(BaseHTTPRequestHandler):
                     vals = json.loads(self.body())["values"]
                     while len(rows) < start - 1 + len(vals):
                         rows.append([])
+                    c0 = start_col(rng)
                     for i, r in enumerate(vals):
-                        rows[start - 1 + i] = r
+                        if c0:
+                            old = list(rows[start - 1 + i])
+                            while len(old) < c0 + len(r):
+                                old.append("")
+                            old[c0:c0 + len(r)] = r
+                            rows[start - 1 + i] = old
+                        else:
+                            rows[start - 1 + i] = r
                     return self.send_json(200, {})
                 if method == "GET":
                     part = rows[start - 1:(end if end else len(rows))]

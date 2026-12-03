@@ -33,6 +33,8 @@
   var PCACHE_HEADERS = ['Час', '№', 'Ключ висновку', 'Ким зроблено', 'Модель', 'Діагнози', 'Дані (JSON)'];
   var PCACHE_OLD_HEADER = "Комп'ютер";   // стара розкладка (8 стовпців) мала його другим
   var GEMINI_HEADERS = ['Час', 'Google-доба', 'Модель', 'Подія', 'Токени', 'Ліміти', 'ID'];
+  var TAB_LEARN = 'Навчання';
+  var LEARN_HEADERS = ['Час', '№', 'Вид', 'Вік', 'Подія', 'Діагноз', 'Локалізація', 'Модель', 'Ключ висновку', 'Висновок', 'ID'];
   var FOLDER_MIME = 'application/vnd.google-apps.folder';
   var DOC_MIME = 'application/vnd.google-apps.document';
 
@@ -425,7 +427,7 @@
   };
 
   // ── синхронізація ─────────────────────────────────────────────────────
-  var TABS = [[TAB_STUDIES, false], [TAB_DX, false], [TAB_LOG, true], [TAB_GEMINI, false], [TAB_PCACHE, false]];
+  var TABS = [[TAB_STUDIES, false], [TAB_DX, false], [TAB_LOG, true], [TAB_GEMINI, false], [TAB_PCACHE, false], [TAB_LEARN, false]];
 
   async function ensureWorkspace(tok) {
     var m = S.meta;
@@ -440,6 +442,7 @@
         await G.write(tok, ss, "'" + TAB_LOG + "'!A1:E1", [LOG_HEADERS]);
         await G.write(tok, ss, "'" + TAB_GEMINI + "'!A1:G1", [GEMINI_HEADERS]);
         await G.write(tok, ss, "'" + TAB_PCACHE + "'!A1:G1", [PCACHE_HEADERS]);
+        await G.write(tok, ss, "'" + TAB_LEARN + "'!A1:K1", [LEARN_HEADERS]);
       }
       m.ss = ss;
       if (prevSs && prevSs !== ss) resetRemote();
@@ -448,6 +451,7 @@
     if (added.indexOf(TAB_LOG) !== -1) await G.write(tok, m.ss, "'" + TAB_LOG + "'!A1:E1", [LOG_HEADERS]);
     if (added.indexOf(TAB_GEMINI) !== -1) await G.write(tok, m.ss, "'" + TAB_GEMINI + "'!A1:G1", [GEMINI_HEADERS]);
     if (added.indexOf(TAB_PCACHE) !== -1) await G.write(tok, m.ss, "'" + TAB_PCACHE + "'!A1:G1", [PCACHE_HEADERS]);
+    if (added.indexOf(TAB_LEARN) !== -1) await G.write(tok, m.ss, "'" + TAB_LEARN + "'!A1:K1", [LEARN_HEADERS]);
     if (!(await G.alive(tok, m.protocols))) {
       m.protocols = (await G.findByRole(tok, 'protocols')) || (await G.createFolder(tok, PROTOCOLS, m.root, 'protocols'));
       m.folders = {};
@@ -513,8 +517,8 @@
     clearTimeout(gmTimer);
     gmTimer = setTimeout(function () {
       if (!S.meta.ss || !(cachedToken() || (remembering() && refreshToken()))) return;   // підуть із наступним «Зберегти»
-      if (!(S.gmPending || []).length && !(S.pcPending || []).length) return;
-      enqueue(function () { return getToken(false).then(function (tok) { return gmFlush(tok).then(function () { return pcFlush(tok); }); }); })
+      if (!(S.gmPending || []).length && !(S.pcPending || []).length && !(S.lnPending || []).length) return;
+      enqueue(function () { return getToken(false).then(function (tok) { return gmFlush(tok).then(function () { return pcFlush(tok); }).then(function () { return lnFlush(tok); }); }); })
         .catch(function (e) { if (!(e instanceof NeedLogin)) console.warn('Лічильник Gemini не записано:', e); });
     }, window.CT_GM_FLUSH_DELAY !== undefined ? window.CT_GM_FLUSH_DELAY : 1500);
   }
@@ -558,6 +562,72 @@
     if (n) saveState();
     return n;
   }
+  // ── аркуш «Навчання»: рішення лікаря щодо пропозицій Gemini ─────────────
+  // Кожна подія — рядок (прийнято / відхилено / додано лікарем / видалено лікарем) з № і знеособленим висновком.
+  // Локальне дзеркало (CTStore «learning») — з усіх комп'ютерів; з нього будується звіт для аналізу.
+  function lnState() {
+    var l = S.meta.ln || (S.meta.ln = {});
+    if (l.ss !== S.meta.ss) { l.ss = S.meta.ss; l.pulled = 1; }
+    l.pulled = l.pulled || 1;
+    S.lnPending = S.lnPending || [];
+    return l;
+  }
+  function lnMirror() { return window.CTStore.get('learning') || []; }
+  function lnAdd(evs) {
+    var m = lnMirror(), have = {};
+    m.forEach(function (e) { have[e.id] = 1; });
+    var add = evs.filter(function (e) { return e && e.id && !have[e.id]; });
+    if (!add.length) return 0;
+    m = m.concat(add);
+    if (m.length > 20000) m = m.slice(m.length - 20000);
+    window.CTStore.set('learning', m);
+    return add.length;
+  }
+  function lnRow(e) {
+    return [e.at, e.num ? String(e.num) : '', e.species || '', e.age || '', e.event, e.diagnosis || '', e.location || '',
+            e.model || '', e.key || '', e.text || '', e.id];
+  }
+  function learnEvents(evs) {
+    var t = Date.now();
+    evs = (evs || []).map(function (e, i) {
+      return Object.assign({ at: new Date(t).toISOString(), id: 'l' + t.toString(36) + i.toString(36) + Math.random().toString(36).slice(2, 6) }, e);
+    });
+    if (!evs.length) return;
+    lnAdd(evs);
+    lnState();
+    if (client()) {
+      S.lnPending = S.lnPending.concat(evs);
+      if (S.lnPending.length > 5000) S.lnPending.splice(0, S.lnPending.length - 5000);
+      scheduleGmFlush();
+    }
+    saveState();
+  }
+  async function lnFlush(tok) {
+    lnState();
+    if (!S.meta.ss || !S.lnPending.length) return 0;
+    var batch = S.lnPending.slice(0, 500);
+    await G.append(tok, S.meta.ss, TAB_LEARN, batch.map(lnRow), 'K');
+    S.lnPending.splice(0, batch.length);
+    saveState();
+    return batch.length;
+  }
+  async function lnPull(tok) {
+    var l = lnState(), n = 0;
+    for (;;) {
+      var from = l.pulled + 1;
+      var rows = await G.rows(tok, S.meta.ss, TAB_LEARN, from, 2000, 'K');
+      if (!rows.length) break;
+      n += lnAdd(rows.filter(function (r) { return r[10]; }).map(function (r) {
+        return { at: r[0], num: String(r[1] || ''), species: r[2] || '', age: r[3] || '', event: r[4] || '', diagnosis: r[5] || '',
+                 location: r[6] || '', model: r[7] || '', key: r[8] || '', text: r[9] || '', id: r[10] };
+      }));
+      l.pulled = from + rows.length - 1;
+      if (rows.length < 2000) break;
+    }
+    saveState();
+    return n;
+  }
+
   // ── кеш протоколів (аркуш «Кеш протоколів») ────────────────────────────
   // Ключ — відбиток тексту висновку (без різниці в пробілах і регістрі). Рядок у таблиці: номер
   // протоколу, ким зроблено (Gemini · модель / Лікар), діагнози. Повторний протокол бере діагнози
@@ -929,7 +999,7 @@
   }
 
   // ── Оглядові аркуші «Дослідження» (тварини з діагнозами в згорнутих групах) і «Діагнози» (плоский, для фільтрів) ──
-  var FMT_VERSION = 'v10';
+  var FMT_VERSION = 'v11';
   var OVERVIEW_CHUNK = window.CT_OVERVIEW_CHUNK || 1500;   // рядків в одному updateCells
   var STUDY_COLS = ['ID', 'Дата', 'Кличка', 'Вид', 'Порода', 'Вік', 'Вага, кг', 'Стать', 'Власник', 'Ділянки тіла', 'Контраст', 'Діагнози', 'Локалізація', 'Примітки', 'Висновок', 'Протокол'];
   var STUDY_W = [80, 92, 110, 80, 150, 70, 70, 110, 150, 150, 130, 320, 200, 240, 260, 90];
@@ -982,7 +1052,7 @@
     });
     return { studies: st, dx: dx, groups: groups };
   }
-  function formatRequests(sid, sidDx, sidGm, sidPc) {
+  function formatRequests(sid, sidDx, sidGm, sidPc, sidLn) {
     var R = [];
     var hdr = { userEnteredFormat: { backgroundColor: rgb('#185fa5'), textFormat: { foregroundColor: rgb('#ffffff'), bold: true }, verticalAlignment: 'MIDDLE', wrapStrategy: 'WRAP' } };
     [[sid, STUDY_W], [sidDx, DX_W]].forEach(function (t) {
@@ -1033,6 +1103,21 @@
       R.push({ addProtectedRange: { protectedRange: { range: { sheetId: sidGm }, warningOnly: true,
         description: 'Лічильник Gemini заповнюється автоматично з «Журналу КТ» — не редагуйте, інакше ліміти на сайті рахуватимуться неправильно.' } } });
     }
+    if (sidLn !== undefined) {   // аркуш «Навчання»: заголовок, ширини, фільтр, попередження
+      R.push({ repeatCell: { range: { sheetId: sidLn, startRowIndex: 0, endRowIndex: 1, endColumnIndex: LEARN_HEADERS.length }, cell: hdr,
+                             fields: 'userEnteredFormat(backgroundColor,textFormat,verticalAlignment,wrapStrategy)' } });
+      R.push({ updateSheetProperties: { properties: { sheetId: sidLn, gridProperties: { frozenRowCount: 1 } }, fields: 'gridProperties.frozenRowCount' } });
+      [160, 60, 80, 70, 130, 260, 180, 150, 130, 420, 110].forEach(function (px, c) {
+        R.push({ updateDimensionProperties: { range: { sheetId: sidLn, dimension: 'COLUMNS', startIndex: c, endIndex: c + 1 }, properties: { pixelSize: px }, fields: 'pixelSize' } });
+      });
+      [['прийнято', '#e1f5ee', '#085041'], ['відхилено', '#fcebeb', '#791f1f'], ['видалено лікарем', '#fcebeb', '#791f1f'], ['додано лікарем', '#faeeda', '#633806']].forEach(function (x) {
+        R.push({ addConditionalFormatRule: { index: 0, rule: { ranges: [{ sheetId: sidLn, startRowIndex: 1, startColumnIndex: 4, endColumnIndex: 5 }],
+          booleanRule: { condition: { type: 'TEXT_EQ', values: [{ userEnteredValue: x[0] }] }, format: { backgroundColor: rgb(x[1]), textFormat: { foregroundColor: rgb(x[2]) } } } } } });
+      });
+      R.push({ setBasicFilter: { filter: { range: { sheetId: sidLn, startRowIndex: 0, startColumnIndex: 0, endColumnIndex: LEARN_HEADERS.length } } } });
+      R.push({ addProtectedRange: { protectedRange: { range: { sheetId: sidLn }, warningOnly: true,
+        description: 'Навчання Gemini заповнюється автоматично з «Журналу КТ» — не редагуйте.' } } });
+    }
     if (sidPc !== undefined) {   // аркуш «Кеш протоколів»
       R.push({ repeatCell: { range: { sheetId: sidPc, startRowIndex: 0, endRowIndex: 1, endColumnIndex: PCACHE_HEADERS.length }, cell: hdr,
                              fields: 'userEnteredFormat(backgroundColor,textFormat,verticalAlignment,wrapStrategy)' } });
@@ -1061,7 +1146,8 @@
     var d = overviewData();
     var shG = byTitle[TAB_GEMINI], sidGm = shG ? shG.properties.sheetId : undefined;
     var shP = byTitle[TAB_PCACHE], sidPc = shP ? shP.properties.sheetId : undefined;
-    var fmtKey = FMT_VERSION + ':' + ss + ':' + sid + ':' + sidDx + ':' + sidGm + ':' + sidPc;
+    var shL = byTitle[TAB_LEARN], sidLn = shL ? shL.properties.sheetId : undefined;
+    var fmtKey = FMT_VERSION + ':' + ss + ':' + sid + ':' + sidDx + ':' + sidGm + ':' + sidPc + ':' + sidLn;
     var ovHash = hashStr(ss + JSON.stringify(d));
     if (S.meta.ovHash === ovHash && S.meta.fmt === fmtKey) { S.meta.ovPending = false; saveState(); return 'unchanged'; }
     // Які тварини були розгорнуті — лишаємо розгорнутими
@@ -1111,12 +1197,12 @@
         var clean = [];
         (old.sheets || []).forEach(function (sh) {
           var id = sh.properties.sheetId;
-          if (id !== sid && id !== sidDx && id !== sidGm && id !== sidPc) return;
+          if (id !== sid && id !== sidDx && id !== sidGm && id !== sidPc && id !== sidLn) return;
           for (var k = (sh.conditionalFormats || []).length - 1; k >= 0; k--) clean.push({ deleteConditionalFormatRule: { sheetId: id, index: k } });
           (sh.protectedRanges || []).forEach(function (pr) { if (/Журнал(у)? КТ/.test(pr.description || '')) clean.push({ deleteProtectedRange: { protectedRangeId: pr.protectedRangeId } }); });
           if (sh.basicFilter) clean.push({ clearBasicFilter: { sheetId: id } });
         });
-        await gapi(tok, 'POST', EP.sheets + '/spreadsheets/' + ss + ':batchUpdate', { json: { requests: clean.concat(formatRequests(sid, sidDx, sidGm, sidPc)) } });
+        await gapi(tok, 'POST', EP.sheets + '/spreadsheets/' + ss + ':batchUpdate', { json: { requests: clean.concat(formatRequests(sid, sidDx, sidGm, sidPc, sidLn)) } });
         S.meta.fmt = fmtKey;
       } catch (e) { console.warn('Оформлення таблиці не застосовано:', e); }
     }
@@ -1143,6 +1229,8 @@
       if (await gmPull(tok) >= 0) S.meta.gmReadAt = new Date().toISOString();
       await pcFlush(tok);
       await pcPull(tok);
+      await lnFlush(tok);
+      await lnPull(tok);
       if (window.updateGeminiBtn) window.updateGeminiBtn();
     } catch (e) { console.warn('Лічильник Gemini не синхронізовано:', e); }
     saveState();
@@ -1437,7 +1525,8 @@
     save: save, openSetup: openSetup, unsaved: unsavedCount, state: function () { return S; },
     overviewIdle: function () { return ovIdle; },
     geminiEvent: geminiEvent, geminiShared: geminiShared,
-    protoKey: protoKey, protoCacheGet: protoCacheGet, protoCachePut: protoCachePut, protoCacheRefresh: protoCacheRefresh
+    protoKey: protoKey, protoCacheGet: protoCacheGet, protoCachePut: protoCachePut, protoCacheRefresh: protoCacheRefresh,
+    learnEvents: learnEvents, learnLog: lnMirror
   };
   window.ctToast = toast;
 

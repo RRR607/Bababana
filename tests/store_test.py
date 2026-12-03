@@ -4,7 +4,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 import e2e_site as T
 from playwright.async_api import async_playwright
 
-STUDY = {"id": "CT-0900", "date": "2026-11-20", "patientName": "Старий", "species": "Собака", "breed": "", "age": "3 р", "weight": "",
+STUDY = {"id": "CT-0900", "seq": 1, "date": "2026-11-20", "patientName": "Старий", "species": "Собака", "breed": "", "age": "3 р", "weight": "",
          "sex": "Самець", "owner": "Олег", "bodyParts": ["Таз"], "withContrast": False, "contrastType": "", "pathologies": [],
          "conclusion": "", "protocolFile": None}
 
@@ -43,6 +43,10 @@ async def main():
             await pg.reload(); await pg.wait_for_timeout(600)
             T.check("після перезавантаження дані з IndexedDB", sorted(await pg.evaluate("studies.map(s=>s.id)")) == ["CT-0900", "CT-0901"])
             T.check("нове — «незбережене» (1)", await pg.evaluate("CTSync.unsaved()") == 1)
+            T.check("новому дослідженню дано наступний № (2)", await pg.evaluate("studies.find(s=>s.id==='CT-0901').seq") == 2)
+            dup = await pg.evaluate("""(()=>{const a=studies.find(s=>s.id==='CT-0900'), b=studies.find(s=>s.id==='CT-0901');
+                b.seq = a.seq; const ch = ensureStudySeq(); return [ch, a.seq, b.seq, ensureStudySeq()]})()""")
+            T.check("однаковий № з двох ПК: старіше лишає номер, інше — наступний вільний", dup == [True, 1, 3, False], dup)
             # дві вкладки: зміна в одній з'являється в іншій
             p2 = await ctx.new_page(); p2.on("pageerror", lambda e: errs.append(str(e)))
             await p2.goto("http://127.0.0.1:8106/"); await p2.wait_for_timeout(600)

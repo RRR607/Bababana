@@ -269,7 +269,8 @@ async function importProtocol(file) {
     if (conclusion) {
       var who = { id: form.elements.studyId.value, patientName: form.elements.patientName.value, owner: form.elements.owner.value };
       who.seq = seqForId(who.id);
-      runPendingAi(anonymizeConclusion(conclusion, who), geminiMeta(form.elements.species.value, form.elements.age.value), false, who.seq);
+      runPendingAi(anonymizeConclusion(conclusion, who), geminiMeta(form.elements.species.value, form.elements.age.value,
+        geminiHistory({ id: who.id, patientName: who.patientName, owner: who.owner, species: form.elements.species.value, date: form.elements.date.value })), false, who.seq);
     }
     else { pendingAi = { status: 'skip', items: [] }; setPendingProtocol(file); }
   }

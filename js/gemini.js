@@ -85,17 +85,34 @@ function anonymizeConclusion(text, who) {
   return out;
 }
 /* meta — лише вид тварини й вік (інших даних про пацієнта й власника в Gemini не надсилаємо). */
-function geminiMeta(species, age) {
+function geminiMeta(species, age, history) {
   var m = {};
   if (species && String(species).trim()) m.species = String(species).trim();
   if (age && String(age).trim()) m.age = String(age).trim();
+  if (history && history.length) m.history = history;
   return m;
+}
+/* Попередні дослідження тієї ж тварини для Gemini — лише дата, ділянки тіла й діагнози (без кличок, ID, власника).
+   who — дослідження або дані з форми {patientName, owner, species, date, id}. До 5 останніх, раніших за поточне. */
+function geminiHistory(who) {
+  if (!who || typeof patientKeyOf !== 'function') return [];
+  var base = who.id ? findStudyById(who.id) : null;
+  var k = patientKeyOf(base || who);
+  if (!k) return [];
+  var date = String(who.date || (base && base.date) || '9999');
+  return studies.filter(function(s) { return s.id !== who.id && patientKeyOf(s) === k && String(s.date || '') < date; })
+    .sort(function(a, b) { return String(b.date || '').localeCompare(String(a.date || '')); }).slice(0, 5)
+    .map(function(s) {
+      var dx = (s.pathologies || []).filter(function(p) { return p && p.diagnosis; }).map(function(p) { return p.diagnosis + (p.location ? ' (' + p.location + ')' : ''); });
+      return (s.date || 'дата невідома') + ((s.bodyParts || []).length ? ', ' + s.bodyParts.join(', ') : '') + ': ' + (dx.join('; ') || 'без патологій');
+    });
 }
 function geminiMetaLine(meta) {
   meta = meta || {};
   var parts = [];
   if (meta.species) parts.push('вид тварини: ' + meta.species);
   if (meta.age) parts.push('вік: ' + meta.age);
+  if ((meta.history || []).length) parts.push('попередніх досліджень: ' + meta.history.length);
   return parts.join('; ');
 }
 /* ── Промт ──────────────────────────────────────────────────────────────────
@@ -117,7 +134,9 @@ var GEMINI_RULES =
   '8. location — анатомічна локалізація з тексту (сторона, орган, відділ) або порожньо. ' +
   'notes — до 120 символів: розмір, характер, контрастування та позначки з правил 2, 3, 6; або порожньо.\n' +
   '9. Якщо патологій немає — один запис «Норма (без патологічних змін)».\n' +
-  '10. Нічого не вигадуй і не додавай від себе. Вид і вік тварини — лише для контексту.\n\n' +
+  '10. Нічого не вигадуй і не додавай від себе. Вид і вік тварини — лише для контексту.\n' +
+  '11. Якщо надано попередні дослідження цієї тварини — це лише контекст. Включай тільки знахідки з поточного висновку; ' +
+  'не переноси діагнози з попередніх досліджень. Якщо висновок порівнює з попереднім («без змін», «збільшення»), допиши це в notes.\n\n' +
   'ПРИКЛАД\n' +
   'Висновок: «Об\'ємне утворення лівої носової порожнини з поширенням у ретробульбарний простір, ' +
   'не виключені метастази в легені. Отит лівого середнього вуха, негативна динаміка. Печінка без патологічних змін.»\n' +
@@ -132,7 +151,8 @@ function geminiUserText(text, meta) {
   var m = meta || {}, a = [];
   if (m.species) a.push(m.species);
   if (m.age) a.push(m.age);
-  return (a.length ? 'Тварина: ' + a.join(', ') + '.\n' : '') + 'ВИСНОВОК ПРОТОКОЛУ:\n"""\n' + text + '\n"""';
+  var h = (m.history || []).length ? 'Попередні дослідження цієї тварини (лише контекст):\n' + m.history.map(function(x) { return '- ' + x; }).join('\n') + '\n' : '';
+  return (a.length ? 'Тварина: ' + a.join(', ') + '.\n' : '') + h + 'ВИСНОВОК ПРОТОКОЛУ:\n"""\n' + text + '\n"""';
 }
 /* Жорстка схема відповіді — модель не може повернути зайві поля чи інший формат. */
 var GEMINI_SCHEMA = {
@@ -494,8 +514,9 @@ async function geminiDiagnoses(text, onRetry, meta) {
   var j = parseGeminiJson(txt);
   return normalizeAiItems(Array.isArray(j) ? j : j.diagnoses);
 }
-function addPathologiesToStudy(st, items, model) {
+function addPathologiesToStudy(st, items, model, key) {
   if (!st.pathologies) st.pathologies = [];
+  if (key) st.aiKey = key;
   var aiAt = new Date().toISOString(), aiModel = model || geminiLastModel || 'gemini';
   var n = 0;
   items.forEach(function(it) {
@@ -533,6 +554,7 @@ function sentDetailsHtml(text, meta, cached) {
   var ml = geminiMetaLine(meta);
   return '<details class="ai-sent"><summary>' + (cached ? 'Висновок, за яким знайдено в кеші (у Gemini нічого не надсилалось)' : 'Що надіслано в Gemini') + '</summary>' +
     (ml ? '<div class="ai-sent-meta">' + escapeHtml(ml.charAt(0).toUpperCase() + ml.slice(1)) + '</div>' : '') +
+    ((meta && meta.history || []).length && !cached ? '<div class="ai-sent-meta">Попередні дослідження:<br>' + meta.history.map(escapeHtml).join('<br>') + '</div>' : '') +
     '<pre class="ai-src">' + escapeHtml(text) + '</pre></details>';
 }
 /* ── Кеш протоколів ─────────────────────────────────────────────────────────
@@ -561,6 +583,34 @@ function sameDiagnoses(a, b) {
   return k(a) === k(b);
 }
 /* Лікар змінив запропоноване — у кеш іде його варіант («Лікар»), він і діятиме для цього протоколу. */
+/* ── Навчання: що лікар зробив із пропозицією Gemini ────────────────────────
+   Пишеться лише для пропозицій від Gemini (свіжих або з кешу «Gemini»), не для збережених рішень лікаря. */
+function learnAvailable() { return !!(window.CTSync && CTSync.learnEvents); }
+function learnBase(st, key, model, meta) {
+  return { num: st && st.seq || '', species: (meta && meta.species) || (st && st.species) || '', age: (meta && meta.age) || (st && st.age) || '',
+           model: model || '', key: key || '' };
+}
+function learnReview(st, r, text, meta, proposed, chosen, existing) {
+  if (!learnAvailable() || !r || !r.key) return;
+  if (r.cached && /^Лікар/.test(r.cached.source || '')) return;
+  var k = function(x) { return String(x || '').trim().toLowerCase(); };
+  var ch = (chosen || []).map(function(x) { return k(x.diagnosis); });
+  var ex = (existing || []).map(function(x) { return k(x.diagnosis); });
+  var base = learnBase(st, r.key, r.model || (r.cached && r.cached.model), meta);
+  var evs = (proposed || []).map(function(it) {
+    var ev = ch.indexOf(k(it.diagnosis)) !== -1 ? 'прийнято' : ex.indexOf(k(it.diagnosis)) !== -1 ? 'вже було' : 'відхилено';
+    return Object.assign({}, base, { event: ev, diagnosis: it.diagnosis, location: it.location || '' });
+  });
+  if (evs.length) evs[0].text = text || '';
+  CTSync.learnEvents(evs);
+}
+/* Пізніші дії лікаря в дослідженні, діагнози якого пропонував Gemini. */
+function learnLater(st, event, p) {
+  if (!learnAvailable() || !st || !st.aiKey || !p) return;
+  CTSync.learnEvents([Object.assign(learnBase(st, st.aiKey, p.aiModel || '', null),
+    { event: event, diagnosis: p.diagnosis, location: p.location || '' })]);
+}
+window.learnLater = learnLater;
 function rememberDoctorChoice(key, num, model, original, final) {
   if (!key || !protoCacheAvailable() || sameDiagnoses(original, final)) return;
   CTSync.protoCachePut({ key: key, num: num || '', source: 'Лікар', model: model || '', items: final });
@@ -587,7 +637,7 @@ function runPendingAi(text, meta, force, num) {
       if (job.targetId) { // дослідження вже створено, поки Gemini думав
         var st = studies.filter(function(x) { return x.id === job.targetId; })[0];
         if (st && job.status === 'done' && job.items.length) {
-          var n = addPathologiesToStudy(st, job.items, job.model); saveStudies(); renderStudiesTable(); renderDetail();
+          var n = addPathologiesToStudy(st, job.items, job.model, job.key); saveStudies(); renderStudiesTable(); renderDetail();
           notify('Gemini: додано діагнозів до ' + st.id + ': ' + n);
         } else if (job.status === 'error') uiAlert('Gemini не зміг визначити діагнози для ' + job.targetId + ': ' + job.error + '\nДодайте їх вручну.');
       } else if (pendingAi === job && pendingProtocolFile) setPendingProtocol(pendingProtocolFile);
@@ -605,7 +655,7 @@ async function analyzeFileForStudy(file, studyId, manual, force) {
     return;
   }
   var st0 = studies.filter(function(x) { return x.id === studyId; })[0];
-  var meta = geminiMeta(st0 && st0.species, st0 && st0.age);
+  var meta = geminiMeta(st0 && st0.species, st0 && st0.age, geminiHistory(st0));
   var num = st0 && st0.seq || '';
   text = anonymizeConclusion(text, st0);
   var r;
@@ -619,9 +669,10 @@ async function analyzeFileForStudy(file, studyId, manual, force) {
   if (res === 'fresh') return analyzeFileForStudy(file, studyId, manual, true);
   if (!res) return;
   rememberDoctorChoice(r.key, num, r.model, items, res.kept);
+  learnReview(st, r, text, meta, items, res.chosen, st.pathologies || []);
   var chosen = res.chosen;
   if (!chosen.length) return;
-  var n = addPathologiesToStudy(st, chosen, r.model);
+  var n = addPathologiesToStudy(st, chosen, r.model, r.key);
   saveStudies(); renderStudiesTable(); renderDetail();
   notify('Додано діагнозів до ' + st.id + ': ' + n + '. Щоб відправити в Google — «💾 Зберегти».');
 }
@@ -693,6 +744,7 @@ function openGeminiSettings() {
     '<label style="display:flex;gap:8px;align-items:center;font-size:14px;margin-top:6px"><input type="checkbox" id="gmAuto" style="width:17px;height:17px;min-height:0"> Аналізувати заключення автоматично при додаванні протоколу</label>' +
     '<p class="ui-err" hidden></p><p class="ui-hint" id="gmOk" hidden></p></div>' +
     '<div class="ms-footer" style="flex-wrap:wrap;gap:8px"><span>' + (c.key ? '<button type="button" class="danger" id="gmDel">Видалити ключ</button>' : '') + '</span><span style="display:flex;flex-wrap:wrap;gap:8px;margin-left:auto">' +
+    '<button type="button" id="gmLearnExport" title="Рішення лікаря щодо пропозицій Gemini — у файл .md для аналізу">📄 Навчання в MD</button>' +
     '<button type="button" id="gmPromptTest" title="Порівняти відповіді Gemini з діагнозами лікаря на останніх дослідженнях">🧪 Тест промту</button>' +
     '<button type="button" id="gmTest">Перевірити</button><button type="button" class="ui-cancel">Скасувати</button>' +
     '<button type="button" class="ui-ok" style="background:var(--accent);border-color:var(--accent);color:#fff">Зберегти</button></span></div></div>';
@@ -718,6 +770,7 @@ function openGeminiSettings() {
   var read = function() { return { key: $('gmKey').value.trim(), model: $('gmModel').value || 'auto', auto: $('gmAuto').checked }; };
   var close = function() { if (ov.parentNode) ov.parentNode.removeChild(ov); };
   ov.querySelector('.ui-cancel').onclick = close;
+  $('gmLearnExport').onclick = function() { exportLearningMd(); };
   $('gmPromptTest').onclick = function() {
     var n = read();
     if (!n.key) { show('Спершу вставте API-ключ і натисніть «Зберегти».'); return; }
@@ -861,7 +914,7 @@ function openPromptTest() {
         var text = extractConclusion(docxLines(await readZipEntry(await got.blob.arrayBuffer(), 'word/document.xml')));
         if (!text) throw new Error('у протоколі немає розділу «Висновок»');
         text = anonymizeConclusion(text, st);
-        var items = await geminiDiagnoses(text, null, geminiMeta(st.species, st.age));
+        var items = await geminiDiagnoses(text, null, geminiMeta(st.species, st.age, geminiHistory(st)));
         var c = compareDiagnoses(st.pathologies || [], items);
         var exact = !c.missing.length && !c.extra.length;
         rep.text = text; rep.model = geminiLastModel || ''; rep.ai = items; rep.cmp = c; rep.exact = exact;
@@ -889,4 +942,73 @@ function openPromptTest() {
     if (ov.parentNode) { $('ptRun').disabled = false; $('ptN').disabled = false; $('ptRun').textContent = 'Запустити ще раз'; }
     updateGeminiBtn && updateGeminiBtn();
   };
+}
+
+/* ── 📄 Журнал навчання в .md для аналізу ─────────────────────────────────
+   Зведення (що Gemini пропонує зайве, що пропускає) + кожен висновок із рішеннями лікаря.
+   Висновки вже знеособлені; кличок, власників, ID у журналі немає. */
+var LEARN_ICON = { 'прийнято': '✓ прийнято', 'відхилено': '✗ відхилено', 'вже було': '＝ вже було в дослідженні',
+                   'додано лікарем': '➕ додав лікар (Gemini пропустив)', 'видалено лікарем': '🗑 видалив лікар пізніше' };
+function learningReport(log) {
+  log = (log || []).slice().sort(function(a, b) { return String(a.at).localeCompare(String(b.at)); });
+  var cnt = {}, by = {};
+  log.forEach(function(e) {
+    cnt[e.event] = (cnt[e.event] || 0) + 1;
+    var m = by[e.event] || (by[e.event] = {});
+    var d = String(e.diagnosis || '').trim();
+    if (d) m[d] = (m[d] || 0) + 1;
+  });
+  var c = function(x) { return cnt[x] || 0; };
+  var good = c('прийнято'), bad = c('відхилено') + c('видалено лікарем'), miss = c('додано лікарем');
+  var top = function(ev, n) {
+    var m = by[ev] || {};
+    var ks = Object.keys(m).sort(function(a, b) { return m[b] - m[a] || a.localeCompare(b, 'uk'); }).slice(0, n);
+    return ks.length ? ks.map(function(x) { return '- ' + x + ' — ' + m[x]; }).join('\n') : '- —';
+  };
+  var groups = {}, order = [];
+  log.forEach(function(e) {
+    var g = e.key || ('без ключа ' + e.num);
+    if (!groups[g]) { groups[g] = { key: e.key, num: e.num, species: e.species, age: e.age, model: e.model, at: e.at, text: '', ev: [] }; order.push(g); }
+    var G = groups[g];
+    if (e.text && !G.text) G.text = e.text;
+    if (e.model && !G.model) G.model = e.model;
+    if (e.num && !G.num) G.num = e.num;
+    G.ev.push(e);
+  });
+  var now = new Date(), pad = function(n) { return (n < 10 ? '0' : '') + n; };
+  var out = ['# Навчання Gemini — рішення лікаря', '',
+    'Дата: ' + now.toLocaleString('uk-UA') + ' · подій: ' + log.length + ' · висновків: ' + order.length,
+    'Клички, власники та ID досліджень у файл не потрапляють; висновки знеособлені. Дослідження позначені порядковим № (пошук на сайті — «№ 123»).', '',
+    '## Підсумок',
+    '- прийнято лікарем: ' + good,
+    '- відхилено одразу: ' + c('відхилено') + ' · видалено пізніше: ' + c('видалено лікарем'),
+    '- Gemini пропустив (лікар додав сам): ' + miss,
+    '- вже були в дослідженні: ' + c('вже було'),
+    '- точність пропозицій Gemini: ' + (good + bad ? Math.round(100 * good / (good + bad)) + '%' : '—') +
+      ' · повнота: ' + (good + miss ? Math.round(100 * good / (good + miss)) + '%' : '—'), '',
+    '## Gemini пропонує зайве (відхилено + видалено пізніше)'];
+  var bad2 = {};
+  ['відхилено', 'видалено лікарем'].forEach(function(ev) { var m = by[ev] || {}; Object.keys(m).forEach(function(d) { bad2[d] = (bad2[d] || 0) + m[d]; }); });
+  by['_зайве'] = bad2;
+  out.push(top('_зайве', 30), '', '## Gemini пропускає (лікар додав сам)', top('додано лікарем', 30), '',
+           '## Найчастіше прийняте', top('прийнято', 30), '', '## Висновки й рішення');
+  order.slice().reverse().forEach(function(g) {
+    var G = groups[g];
+    out.push('', '### № ' + (G.num || '—') + ' · ' + ([G.species, G.age].filter(Boolean).join(', ') || '—') +
+      (G.model ? ' · ' + G.model : '') + ' · ' + String(G.at || '').slice(0, 10));
+    out.push(G.text ? '```\n' + G.text + '\n```' : '_Текст висновку не збережено (подія з пізніших правок)._');
+    G.ev.forEach(function(e) {
+      out.push('- ' + (LEARN_ICON[e.event] || e.event) + ': ' + e.diagnosis + (e.location ? ' — ' + e.location : ''));
+    });
+  });
+  out.push('');
+  return { name: 'navchannia-' + now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()) + '-' + pad(now.getHours()) + pad(now.getMinutes()) + '.md',
+           text: out.join('\n') };
+}
+function exportLearningMd() {
+  var log = window.CTSync && CTSync.learnLog ? CTSync.learnLog() : [];
+  if (!log.length) { uiAlert('Журнал навчання порожній: він наповнюється, коли ви приймаєте чи відхиляєте діагнози Gemini, а також додаєте або видаляєте діагнози в таких дослідженнях.'); return; }
+  var f = learningReport(log);
+  downloadTextFile(f.name, f.text);
+  notify('Журнал навчання збережено: ' + f.name);
 }
