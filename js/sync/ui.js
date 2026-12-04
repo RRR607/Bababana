@@ -87,6 +87,30 @@
       .then(function (b) { return { blob: b, name: isDoc ? study.id + '.docx' : (pf.name || study.id) }; });
   }
 
+  /* PDF із протоколу (для Telegram). Google Doc на Диску — одразу «експорт у PDF»; ще не завантажений DOCX —
+     тимчасово кладемо на Диск як Google Doc, експортуємо PDF і одразу видаляємо тимчасовий файл.
+     Без входу в Google — помилка з retry=true (Telegram поставить у чергу й спробує пізніше). */
+  async function toPdf(study, localBlob) {
+    var pf = study.protocolFile || {}, f = CT_.S.files[study.id];
+    var tok;
+    try { tok = await CT_.getToken(false); }
+    catch (e) { var ne = new Error('щоб зробити PDF, потрібен вхід у Google (кнопка «Google»)'); ne.retry = true; throw ne; }
+    var exportPdf = function (id) {
+      return CT_.gapi(tok, 'GET', CT_.EP.drive + '/files/' + id + '/export', { query: { mimeType: 'application/pdf' }, raw: true }).then(function (r) { return r.blob(); });
+    };
+    var id = pf.docId || (f && f.driveId), isDoc = (pf.docKind || (f && f.kind)) !== 'file';
+    if (id && isDoc && !(f && f.pending)) return exportPdf(id);
+    var blob = localBlob || (await downloadBlob(study)).blob;
+    var boundary = 'ctj' + Math.random().toString(36).slice(2);
+    var meta = { name: 'tmp-pdf-' + study.id, mimeType: 'application/vnd.google-apps.document', appProperties: { ctjournal: 'tmp-pdf' } };
+    var body = new Blob(['--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(meta) + '\r\n',
+      '--' + boundary + '\r\nContent-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document\r\n\r\n', blob, '\r\n--' + boundary + '--\r\n']);
+    var tmp = await CT_.gapi(tok, 'POST', CT_.EP.upload + '/files', { query: { uploadType: 'multipart', fields: 'id' },
+      headers: { 'Content-Type': 'multipart/related; boundary=' + boundary }, body: body });
+    try { return await exportPdf(tmp.id); }
+    finally { CT_.gapi(tok, 'DELETE', CT_.EP.drive + '/files/' + tmp.id, { raw: true }).catch(function () {}); }
+  }
+
   // ── інтерфейс: кнопка «Зберегти», індикатор, повідомлення, налаштування ─
   CT_.btn, CT_.badge, CT_.pill, CT_.chip, CT_.toastEl, CT_.toastTimer;
   var COLORS = { ok: ['#e6f4ec', '#146c43', '#b7dfc7'], busy: ['#e7f2f6', '#0b566e', '#c4dfe8'], warn: ['#fff6d6', '#7a5800', '#efd88a'], err: ['#fdecea', '#b42318', '#efc2bd'] };
@@ -284,7 +308,7 @@
 
   // ── підключення до сторінки ───────────────────────────────────────────
   window.CTSync = {
-    noteLocal: CT_.noteLocal, storeFile: CT_.storeFile, downloadBlob: downloadBlob,
+    noteLocal: CT_.noteLocal, storeFile: CT_.storeFile, downloadBlob: downloadBlob, toPdf: toPdf,
     save: save, openSetup: openSetup, unsaved: CT_.unsavedCount, state: function () { return CT_.S; },
     overviewIdle: function () { return CT_.ovIdle; },
     geminiEvent: CT_.geminiEvent, geminiShared: CT_.geminiShared,

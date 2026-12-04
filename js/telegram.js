@@ -62,7 +62,13 @@ async function tgSendStudy(st, file, opts) {
   if (!c.token || !c.chatId) throw new Error('Telegram не налаштовано');
   if (!st || !st.protocolFile) throw new Error('у дослідження немає файлу протоколу');
   var blob = file, name = st.protocolFile.name;
-  if (!blob) { var got = await window.CTSync.downloadBlob(st); blob = got.blob; }
+  if (/\.pdf$/i.test(name)) {
+    if (!blob) { var got = await window.CTSync.downloadBlob(st); blob = got.blob; }
+  } else {
+    // DOCX → PDF через Google Диск (у чат іде PDF)
+    blob = await window.CTSync.toPdf(st, blob || null);
+    name = name.replace(/\.(docx?|rtf|odt)$/i, '') + '.pdf';
+  }
   if (blob.size > 50 * 1024 * 1024) throw new Error('файл більший за 50 МБ — Telegram-бот такий не надішле');
   var fd = new FormData();
   fd.append('chat_id', c.chatId);
@@ -81,9 +87,10 @@ function tgAuto(st, file, replaced) {
     notify('📨 Протокол ' + st.id + ' надіслано в Telegram' + (c.chatTitle ? ' («' + c.chatTitle + '»)' : '') + '.');
     if (currentStudy() === st) updateTgUI();
   }).catch(function(e) {
-    if (e.network) {
+    if (e.network || e.retry) {
       setTgQueue(tgQueue().filter(function(x) { return x.id !== st.id; }).concat([{ id: st.id, replaced: !!replaced }]));
-      notify('📨 Немає зв\'язку з Telegram — протокол ' + st.id + ' надішлеться, щойно з\'явиться інтернет.');
+      notify(e.retry ? '📨 ' + e.message[0].toUpperCase() + e.message.slice(1) + ' — протокол ' + st.id + ' надішлеться пізніше.'
+                     : '📨 Немає зв\'язку з Telegram — протокол ' + st.id + ' надішлеться, щойно з\'явиться інтернет.');
     } else uiAlert('Не вдалося надіслати протокол ' + st.id + ' в Telegram: ' + e.message);
     if (currentStudy() === st) updateTgUI();
   });
@@ -102,7 +109,7 @@ async function tgFlushQueue() {
         await tgSendStudy(st, null, { replaced: q[i].replaced });
         setTgQueue(tgQueue().filter(function(x) { return x.id !== st.id; }));
         notify('📨 Протокол ' + st.id + ' надіслано в Telegram (з черги).');
-      } catch (e) { if (e.network) break; setTgQueue(tgQueue().filter(function(x) { return x.id !== st.id; })); }
+      } catch (e) { if (e.network || e.retry) break; setTgQueue(tgQueue().filter(function(x) { return x.id !== st.id; })); }
     }
   } finally { tgFlushing = false; if (currentStudy()) updateTgUI(); }
 }
@@ -112,7 +119,7 @@ function updateTgUI() {
   if (!info) return;
   if (!st || !st.protocolFile || (!st.tgSent && !tgQueue().some(function(x) { return x.id === st.id; }))) { info.innerHTML = ''; return; }
   var queued = tgQueue().some(function(x) { return x.id === st.id; });
-  info.innerHTML = queued ? '<span class="tg-wait">📨 У черзі на надсилання в Telegram (немає зв\'язку)</span>'
+  info.innerHTML = queued ? '<span class="tg-wait">📨 У черзі на надсилання в Telegram (немає зв\'язку або входу в Google)</span>'
     : '<span class="tg-ok">📨 Надіслано в Telegram ' + escapeHtml(new Date(st.tgSent.at).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })) +
       (st.tgSent.file && st.tgSent.file !== st.protocolFile.name ? ' (попередній файл)' : '') + '</span>';
 }
@@ -123,7 +130,7 @@ function openTelegramSettings() {
   var ov = document.createElement('div');
   ov.className = 'dx-overlay ui-dialog tg-dialog';
   ov.innerHTML = '<div class="dx-modal" role="dialog" aria-modal="true"><div class="dx-head"><h3>📨 Telegram</h3></div><div class="ui-body">' +
-    '<p class="ui-msg">Після натискання «Додати дослідження» з прикріпленим протоколом сайт надсилає файл протоколу в один заданий чат Telegram. Файли, прикріплені чи замінені пізніше в деталях, не надсилаються.</p>' +
+    '<p class="ui-msg">Після натискання «Додати дослідження» з прикріпленим протоколом сайт надсилає протокол <b>у форматі PDF</b> в один заданий чат Telegram (DOCX перетворюється на PDF через ваш Google Диск, тож потрібен вхід у Google). Файли, прикріплені чи замінені пізніше в деталях, не надсилаються.</p>' +
     '<ol class="tg-steps"><li>У Telegram відкрийте <b>@BotFather</b> → <code>/newbot</code> → скопіюйте ключ (токен) бота.</li>' +
     '<li>Додайте бота в потрібний чат і надішліть там <code>/start</code> (у групах бот бачить лише команди) — або напишіть боту в особисті.</li>' +
     '<li>Вставте ключ нижче й натисніть «🔎 Знайти чат».</li></ol>' +

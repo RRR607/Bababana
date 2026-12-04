@@ -377,6 +377,21 @@ async def main():
             lb2 = await pb.evaluate("CTSync.learnLog().filter(e=>e.key==='#lk').length")
             check("повторна синхронізація не дублює події", lb2 == 2, lb2)
 
+            # ── PDF для Telegram: DOCX → тимчасовий Google Doc → експорт PDF → тимчасовий видалено ──
+            await fill_study(pa, "CT-0950", "Пдф", "2026-11-22")
+            await pa.evaluate("""async ()=>{const b=await (await fetch('/tests/fixture_protocol.docx')).blob();
+                const st=studies.find(s=>s.id==='CT-0950'); st.protocolFile=await CTSync.storeFile('CT-0950', new File([b],'p.docx')); saveStudies();}""")
+            n_before = len(mock_state()["files"])
+            pdf = await pa.evaluate("""async ()=>{const b=await CTSync.toPdf(studies.find(s=>s.id==='CT-0950')); return new TextDecoder().decode((await b.arrayBuffer()).slice(0,12));}""")
+            await pa.wait_for_timeout(300)
+            ms = mock_state()
+            check("ще не на Диску: PDF через тимчасовий Google Doc, який одразу видалено",
+                  pdf.startswith("%PDF-MOCK:PK") and len(ms["deleted"]) == 1 and len(ms["files"]) == n_before
+                  and not any(f["name"].startswith("tmp-pdf") for f in ms["files"].values()), [pdf, ms["deleted"]])
+            await save(pa)
+            pdf2 = await pa.evaluate("""async ()=>{const b=await CTSync.toPdf(studies.find(s=>s.id==='CT-0950')); return new TextDecoder().decode((await b.arrayBuffer()).slice(0,10));}""")
+            check("уже на Диску (Google Doc): PDF одразу експортом, без тимчасових файлів", pdf2 == "%PDF-MOCK:" and len(mock_state()["deleted"]) == 1, pdf2)
+
             # ── аркуш «Тести промту» ──
             await pa.evaluate("CTSync.promptTestSave({version:'2026-12-03b', prompt:'a1b2c3', models:'gemini-3.8-flash', n:10, exact:7, recall:88, extra:9, errors:0})")
             await pa.wait_for_timeout(800)
@@ -425,7 +440,7 @@ async def main():
             pa2.on("pageerror", lambda e: errors.append(str(e)))
             await pa2.goto(ORIGIN + "/"); await pa2.wait_for_timeout(600)
             check("нова вкладка: дані зі сховища браузера, вікна налаштування немає",
-                  sorted(await rows(pa2)) == ["CT-0101", "CT-0102", "CT-0103", "CT-0104"] and await pa2.locator("#ctSetup").count() == 0)
+                  sorted(await rows(pa2)) == ["CT-0101", "CT-0102", "CT-0103", "CT-0104", "CT-0950"] and await pa2.locator("#ctSetup").count() == 0)
             await save(pa2)
             check("нова вкладка: «Зберегти» без повторного входу", not await pa2.evaluate("window.__tokenRequests"))
             await pa.wait_for_timeout(200)

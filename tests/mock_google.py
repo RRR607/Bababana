@@ -133,7 +133,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send_json(200, {"files": files, "sheets": S["sheets"], "calls": S["calls"],
                                             "meta": {sid: {t: {"groups": v["groups"], "links": {f"{a},{b}": u for (a, b), u in v["links"].items()}}
                                                            for t, v in m.items()} for sid, m in S.get("meta", {}).items()},
-                                            "batch": S.get("batch", {})})
+                                            "batch": S.get("batch", {}), "deleted": S.get("deleted", [])})
         if p == "/_set_rows":
             with LOCK:
                 S["sheets"][q["ss"]][q["tab"]] = json.loads(self.body())
@@ -235,8 +235,16 @@ class H(BaseHTTPRequestHandler):
             f = S["files"].get(fid)
             if not f:
                 return self.send_json(404, {"error": {"message": "File not found"}})
+            if method == "DELETE":
+                with LOCK:
+                    S["files"].pop(fid, None)
+                    S.setdefault("deleted", []).append(fid)
+                self.send_response(204); self.send_header("Access-Control-Allow-Origin", "*"); self.end_headers()
+                return
             if export:
                 assert f["mimeType"] == DOC, "export лише для Google Документів"
+                if q.get("mimeType") == "application/pdf":
+                    return self.send_bytes(b"%PDF-MOCK:" + f["content"], "application/pdf")
                 return self.send_bytes(b"DOCX-EXPORT:" + f["content"], "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
             if method == "GET" and q.get("alt") == "media":
                 return self.send_bytes(f["content"], f.get("mime", "application/octet-stream"))
@@ -263,7 +271,7 @@ class H(BaseHTTPRequestHandler):
             src_mime = head.decode().split("Content-Type:")[1].strip()
             fid = new_id("file_")
             with LOCK:
-                add_file(fid, meta["name"], meta.get("mimeType", src_mime), meta["parents"], meta.get("appProperties"), content)
+                add_file(fid, meta["name"], meta.get("mimeType", src_mime), meta.get("parents", ["root"]), meta.get("appProperties"), content)
                 S["files"][fid]["mime"] = src_mime
                 return self.send_json(200, {"id": fid, "webViewLink": link(fid), "modifiedTime": S["files"][fid]["modifiedTime"]})
         # ── Sheets ──
@@ -408,6 +416,9 @@ class H(BaseHTTPRequestHandler):
 
     def do_PUT(self):
         self.route("PUT")
+
+    def do_DELETE(self):
+        self.route("DELETE")
 
 
 if __name__ == "__main__":
