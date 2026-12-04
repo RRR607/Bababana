@@ -17,19 +17,29 @@ function tgQueue() { try { return JSON.parse(localStorage.getItem(TG_QUEUE_KEY) 
 function setTgQueue(q) { try { localStorage.setItem(TG_QUEUE_KEY, JSON.stringify(q)); } catch (e) {} }
 
 async function tgApi(method, body, token) {
-  var c = tgCfg(), r;
-  try { r = await fetch(TG_BASE + '/bot' + (token || c.token) + '/' + method, { method: 'POST', body: body }); }
+  var c = tgCfg(), r, txt = '';
+  // без параметрів (getMe, getUpdates) — GET: порожній multipart Telegram відхиляє з «HTTP 400»
+  try { r = await fetch(TG_BASE + '/bot' + String(token || c.token).trim() + '/' + method, body ? { method: 'POST', body: body } : { method: 'GET' }); }
   catch (e) { var ne = new Error('немає зв\'язку з Telegram'); ne.network = true; throw ne; }
   var j = null;
-  try { j = await r.json(); } catch (e) {}
+  try { txt = await r.text(); j = JSON.parse(txt); } catch (e) {}
   if (!j || !j.ok) {
-    var d = (j && j.description) || ('HTTP ' + r.status);
-    if (r.status === 401) d = 'невірний ключ бота';
-    else if (/chat not found/i.test(d)) d = 'чат не знайдено — перевірте ID чату і що бот доданий у чат';
-    else if (/bot was kicked|not a member|have no rights/i.test(d)) d = 'бота немає в чаті або він не має права писати';
+    var d = (j && j.description) || ('HTTP ' + r.status + (txt ? ': ' + txt.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) : ''));
+    if (r.status === 401 || r.status === 404) d = 'невірний ключ бота (перевірте, що скопійовано весь токен від @BotFather)';
+    else if (/chat not found/i.test(d)) d = 'чат не знайдено — перевірте ID чату (для груп він починається з «-», часто «-100…») і що бот доданий у чат';
+    else if (/bot was kicked|not a member|have no rights|not enough rights/i.test(d)) d = 'бота немає в чаті або він не має права писати';
+    else if (/chat_id is empty|invalid chat_id|chat_id/i.test(d)) d = 'неправильний ID чату: ' + d;
+    else if (r.status === 409) d = 'у бота ввімкнено webhook — «Знайти чат» не працює; вкажіть ID чату вручну або вимкніть webhook';
     var er = new Error(d); er.network = r.status >= 500 || r.status === 429; throw er;
   }
   return j.result;
+}
+/* ID чату: прибрати пробіли; t.me/назва → @назва. Числовий ID лишається як є («-100…» для груп і каналів). */
+function normChatId(v) {
+  v = String(v || '').replace(/\s+/g, '');
+  var m = /^(?:https?:\/\/)?t(?:elegram)?\.me\/([A-Za-z0-9_]{4,})\/?$/.exec(v);
+  if (m) return '@' + m[1];
+  return v;
 }
 function tgCaption(st, replaced) {
   var c = tgCfg(), parts = (st.bodyParts || []).join(', ');
@@ -115,10 +125,10 @@ function openTelegramSettings() {
   ov.innerHTML = '<div class="dx-modal" role="dialog" aria-modal="true"><div class="dx-head"><h3>📨 Telegram</h3></div><div class="ui-body">' +
     '<p class="ui-msg">Після натискання «Додати дослідження» з прикріпленим протоколом сайт надсилає файл протоколу в один заданий чат Telegram. Файли, прикріплені чи замінені пізніше в деталях, не надсилаються.</p>' +
     '<ol class="tg-steps"><li>У Telegram відкрийте <b>@BotFather</b> → <code>/newbot</code> → скопіюйте ключ (токен) бота.</li>' +
-    '<li>Додайте бота в потрібний чат (або напишіть боту в особисті) і надішліть там будь-яке повідомлення.</li>' +
+    '<li>Додайте бота в потрібний чат і надішліть там <code>/start</code> (у групах бот бачить лише команди) — або напишіть боту в особисті.</li>' +
     '<li>Вставте ключ нижче й натисніть «🔎 Знайти чат».</li></ol>' +
     '<label class="field"><span>Ключ бота (токен)</span><input type="password" id="tgToken" autocomplete="off" placeholder="123456789:AA…" value="' + escapeHtml(c.token) + '"></label>' +
-    '<div class="tg-row"><label class="field"><span>ID чату</span><input type="text" id="tgChat" autocomplete="off" placeholder="напр. -1001234567890" value="' + escapeHtml(c.chatId) + '"></label>' +
+    '<div class="tg-row"><label class="field"><span>ID чату</span><input type="text" id="tgChat" autocomplete="off" placeholder="напр. -1001234567890 або @назва_каналу" value="' + escapeHtml(c.chatId) + '"></label>' +
     '<button type="button" id="tgFind">🔎 Знайти чат</button></div>' +
     '<div id="tgMsg" class="ui-hint"></div><div id="tgChats" class="tg-chats"></div>' +
     '<label class="tg-check"><input type="checkbox" id="tgAuto"' + (c.auto ? ' checked' : '') + '> Надсилати протокол після «Додати дослідження»</label>' +
@@ -132,7 +142,8 @@ function openTelegramSettings() {
   var $ = function(id) { return ov.querySelector('#' + id); };
   var msg = function(t, bad) { $('tgMsg').innerHTML = t; $('tgMsg').className = bad ? 'ui-err' : 'ui-hint'; };
   var read = function() {
-    return { token: $('tgToken').value.trim(), chatId: $('tgChat').value.trim(), chatTitle: $('tgChat').dataset.title || (c.chatId === $('tgChat').value.trim() ? c.chatTitle : ''),
+    $('tgChat').value = normChatId($('tgChat').value);
+    return { token: $('tgToken').value.trim(), chatId: $('tgChat').value, chatTitle: $('tgChat').dataset.title || (c.chatId === $('tgChat').value.trim() ? c.chatTitle : ''),
              auto: $('tgAuto').checked, names: $('tgNames').checked };
   };
   var close = function() { if (ov.parentNode) ov.parentNode.removeChild(ov); };
@@ -142,15 +153,15 @@ function openTelegramSettings() {
     if (!tok) { msg('Спершу вставте ключ бота.', true); return; }
     msg('Шукаю чати…');
     try {
-      var me = await tgApi('getMe', new FormData(), tok);
-      var ups = await tgApi('getUpdates', new FormData(), tok), seen = {}, list = [];
+      var me = await tgApi('getMe', null, tok);
+      var ups = await tgApi('getUpdates', null, tok), seen = {}, list = [];
       ups.forEach(function(u) {
         var m = u.message || u.channel_post || u.edited_message || u.my_chat_member || u.edited_channel_post, ch = m && m.chat;
         if (!ch || seen[ch.id]) return;
         seen[ch.id] = 1;
         list.push({ id: String(ch.id), title: ch.title || [ch.first_name, ch.last_name].filter(Boolean).join(' ') || ch.username || String(ch.id), type: ch.type });
       });
-      if (!list.length) { msg('Бот <b>@' + escapeHtml(me.username || '') + '</b> знайдений, але повідомлень ще не бачив. Напишіть щось у потрібному чаті (де є бот) і натисніть «Знайти чат» ще раз.'); $('tgChats').innerHTML = ''; return; }
+      if (!list.length) { msg('Бот <b>@' + escapeHtml(me.username || '') + '</b> знайдений, але повідомлень ще не бачив. Надішліть у потрібному чаті <code>/start@' + escapeHtml(me.username || '') + '</code> (або видаліть і знову додайте бота в чат) і натисніть «Знайти чат» ще раз.'); $('tgChats').innerHTML = ''; return; }
       msg('Бот <b>@' + escapeHtml(me.username || '') + '</b>. Оберіть чат:');
       $('tgChats').innerHTML = list.map(function(x) {
         return '<button type="button" class="tg-chat" data-id="' + escapeHtml(x.id) + '" data-title="' + escapeHtml(x.title) + '">' +

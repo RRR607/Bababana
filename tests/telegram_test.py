@@ -15,6 +15,8 @@ async def tg(route):
     if MODE["net"] == "down":
         return await route.abort()
     CALLS.append((method, req.url.split("/bot")[1].split("/")[0], body))
+    if method in ("getMe", "getUpdates") and req.method != "GET":   # як справжній Telegram: порожній multipart → 400 без JSON
+        return await route.fulfill(status=400, content_type="text/html", body="<html><body><center><h1>400 Bad Request</h1></center></body></html>")
     if method == "getMe":
         res = {"ok": True, "result": {"id": 1, "username": "ct_journal_bot"}}
     elif method == "getUpdates":
@@ -47,10 +49,18 @@ async def main():
             chats = await pg.locator(".tg-chat").all_inner_texts()
             T.check("«Знайти чат»: бот і чати з останніх повідомлень", len(chats) == 2 and "КТ протоколи" in chats[0] and "@ct_journal_bot" in await pg.inner_text("#tgMsg"), chats)
             await pg.click(".tg-chat >> nth=0")
+            await pg.fill("#tgChat", " https://t.me/kt_protocols "); await pg.click("#tgTest"); await pg.wait_for_timeout(300)
+            T.check("посилання t.me → @назва", await pg.input_value("#tgChat") == "@kt_protocols" and b"@kt_protocols" in CALLS[-1][2])
+            await pg.click(".tg-chat >> nth=0")
             T.check("вибір чату підставляє ID", await pg.input_value("#tgChat") == "-1001234")
             await pg.screenshot(path="/tmp/tg_settings.png")
             await pg.click("#tgTest"); await pg.wait_for_timeout(300)
             T.check("тестове повідомлення надіслано в обраний чат", CALLS[-1][0] == "sendMessage" and b"-1001234" in CALLS[-1][2] and "надіслано" in await pg.inner_text("#tgMsg"))
+            MODE["chat"] = "bad"
+            await pg.fill("#tgChat", "1234"); await pg.click("#tgTest"); await pg.wait_for_timeout(300)
+            T.check("невірний ID чату — зрозуміле пояснення, а не «HTTP 400»", "чат не знайдено" in await pg.inner_text("#tgMsg") and "-100" in await pg.inner_text("#tgMsg"), await pg.inner_text("#tgMsg"))
+            MODE["chat"] = "ok"
+            await pg.click(".tg-chat >> nth=0")
             await pg.click("#tgSave"); await pg.wait_for_timeout(200)
             T.check("налаштування збережено, кнопка «📨 Telegram» підсвічена", await pg.evaluate("tgReady()") and "on" in (await pg.get_attribute("#telegramBtn", "class") or ""))
             # ── автонадсилання після додавання протоколу ──
