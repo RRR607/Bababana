@@ -490,7 +490,7 @@ function startApp() {
   var tbody = document.querySelector('#studiesTable tbody');
   if (tbody) {
     tbody.addEventListener('click', function(e) {
-      var tr = e.target.closest('tr');
+      var tr = e.target.closest('tr[data-id]');
       if (!tr) return;
       var id = tr.dataset.id;
       if (e.target.closest('.delete-study')) deleteStudy(id);
@@ -517,7 +517,7 @@ function openTrash() {
     var list = trash.slice().sort(function(a, b) { return String(b.deletedAt).localeCompare(String(a.deletedAt)); });
     var rows = list.map(function(s) {
       var left = trashDaysLeft(s), d = new Date(s.deletedAt);
-      return '<tr data-id="' + escapeHtml(s.id) + '"><td class="id-cell">' + escapeHtml(s.id) + '</td><td>' + escapeHtml(s.date || '') + '</td>' +
+      return '<tr data-id="' + escapeHtml(s.id) + '"><td class="id-cell">' + escapeHtml(s.id) + '</td><td>' + escapeHtml(uaDate(s.date)) + '</td>' +
         '<td>' + escapeHtml(s.patientName || '') + '</td><td>' + escapeHtml(s.species || '') + '</td><td>' + escapeHtml(s.owner || '') + '</td>' +
         '<td>' + ((s.pathologies || []).length) + '</td>' +
         '<td>' + (isNaN(d) ? '—' : d.toLocaleDateString('uk-UA')) + '<div class="trash-left' + (left <= 3 ? ' soon' : '') + '">ще ' + left + ' ' + plural(left, 'день', 'дні', 'днів') + '</div></td>' +

@@ -8,13 +8,13 @@
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230e6a87'/%3E%3Ctext x='16' y='21' font-family='Arial' font-size='13' font-weight='700' fill='white' text-anchor='middle'%3EКТ%3C/text%3E%3C/svg%3E">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="js/store.js?v=2026-12-04b"></script>
-<script src="js/sync/core.js?v=2026-12-04b"></script>
-<script src="js/sync/sheets.js?v=2026-12-04b"></script>
-<script src="js/sync/log.js?v=2026-12-04b"></script>
-<script src="js/sync/overview.js?v=2026-12-04b"></script>
-<script src="js/sync/ui.js?v=2026-12-04b"></script>
-<link rel="stylesheet" href="css/app.css?v=2026-12-04b">
+<script src="js/store.js?v=2026-12-04g"></script>
+<script src="js/sync/core.js?v=2026-12-04g"></script>
+<script src="js/sync/sheets.js?v=2026-12-04g"></script>
+<script src="js/sync/log.js?v=2026-12-04g"></script>
+<script src="js/sync/overview.js?v=2026-12-04g"></script>
+<script src="js/sync/ui.js?v=2026-12-04g"></script>
+<link rel="stylesheet" href="css/app.css?v=2026-12-04g">
 </head>
 <body>
 <header class="app-header">
@@ -23,8 +23,9 @@
     <h1>Журнал КТ-досліджень <small>Ветеринарія</small></h1>
   </div>
   <div class="toolbar">
-    <button type="button" id="importProtocolBtn" title="Заповнити нове дослідження з протоколу DOCX">📄 Додати протокол</button>
+    <button type="button" id="importProtocolBtn" title="Заповнити нове дослідження з протоколу DOCX (або просто перетягніть файл на сторінку)">📄 Додати протокол</button>
     <button type="button" id="geminiBtn" class="secondary" title="Gemini: діагнози з заключення протоколу">✨ Gemini</button>
+    <button type="button" id="telegramBtn" title="Налаштувати надсилання протоколів у Telegram">📨 Telegram</button>
     <button id="changePasswordBtn" class="secondary">Змінити пароль</button>
     <button type="button" id="hardReloadBtn" class="secondary icon-btn" title="Оновити сторінку: завантажити найновішу версію сайту (без кешу браузера) і свіжі дані з Google" aria-label="Оновити сторінку">⟳</button>
   </div>
@@ -135,7 +136,7 @@
 <section id="study-list-section">
   <div class="section-head">
     <h2>Список досліджень</h2>
-    <span class="head-right"><p id="resultCount"></p><button id="trashBtn" type="button" class="small" title="Видалені дослідження — можна відновити протягом 30 днів">🗑 Кошик</button></span>
+    <span class="head-right"><p id="resultCount"></p><span class="cols-wrap"><button id="colsBtn" type="button" class="small" aria-haspopup="true" aria-expanded="false" title="Які колонки показувати в таблиці">⚙ Колонки</button><div id="colsPop" class="cols-pop" hidden></div></span><button id="trashBtn" type="button" class="small" title="Видалені дослідження — можна відновити протягом 30 днів">🗑 Кошик</button></span>
   </div>
   <div id="idGapBanner" class="idgap" hidden></div>
   <div class="search-box">
@@ -167,12 +168,13 @@
   <div class="table-wrap">
   <table id="studiesTable">
     <thead><tr>
-      <th class="sortable" data-sort="id" tabindex="0" aria-sort="none">ID <span class="sort-ind"></span></th><th class="sortable" data-sort="date" tabindex="0" aria-sort="none">Дата <span class="sort-ind"></span></th><th>Кличка</th><th>Вид</th><th>Порода</th>
-      <th>Вік</th><th>Вага, кг</th><th>Власник</th><th>Ділянки тіла</th><th>Контраст</th><th>Діагнози</th><th>Дії</th>
+      <th class="sortable c-id" data-sort="id" tabindex="0" aria-sort="none">ID <span class="sort-ind"></span></th><th class="sortable c-date" data-sort="date" tabindex="0" aria-sort="none">Дата <span class="sort-ind"></span></th><th class="c-name">Кличка</th><th class="c-species">Вид</th><th class="c-breed">Порода</th>
+      <th class="c-age">Вік</th><th class="c-weight">Вага, кг</th><th class="c-sex">Стать</th><th class="c-owner">Власник</th><th class="c-doctor">Лікар</th><th class="c-parts">Ділянки тіла</th><th class="c-contrast">Контраст</th><th class="c-dx">Діагнози</th><th class="c-actions">Дії</th>
     </tr></thead>
     <tbody></tbody>
   </table>
   </div>
+  <div id="tableMore" class="table-more" hidden></div>
   <p class="hint">Натисніть на рядок, щоб відкрити деталі. 📎 біля ID — прикріплено заключення (DOCX або PDF).</p>
 </section>
 
@@ -216,6 +218,7 @@
       <button type="button" id="reanalyzeProtocolBtn" class="ai-btn hidden" title="Надіслати заключення цього протоколу в Gemini ще раз і додати знайдені діагнози">✨ Діагнози з протоколу</button>
       <button type="button" id="removeProtocolBtn" class="danger hidden">🗑️ Видалити файл</button>
     </div>
+    <div id="tgInfo" class="tg-info"></div>
     <input type="file" id="protocolFileInput" accept=".docx,.doc,.pdf,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" style="display:none;">
   </div>
 </section>
@@ -259,19 +262,21 @@
   </div>
 </div>
 
-<script src="js/dictionary.js?v=2026-12-04b"></script>
-<script src="js/core.js?v=2026-12-04b"></script>
-<script src="js/studies-view.js?v=2026-12-04b"></script>
-<script src="js/stats.js?v=2026-12-04b"></script>
-<script src="js/pickers.js?v=2026-12-04b"></script>
-<script src="js/gemini/config.js?v=2026-12-04b"></script>
-<script src="js/gemini/prompt.js?v=2026-12-04b"></script>
-<script src="js/gemini/api.js?v=2026-12-04b"></script>
-<script src="js/gemini/flow.js?v=2026-12-04b"></script>
-<script src="js/gemini/settings.js?v=2026-12-04b"></script>
-<script src="js/gemini/prompt-test.js?v=2026-12-04b"></script>
-<script src="js/gemini/learning-report.js?v=2026-12-04b"></script>
-<script src="js/protocol-import.js?v=2026-12-04b"></script>
-<script src="js/app.js?v=2026-12-04b"></script>
+<script src="js/dictionary.js?v=2026-12-04g"></script>
+<script src="js/core.js?v=2026-12-04g"></script>
+<script src="js/studies-view.js?v=2026-12-04g"></script>
+<script src="js/stats.js?v=2026-12-04g"></script>
+<script src="js/pickers.js?v=2026-12-04g"></script>
+<script src="js/gemini/config.js?v=2026-12-04g"></script>
+<script src="js/gemini/prompt.js?v=2026-12-04g"></script>
+<script src="js/gemini/api.js?v=2026-12-04g"></script>
+<script src="js/gemini/flow.js?v=2026-12-04g"></script>
+<script src="js/gemini/settings.js?v=2026-12-04g"></script>
+<script src="js/gemini/prompt-test.js?v=2026-12-04g"></script>
+<script src="js/gemini/learning-report.js?v=2026-12-04g"></script>
+<script src="js/protocol-import.js?v=2026-12-04g"></script>
+<script src="js/dropzone.js?v=2026-12-04g"></script>
+<script src="js/telegram.js?v=2026-12-04g"></script>
+<script src="js/app.js?v=2026-12-04g"></script>
 </body>
 </html>

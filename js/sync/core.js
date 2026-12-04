@@ -88,6 +88,7 @@
   function canon(study) { return JSON.stringify(sorted(clean(study))); }
   function canonHash(study) { return hashStr(canon(study)); }
   function persistPage() {
+    if (window.ctDataChanged) window.ctDataChanged();
     var renum = false;
     try { renum = !!(window.ensureStudySeq && window.ensureStudySeq()); } catch (e) { console.error(e); }
     window.CTStore.set('studies', studiesArr());

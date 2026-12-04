@@ -1,11 +1,15 @@
 /* Таблиця досліджень, панель деталей, файл заключення. */
 'use strict';
 
+/* Таблиця показується частинами: спершу TABLE_PAGE рядків, далі — «Показати ще». Ліміт скидається,
+   коли змінюються пошук, фільтри чи сортування; обране дослідження завжди видно. */
+var TABLE_PAGE = 200, tableLimit = TABLE_PAGE, tableSig = '';
 function renderStudiesTable() {
   var tbody = document.querySelector('#studiesTable tbody');
   if (!tbody) return;
-  tbody.innerHTML = '';
   var filtered = studies.filter(studyMatchesFilters);
+  var sig = [searchQuery, filterPatient, filterSpecies, filterBreed, filterAge, filterOwner, filterBodyPart, filterContrast, studySort.key, studySort.dir].join('\u0001');
+  if (sig !== tableSig) { tableSig = sig; tableLimit = TABLE_PAGE; }
   if (studySort.key) {
     var k = studySort.key, dir = studySort.dir;
     filtered = filtered.map(function(s, i) { return [s, i]; }).sort(function(a, b) {
@@ -42,10 +46,13 @@ function renderStudiesTable() {
     if (dl.innerHTML !== html) dl.innerHTML = html;
   }
   var pcount = patientCounts();
-  filtered.forEach(function(study) {
-    var tr = document.createElement('tr');
-    if (study.id === selectedStudyId) tr.classList.add('selected');
-    tr.dataset.id = study.id;
+  var shown = filtered.slice(0, tableLimit), html = [], extra = null;
+  // обране дослідження за межами показаних — додаємо його окремим рядком унизу (без перемальовування тисяч рядків)
+  if (selectedStudyId && filtered.length > shown.length) {
+    for (var si = shown.length; si < filtered.length; si++) if (filtered[si].id === selectedStudyId) { extra = filtered[si]; break; }
+  }
+  if (extra) shown = shown.concat([extra]);
+  shown.forEach(function(study) {
     var pc = (study.pathologies && study.pathologies.length) || 0;
     var bClass = pc === 0 ? 'badge zero' : 'badge';
     var dx;
@@ -59,24 +66,41 @@ function renderStudiesTable() {
       ? '<span class="badge contrast">+</span> ' + highlight(study.contrastType || 'так', searchQuery)
       : '<span class="badge nocontrast">—</span>';
     var fileIcon = study.protocolFile ? ' 📎' : '';
-    tr.innerHTML =
-      '<td class="id-cell">' + highlight(study.id, searchQuery) + fileIcon + '</td>' +
-      '<td>' + highlight(study.date || '', searchQuery) + '</td>' +
-      '<td>' + highlight(study.patientName || '', searchQuery) +
+    html.push('<tr data-id="' + escapeHtml(study.id) + '"' + (study.id === selectedStudyId ? ' class="selected"' : '') + '>' +
+      '<td class="id-cell c-id">' + highlight(study.id, searchQuery) + fileIcon + '</td>' +
+      '<td class="c-date">' + highlight(uaDate(study.date), searchQuery) + '</td>' +
+      '<td class="c-name">' + highlight(study.patientName || '', searchQuery) +
         (pcount[patientKeyOf(study)] > 1 ? ' <span class="name-hist" title="Досліджень цього пацієнта: ' + pcount[patientKeyOf(study)] + '">🕘 ' + pcount[patientKeyOf(study)] + '</span>' : '') + '</td>' +
-      '<td>' + highlight(study.species || '', searchQuery) + '</td>' +
-      '<td>' + highlight(study.breed || '', searchQuery) + '</td>' +
-      '<td>' + highlight(study.age || '', searchQuery) + '</td>' +
-      '<td>' + highlight(study.weight || '', searchQuery) + '</td>' +
-      '<td>' + highlight(study.owner || '', searchQuery) + '</td>' +
-      '<td>' + ((study.bodyParts || []).length ? '<div class="cell-lines">' + study.bodyParts.map(function(b) { return '<div>' + highlight(b, searchQuery) + '</div>'; }).join('') + '</div>' : '') + '</td>' +
-      '<td>' + contrast + '</td>' +
-      '<td class="dx-cell">' + dx + '</td>' +
-      '<td class="row-btns"><button class="edit-study" data-id="' + escapeHtml(study.id) + '">Редагувати</button>' +
-      '<button class="danger delete-study" data-id="' + escapeHtml(study.id) + '">Видалити</button></td>';
-    tbody.appendChild(tr);
+      '<td class="c-species">' + highlight(study.species || '', searchQuery) + '</td>' +
+      '<td class="c-breed">' + highlight(study.breed || '', searchQuery) + '</td>' +
+      '<td class="c-age">' + highlight(study.age || '', searchQuery) + '</td>' +
+      '<td class="c-weight">' + highlight(study.weight || '', searchQuery) + '</td>' +
+      '<td class="c-sex">' + highlight(study.sex || '', searchQuery) + '</td>' +
+      '<td class="c-owner">' + highlight(study.owner || '', searchQuery) + '</td>' +
+      '<td class="c-doctor">' + highlight(study.doctor || '', searchQuery) + '</td>' +
+      '<td class="c-parts">' + ((study.bodyParts || []).length ? '<div class="cell-lines">' + study.bodyParts.map(function(b) { return '<div>' + highlight(b, searchQuery) + '</div>'; }).join('') + '</div>' : '') + '</td>' +
+      '<td class="c-contrast">' + contrast + '</td>' +
+      '<td class="dx-cell c-dx">' + dx + '</td>' +
+      '<td class="row-btns c-actions"><button class="edit-study" data-id="' + escapeHtml(study.id) + '">Редагувати</button>' +
+      '<button class="danger delete-study" data-id="' + escapeHtml(study.id) + '">Видалити</button></td></tr>');
   });
+  if (extra) html.splice(html.length - 1, 0, '<tr class="gap-row"><td colspan="14">⋯ обране дослідження (у списку нижче)</td></tr>');
+  tbody.innerHTML = html.join('');
+  var more = document.getElementById('tableMore');
+  if (more) {
+    var rest = filtered.length - shown.length + (extra ? 1 : 0);
+    more.hidden = rest <= 0;
+    more.innerHTML = rest > 0 ? 'Показано ' + (shown.length - (extra ? 1 : 0)) + ' з ' + filtered.length +
+      ' <button type="button" class="small" data-more="page">Показати ще ' + Math.min(TABLE_PAGE, rest) + '</button>' +
+      (rest > TABLE_PAGE ? ' <button type="button" class="small" data-more="all">Показати всі</button>' : '') : '';
+  }
 }
+document.addEventListener('click', function(e) {
+  var b = e.target.closest && e.target.closest('#tableMore [data-more]');
+  if (!b) return;
+  tableLimit = b.dataset.more === 'all' ? Infinity : tableLimit + TABLE_PAGE;
+  renderStudiesTable();
+});
 function syncLayout() {
   var panel = document.getElementById('detail-panel'), main = document.querySelector('main');
   if (main && panel) main.classList.toggle('no-detail', panel.classList.contains('hidden'));
@@ -106,7 +130,7 @@ function renderDetailInner() {
       kv('Кличка', e(study.patientName)) + kv('Вид / порода', e(study.species) + ' · ' + e(study.breed)) +
       kv('Вік', e(study.age)) + kv('Вага', study.weight ? escapeHtml(study.weight) + ' кг' : '—') + kv('Стать', e(study.sex)) + '</div></div>' +
     '<div class="grp grp-owner"><div class="grp-h">👤 Власник і дата</div><div class="grp-kv">' +
-      kv('Власник', e(study.owner)) + kv('Дата', e(study.date)) + kv('Лікар', e(study.doctor)) +
+      kv('Власник', e(study.owner)) + kv('Дата', e(uaDate(study.date))) + kv('Лікар', e(study.doctor)) +
       kv('Дата заповнення', study.protocolCreated ? escapeHtml(fmtDateTimeUa(study.protocolCreated)) : '—') + '</div></div>' +
     '<div class="grp grp-study"><div class="grp-h">🩻 Дослідження</div><div class="grp-kv">' +
       kv('Ділянки тіла', parts) + kv('Контраст', contrast) + '</div></div>' + patientHistoryHtml(study);
@@ -179,6 +203,7 @@ function updateProtocolFileUI() {
     atBtn.textContent = '🔄 Замінити файл';
     var raBtn = document.getElementById('reanalyzeProtocolBtn');
     if (raBtn) raBtn.classList.toggle('hidden', isPdf(f) || !(window.geminiReady && geminiReady()));
+    if (typeof updateTgUI === 'function') updateTgUI();
   } else {
     infoEl.innerHTML = '<div class="protocol-file-empty">Заключення ще не прикріплено. Натисніть «Прикріпити файл» і виберіть DOCX або PDF.</div>';
     opBtn.classList.add('hidden');
@@ -187,6 +212,7 @@ function updateProtocolFileUI() {
     atBtn.textContent = '📎 Прикріпити файл';
     var raBtn0 = document.getElementById('reanalyzeProtocolBtn');
     if (raBtn0) raBtn0.classList.add('hidden');
+    if (typeof updateTgUI === 'function') updateTgUI();
   }
 }
 var PROTOCOL_EXT = ['docx', 'doc', 'pdf'];

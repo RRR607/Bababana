@@ -1,0 +1,197 @@
+/* 📨 Telegram: файл протоколу — в один заданий чат лише після «Додати дослідження» (нове дослідження з протоколом).
+   Прикріплення чи заміна файлу в деталях у Telegram не надсилаються.
+   Без сервера: сайт сам звертається до Telegram Bot API (sendDocument). Ключ бота й ID чату зберігаються
+   лише в цьому браузері (на кожному комп'ютері вводяться один раз). Надсилає той комп'ютер, де файл прикріпили.
+   Якщо зв'язку немає — дослідження стає в чергу й надсилається, щойно з'явиться інтернет. */
+'use strict';
+
+var TG_KEY = 'ctTelegram', TG_QUEUE_KEY = 'ctTelegramQueue';
+var TG_BASE = window.CT_TG_BASE || 'https://api.telegram.org';
+function tgCfg() {
+  try { return Object.assign({ token: '', chatId: '', chatTitle: '', auto: true, names: false }, JSON.parse(localStorage.getItem(TG_KEY) || '{}')); }
+  catch (e) { return { token: '', chatId: '', chatTitle: '', auto: true, names: false }; }
+}
+function setTgCfg(c) { try { if (c) localStorage.setItem(TG_KEY, JSON.stringify(c)); else localStorage.removeItem(TG_KEY); } catch (e) {} }
+function tgReady() { var c = tgCfg(); return !!(c.token && c.chatId); }
+function tgQueue() { try { return JSON.parse(localStorage.getItem(TG_QUEUE_KEY) || '[]') || []; } catch (e) { return []; } }
+function setTgQueue(q) { try { localStorage.setItem(TG_QUEUE_KEY, JSON.stringify(q)); } catch (e) {} }
+
+async function tgApi(method, body, token) {
+  var c = tgCfg(), r;
+  try { r = await fetch(TG_BASE + '/bot' + (token || c.token) + '/' + method, { method: 'POST', body: body }); }
+  catch (e) { var ne = new Error('немає зв\'язку з Telegram'); ne.network = true; throw ne; }
+  var j = null;
+  try { j = await r.json(); } catch (e) {}
+  if (!j || !j.ok) {
+    var d = (j && j.description) || ('HTTP ' + r.status);
+    if (r.status === 401) d = 'невірний ключ бота';
+    else if (/chat not found/i.test(d)) d = 'чат не знайдено — перевірте ID чату і що бот доданий у чат';
+    else if (/bot was kicked|not a member|have no rights/i.test(d)) d = 'бота немає в чаті або він не має права писати';
+    var er = new Error(d); er.network = r.status >= 500 || r.status === 429; throw er;
+  }
+  return j.result;
+}
+function tgCaption(st, replaced) {
+  var c = tgCfg(), parts = (st.bodyParts || []).join(', ');
+  var dx = (st.pathologies || []).filter(function(p) { return p && p.diagnosis; }).map(function(p) { return p.diagnosis; });
+  var lines = [
+    (replaced ? '🔄 Оновлений протокол ' : '🩻 Протокол ') + st.id + (st.date ? ' · ' + uaDate(st.date) : ''),
+    [st.species, st.breed, st.age].filter(Boolean).join(', ') + (parts ? ' · ' + parts : ''),
+    st.withContrast ? 'Контраст: ' + (st.contrastType || 'так') : '',
+    c.names ? [st.patientName ? 'Кличка: ' + st.patientName : '', st.owner ? 'Власник: ' + st.owner : ''].filter(Boolean).join(' · ') : '',
+    st.doctor ? 'Лікар: ' + st.doctor : '',
+    dx.length ? 'Діагнози: ' + dx.join('; ') : ''
+  ].filter(Boolean);
+  var t = lines.join('\n');
+  return t.length > 1000 ? t.slice(0, 997) + '…' : t;
+}
+/* Надіслати файл протоколу дослідження в чат. file — File/Blob (якщо немає — береться з журналу / Диска). */
+async function tgSendStudy(st, file, opts) {
+  opts = opts || {};
+  var c = tgCfg();
+  if (!c.token || !c.chatId) throw new Error('Telegram не налаштовано');
+  if (!st || !st.protocolFile) throw new Error('у дослідження немає файлу протоколу');
+  var blob = file, name = st.protocolFile.name;
+  if (!blob) { var got = await window.CTSync.downloadBlob(st); blob = got.blob; }
+  if (blob.size > 50 * 1024 * 1024) throw new Error('файл більший за 50 МБ — Telegram-бот такий не надішле');
+  var fd = new FormData();
+  fd.append('chat_id', c.chatId);
+  fd.append('document', blob, name);
+  fd.append('caption', tgCaption(st, opts.replaced));
+  await tgApi('sendDocument', fd);
+  st.tgSent = { at: new Date().toISOString(), file: name };
+  saveStudies();
+  return true;
+}
+/* Автоматично після прикріплення файлу. Помилка зв'язку → у чергу; інша помилка → повідомлення. */
+function tgAuto(st, file, replaced) {
+  var c = tgCfg();
+  if (!c.auto || !c.token || !c.chatId || !st) return;
+  tgSendStudy(st, file, { replaced: replaced }).then(function() {
+    notify('📨 Протокол ' + st.id + ' надіслано в Telegram' + (c.chatTitle ? ' («' + c.chatTitle + '»)' : '') + '.');
+    if (currentStudy() === st) updateTgUI();
+  }).catch(function(e) {
+    if (e.network) {
+      setTgQueue(tgQueue().filter(function(x) { return x.id !== st.id; }).concat([{ id: st.id, replaced: !!replaced }]));
+      notify('📨 Немає зв\'язку з Telegram — протокол ' + st.id + ' надішлеться, щойно з\'явиться інтернет.');
+    } else uiAlert('Не вдалося надіслати протокол ' + st.id + ' в Telegram: ' + e.message);
+    if (currentStudy() === st) updateTgUI();
+  });
+}
+var tgFlushing = false;
+async function tgFlushQueue() {
+  if (tgFlushing || !tgReady() || !navigator.onLine) return;
+  var q = tgQueue();
+  if (!q.length) return;
+  tgFlushing = true;
+  try {
+    for (var i = 0; i < q.length; i++) {
+      var st = findStudyById(q[i].id);
+      if (!st || !st.protocolFile) { setTgQueue(tgQueue().filter(function(x) { return x.id !== q[i].id; })); continue; }
+      try {
+        await tgSendStudy(st, null, { replaced: q[i].replaced });
+        setTgQueue(tgQueue().filter(function(x) { return x.id !== st.id; }));
+        notify('📨 Протокол ' + st.id + ' надіслано в Telegram (з черги).');
+      } catch (e) { if (e.network) break; setTgQueue(tgQueue().filter(function(x) { return x.id !== st.id; })); }
+    }
+  } finally { tgFlushing = false; if (currentStudy()) updateTgUI(); }
+}
+/* Рядок стану в блоці «Заключення» деталей. */
+function updateTgUI() {
+  var st = currentStudy(), info = document.getElementById('tgInfo');
+  if (!info) return;
+  if (!st || !st.protocolFile || (!st.tgSent && !tgQueue().some(function(x) { return x.id === st.id; }))) { info.innerHTML = ''; return; }
+  var queued = tgQueue().some(function(x) { return x.id === st.id; });
+  info.innerHTML = queued ? '<span class="tg-wait">📨 У черзі на надсилання в Telegram (немає зв\'язку)</span>'
+    : '<span class="tg-ok">📨 Надіслано в Telegram ' + escapeHtml(new Date(st.tgSent.at).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })) +
+      (st.tgSent.file && st.tgSent.file !== st.protocolFile.name ? ' (попередній файл)' : '') + '</span>';
+}
+
+/* ── Налаштування ── */
+function openTelegramSettings() {
+  var c = tgCfg();
+  var ov = document.createElement('div');
+  ov.className = 'dx-overlay ui-dialog tg-dialog';
+  ov.innerHTML = '<div class="dx-modal" role="dialog" aria-modal="true"><div class="dx-head"><h3>📨 Telegram</h3></div><div class="ui-body">' +
+    '<p class="ui-msg">Після натискання «Додати дослідження» з прикріпленим протоколом сайт надсилає файл протоколу в один заданий чат Telegram. Файли, прикріплені чи замінені пізніше в деталях, не надсилаються.</p>' +
+    '<ol class="tg-steps"><li>У Telegram відкрийте <b>@BotFather</b> → <code>/newbot</code> → скопіюйте ключ (токен) бота.</li>' +
+    '<li>Додайте бота в потрібний чат (або напишіть боту в особисті) і надішліть там будь-яке повідомлення.</li>' +
+    '<li>Вставте ключ нижче й натисніть «🔎 Знайти чат».</li></ol>' +
+    '<label class="field"><span>Ключ бота (токен)</span><input type="password" id="tgToken" autocomplete="off" placeholder="123456789:AA…" value="' + escapeHtml(c.token) + '"></label>' +
+    '<div class="tg-row"><label class="field"><span>ID чату</span><input type="text" id="tgChat" autocomplete="off" placeholder="напр. -1001234567890" value="' + escapeHtml(c.chatId) + '"></label>' +
+    '<button type="button" id="tgFind">🔎 Знайти чат</button></div>' +
+    '<div id="tgMsg" class="ui-hint"></div><div id="tgChats" class="tg-chats"></div>' +
+    '<label class="tg-check"><input type="checkbox" id="tgAuto"' + (c.auto ? ' checked' : '') + '> Надсилати протокол після «Додати дослідження»</label>' +
+    '<label class="tg-check"><input type="checkbox" id="tgNames"' + (c.names ? ' checked' : '') + '> Додавати в підпис кличку й власника (сам файл їх і так містить)</label>' +
+    '<p class="ui-hint">Ключ і чат зберігаються лише в цьому браузері. На іншому комп\'ютері введіть їх так само — тоді й звідти протоколи надсилатимуться.</p>' +
+    '</div>' +
+    '<div class="ms-footer" style="gap:8px;justify-content:flex-end">' + (c.token ? '<button type="button" id="tgDel" class="danger" style="margin-right:auto">Вимкнути</button>' : '') +
+    '<button type="button" id="tgTest">✉️ Надіслати тест</button><button type="button" class="ui-cancel">Скасувати</button>' +
+    '<button type="button" class="ui-ok" id="tgSave" style="background:var(--accent);border-color:var(--accent);color:#fff">Зберегти</button></div></div>';
+  document.body.appendChild(ov);
+  var $ = function(id) { return ov.querySelector('#' + id); };
+  var msg = function(t, bad) { $('tgMsg').innerHTML = t; $('tgMsg').className = bad ? 'ui-err' : 'ui-hint'; };
+  var read = function() {
+    return { token: $('tgToken').value.trim(), chatId: $('tgChat').value.trim(), chatTitle: $('tgChat').dataset.title || (c.chatId === $('tgChat').value.trim() ? c.chatTitle : ''),
+             auto: $('tgAuto').checked, names: $('tgNames').checked };
+  };
+  var close = function() { if (ov.parentNode) ov.parentNode.removeChild(ov); };
+  ov.querySelector('.ui-cancel').onclick = close;
+  $('tgFind').onclick = async function() {
+    var tok = $('tgToken').value.trim();
+    if (!tok) { msg('Спершу вставте ключ бота.', true); return; }
+    msg('Шукаю чати…');
+    try {
+      var me = await tgApi('getMe', new FormData(), tok);
+      var ups = await tgApi('getUpdates', new FormData(), tok), seen = {}, list = [];
+      ups.forEach(function(u) {
+        var m = u.message || u.channel_post || u.edited_message || u.my_chat_member || u.edited_channel_post, ch = m && m.chat;
+        if (!ch || seen[ch.id]) return;
+        seen[ch.id] = 1;
+        list.push({ id: String(ch.id), title: ch.title || [ch.first_name, ch.last_name].filter(Boolean).join(' ') || ch.username || String(ch.id), type: ch.type });
+      });
+      if (!list.length) { msg('Бот <b>@' + escapeHtml(me.username || '') + '</b> знайдений, але повідомлень ще не бачив. Напишіть щось у потрібному чаті (де є бот) і натисніть «Знайти чат» ще раз.'); $('tgChats').innerHTML = ''; return; }
+      msg('Бот <b>@' + escapeHtml(me.username || '') + '</b>. Оберіть чат:');
+      $('tgChats').innerHTML = list.map(function(x) {
+        return '<button type="button" class="tg-chat" data-id="' + escapeHtml(x.id) + '" data-title="' + escapeHtml(x.title) + '">' +
+          (x.type === 'private' ? '👤 ' : x.type === 'channel' ? '📢 ' : '👥 ') + escapeHtml(x.title) + ' <small>' + escapeHtml(x.id) + '</small></button>';
+      }).join('');
+    } catch (e) { msg('Помилка: ' + escapeHtml(e.message), true); }
+  };
+  $('tgChats').onclick = function(e) {
+    var b = e.target.closest('.tg-chat');
+    if (!b) return;
+    $('tgChat').value = b.dataset.id; $('tgChat').dataset.title = b.dataset.title;
+    ov.querySelectorAll('.tg-chat').forEach(function(x) { x.classList.toggle('on', x === b); });
+  };
+  $('tgTest').onclick = async function() {
+    var n = read();
+    if (!n.token || !n.chatId) { msg('Вкажіть ключ бота і ID чату.', true); return; }
+    msg('Надсилаю…');
+    try {
+      var fd = new FormData(); fd.append('chat_id', n.chatId); fd.append('text', '✅ Журнал КТ підключено: сюди надходитимуть файли протоколів.');
+      await tgApi('sendMessage', fd, n.token);
+      msg('✓ Тестове повідомлення надіслано — перевірте чат.');
+    } catch (e) { msg('Помилка: ' + escapeHtml(e.message), true); }
+  };
+  $('tgSave').onclick = function() {
+    var n = read();
+    if (!n.token || !n.chatId) { msg('Вкажіть ключ бота і ID чату.', true); return; }
+    setTgCfg(n); close(); updateTgBtn(); if (currentStudy()) updateTgUI();
+    notify('Telegram налаштовано' + (n.auto ? ': протокол надсилатиметься після «Додати дослідження».' : ' (надсилання вимкнено).'));
+    tgFlushQueue();
+  };
+  if ($('tgDel')) $('tgDel').onclick = function() { setTgCfg(null); setTgQueue([]); close(); updateTgBtn(); if (currentStudy()) updateTgUI(); notify('Telegram вимкнено.'); };
+}
+function updateTgBtn() {
+  var b = document.getElementById('telegramBtn');
+  if (b) { b.classList.toggle('on', tgReady()); b.title = tgReady() ? 'Telegram підключено' + (tgCfg().chatTitle ? ': «' + tgCfg().chatTitle + '»' : '') : 'Налаштувати надсилання протоколів у Telegram'; }
+}
+document.addEventListener('DOMContentLoaded', function() {
+  var b = document.getElementById('telegramBtn');
+  if (b) b.addEventListener('click', openTelegramSettings);
+  updateTgBtn();
+  window.addEventListener('online', tgFlushQueue);
+  setInterval(tgFlushQueue, 120000);
+  setTimeout(tgFlushQueue, 4000);
+});
