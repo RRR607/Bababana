@@ -28,18 +28,18 @@ async def main():
             await (await fc.value).set_files(os.path.join(H, "fixture_protocol.docx"))
             await pg.wait_for_timeout(800)
             if await pg.locator(".ui-dialog").count(): await pg.click(".ui-dialog button >> nth=-1")
-            T.check("з протоколу: лікар (хто редагував, не автор шаблону) і час створення (місцевий)",
-                    await pg.input_value("[name=doctor]") == "Тестовий Лікар" and await pg.input_value("[name=protocolCreated]") == "2026-11-14T11:30",
+            T.check("з протоколу: лікар і дата заповнення з підпису наприкінці (а не з властивостей файлу)",
+                    await pg.input_value("[name=doctor]") == "Тестова Т.Т." and await pg.input_value("[name=protocolCreated]") == "2026-11-15",
                     [await pg.input_value("[name=doctor]"), await pg.input_value("[name=protocolCreated]")])
             await pg.screenshot(path="/tmp/form_doctor.png", clip={"x":0,"y":60,"width":1440,"height":420})
             await pg.click("#studySubmitBtn"); await pg.wait_for_timeout(400)
             s = await pg.evaluate("(()=>{const s=studies.find(x=>x.id==='33564732-2393'); return [s.doctor, s.protocolCreated]})()")
-            T.check("збережено в досліджені", s == ["Тестовий Лікар", "2026-11-14T11:30"], s)
+            T.check("збережено в досліджені", s == ["Тестова Т.Т.", "2026-11-15"], s)
             det = " ".join((await pg.inner_text("#studyDetails .grp-owner")).split())
-            T.check("у деталях: «Лікар» і «Протокол створено»", "Лікар Тестовий Лікар" in det and "Протокол створено 14.11.2026 11:30" in det, det)
-            T.check("пошук за лікарем", await pg.evaluate("(()=>{searchQuery='тестовий лікар'; return studies.filter(studyMatchesFilters).length})()") == 1)
+            T.check("у деталях: «Лікар» і «Протокол створено»", "Лікар Тестова Т.Т." in det and "Дата заповнення 15.11.2026" in det, det)
+            T.check("пошук за лікарем", await pg.evaluate("(()=>{searchQuery='тестова т.т.'; return studies.filter(studyMatchesFilters).length})()") == 1)
             await pg.evaluate("searchQuery=''")
-            T.check("лікар — у підказках поля", await pg.evaluate("[...document.querySelectorAll('#doctorList option')].map(o=>o.value)") == ["Тестовий Лікар"])
+            T.check("лікар — у підказках поля", await pg.evaluate("[...document.querySelectorAll('#doctorList option')].map(o=>o.value)") == ["Тестова Т.Т."])
             # ── пропущені ID ──
             await pg.evaluate("(a)=>{a.forEach(s=>studies.push(s)); saveStudies(); renderStudiesTable();}",
                               [st(str(n)) for n in [2380, 2381, 2382, 2383, 2385, 2386, 2387, 2389, 2391]])
@@ -63,6 +63,11 @@ async def main():
             ban = " ".join((await pg.inner_text("#idGapBanner")).split())
             T.check("префікс і нулі: пропущено CT-0103", "CT-0103" in ban, ban)
             await pg.screenshot(path="/tmp/idgap.png")
+            sig = await pg.evaluate("""parseSignature(['Рекомендовано: консультація лікаря-хірурга.', 'Порівняно з дослідженням від 15.10.2026 динаміка негативна, ' + 'текст '.repeat(30),
+                                        '28.11.2026 Лікар вет. медицини Альошина В.С.'])""")
+            T.check("підпис у рядку таблиці «дата Лікар …»; «консультація лікаря» і дати в тексті не плутаються", sig == {"doctor": "Альошина В.С.", "date": "2026-11-28"}, sig)
+            sig2 = await pg.evaluate("parseSignature(['Лікар-рентгенолог: Іваненко О.О.', '01.12.2026 р.'])")
+            T.check("інші варіанти підпису", sig2 == {"doctor": "Іваненко О.О.", "date": "2026-12-01"}, sig2)
             gap = await pg.evaluate("checkIdGaps('X-5')")
             T.check("перше дослідження з новим префіксом — без попереджень", gap is None, gap)
             T.check("без помилок JS", not errs, errs)

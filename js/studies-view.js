@@ -107,7 +107,7 @@ function renderDetailInner() {
       kv('Вік', e(study.age)) + kv('Вага', study.weight ? escapeHtml(study.weight) + ' кг' : '—') + kv('Стать', e(study.sex)) + '</div></div>' +
     '<div class="grp grp-owner"><div class="grp-h">👤 Власник і дата</div><div class="grp-kv">' +
       kv('Власник', e(study.owner)) + kv('Дата', e(study.date)) + kv('Лікар', e(study.doctor)) +
-      kv('Протокол створено', study.protocolCreated ? escapeHtml(fmtDateTimeUa(study.protocolCreated)) : '—') + '</div></div>' +
+      kv('Дата заповнення', study.protocolCreated ? escapeHtml(fmtDateTimeUa(study.protocolCreated)) : '—') + '</div></div>' +
     '<div class="grp grp-study"><div class="grp-h">🩻 Дослідження</div><div class="grp-kv">' +
       kv('Ділянки тіла', parts) + kv('Контраст', contrast) + '</div></div>' + patientHistoryHtml(study);
   var n = (study.pathologies || []).length;
@@ -206,7 +206,12 @@ async function attachProtocolFile(file) {
     var prev = st.protocolFile;
     st.protocolFile = meta;
     if (ext === 'docx' && (!st.doctor || !st.protocolCreated)) {
-      try { var dm = await docxMeta(await file.arrayBuffer()); if (!st.doctor && dm.doctor) st.doctor = dm.doctor; if (!st.protocolCreated && dm.created) st.protocolCreated = dm.created; } catch (e) {}
+      try {
+        var fbuf = await file.arrayBuffer(), dm = await docxMeta(fbuf), sig = parseSignature(docxLines(await readZipEntry(fbuf, 'word/document.xml')));
+        var doc = sig.doctor || dm.doctor, dt = sig.date || String(dm.created || '').slice(0, 10);
+        if (!st.doctor && doc) st.doctor = doc;
+        if (!st.protocolCreated && dt) st.protocolCreated = dt;
+      } catch (e) {}
     }
     if (!saveStudies()) { st.protocolFile = prev; return; }
     renderDetail();

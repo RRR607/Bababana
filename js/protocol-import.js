@@ -127,9 +127,35 @@ async function docxMeta(buf) {
   if (/^(user|admin|администратор|адміністратор|користувач|microsoft office user|пользователь)$/i.test(doctor)) doctor = '';
   return { doctor: doctor, created: localDateTime(xmlText(xml, 'dcterms:created') || xmlText(xml, 'dcterms:modified')) };
 }
+/* Підпис наприкінці протоколу: рядок «28.11.2026» і «Лікар вет. медицини Альошина В.С.» (зазвичай у таблиці
+   після «Увага! Висновок актуальний…»). Шукаємо в останніх 20 рядках, знизу вгору. */
+var DOCTOR_RE = /(?:^|\s)((?:ветеринарний\s+)?лікар(?=[\s.,:\-‑–]|$).*|(?:виконав|виконала|дослідження\s+(?:провів|провела|виконав|виконала))(?=[\s:\-–]|$).*)$/i;
+var DOCTOR_PREFIX = /^(?:ветеринарний\s+)?лікар(?:\s*[-‑–]\s*[а-яіїєґ']+)?(?:\s+(?:вет(?:еринарної)?\.?|ветеринарної))?(?:\s+медицини)?(?:\s*[-‑–]\s*[а-яіїєґ']+)?\s*[:\-–]?\s*|^(?:виконав|виконала|дослідження\s+(?:провів|провела|виконав|виконала))\s*[:\-–]?\s*/i;
+var SIG_DATE_RE = /(?:^|\s)(\d{1,2}[.\/]\d{1,2}[.\/]\d{4})(?:\s*р\.?)?(?=\s|$)/;
+function parseSignature(lines) {
+  var flat = [];
+  (lines || []).forEach(function(l) { String(l).split('\n').forEach(function(x) { x = x.replace(/\s+/g, ' ').trim(); if (x) flat.push(x); }); });
+  var tail = flat.slice(-20), out = {};
+  for (var i = tail.length - 1; i >= 0; i--) {
+    var l = tail[i];
+    if (l.length > 140) continue;                       // підпис — короткий рядок, не текст висновку
+    if (!out.doctor) {
+      var dm = DOCTOR_RE.exec(l);
+      if (dm && !/консультац|рекоменд/i.test(l)) {
+        var name = dm[1].replace(DOCTOR_PREFIX, '').replace(/_{2,}.*$/, '').replace(/\s*(?:підпис|печатка).*$/i, '').trim();
+        if (name && name.length <= 60) out.doctor = name;
+      }
+    }
+    if (!out.date) { var m = SIG_DATE_RE.exec(l); if (m) out.date = mapDate(m[1]); }
+    if (out.doctor && out.date) break;
+  }
+  return out;
+}
 function fmtDateTimeUa(v) {
   var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(v || '');
-  return m ? m[3] + '.' + m[2] + '.' + m[1] + ' ' + m[4] + ':' + m[5] : (v || '');
+  if (m) return m[3] + '.' + m[2] + '.' + m[1] + ' ' + m[4] + ':' + m[5];
+  m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v || '');
+  return m ? m[3] + '.' + m[2] + '.' + m[1] : (v || '');
 }
 function isPlaceholder(v) { return /^(Виберіть елемент|Клацніть або торкніться|Click or tap|Choose an item)/i.test(v || ''); }
 function parseProtocolLines(lines) {
@@ -263,7 +289,9 @@ async function importProtocol(file) {
       var buf = await file.arrayBuffer();
       allLines = docxLines(await readZipEntry(buf, 'word/document.xml')); info = parseProtocolLines(allLines);
       var dm = await docxMeta(buf);
-      info.doctor = dm.doctor; info.created = dm.created;
+      var sig = parseSignature(allLines);
+      info.doctor = sig.doctor || dm.doctor;
+      info.created = sig.date || String(dm.created || '').slice(0, 10);
     }
     catch (e) { uiAlert('Не вдалося прочитати протокол: ' + e.message); return; }
   }

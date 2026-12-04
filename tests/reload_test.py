@@ -30,7 +30,7 @@ async def main():
             nav = next(i for i, u in enumerate(urls) if "&r=" in u)
             before = urls[:nav]
             T.check("перед перезавантаженням сторінку, усі скрипти й стилі запитано заново (cache: reload)",
-                    "http://127.0.0.1:8108/" in before and all(any(f in u for u in before) for f in ["js/store.js", "js/sync.js", "js/app.js", "js/gemini.js", "css/app.css"]), before)
+                    "http://127.0.0.1:8108/" in before and all(any(f in u for u in before) for f in ["js/store.js", "js/sync/core.js", "js/sync/ui.js", "js/app.js", "js/gemini/config.js", "js/gemini/learning-report.js", "css/app.css"]), before)
             T.check("сторінка перезавантажилась із міткою, і її прибрано з адреси", pg.url == "http://127.0.0.1:8108/?x=1#top", pg.url)
             T.check("дані на місці після оновлення", await pg.evaluate("studies.map(s=>s.id)") == ["CT-0700"])
             T.check("без помилок JS", not errs, errs)

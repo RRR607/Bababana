@@ -339,7 +339,7 @@ function startEditStudy(id) {
   setEditMode(id);
   resetStudyForm(form);
   var v = { studyId: st.id, patientName: st.patientName, species: st.species, breed: st.breed, age: st.age,
-            weight: st.weight, sex: st.sex, owner: st.owner, date: st.date, doctor: st.doctor, protocolCreated: st.protocolCreated };
+            weight: st.weight, sex: st.sex, owner: st.owner, date: st.date, doctor: st.doctor, protocolCreated: String(st.protocolCreated || '').slice(0, 10) };
   Object.keys(v).forEach(function(k) { if (form.elements[k]) form.elements[k].value = v[k] || ''; });
   bodyPartsBuffer = (st.bodyParts || []).slice();
   renderBodyPartChips();
@@ -397,7 +397,7 @@ function diagnosesReport() {
     totalAi += p.filter(function(x) { return x.source === 'gemini'; }).length;
   });
   var now = new Date(), pad = function(n) { return (n < 10 ? '0' : '') + n; };
-  var ver = (document.querySelector('script[src*="pickers.js"]') || { getAttribute: function() { return ''; } }).getAttribute('src').split('v=')[1] || '—';
+  var ver = (document.querySelector('script[src*="js/app.js"]') || { getAttribute: function() { return ''; } }).getAttribute('src').split('v=')[1] || '—';
   var out = ['# Список діагнозів — Журнал КТ', '',
     'Дата: ' + now.toLocaleString('uk-UA') + ' · версія сайту: ' + ver,
     'Досліджень: ' + studies.length + ' (з діагнозами: ' + withDx + ') · записів діагнозів: ' + totalDx + ' (✨ Gemini: ' + totalAi + ')',

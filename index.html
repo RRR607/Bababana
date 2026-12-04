@@ -8,9 +8,13 @@
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230e6a87'/%3E%3Ctext x='16' y='21' font-family='Arial' font-size='13' font-weight='700' fill='white' text-anchor='middle'%3EКТ%3C/text%3E%3C/svg%3E">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="js/store.js?v=2026-12-03d"></script>
-<script src="js/sync.js?v=2026-12-03d"></script>
-<link rel="stylesheet" href="css/app.css?v=2026-12-03d">
+<script src="js/store.js?v=2026-12-04b"></script>
+<script src="js/sync/core.js?v=2026-12-04b"></script>
+<script src="js/sync/sheets.js?v=2026-12-04b"></script>
+<script src="js/sync/log.js?v=2026-12-04b"></script>
+<script src="js/sync/overview.js?v=2026-12-04b"></script>
+<script src="js/sync/ui.js?v=2026-12-04b"></script>
+<link rel="stylesheet" href="css/app.css?v=2026-12-04b">
 </head>
 <body>
 <header class="app-header">
@@ -101,11 +105,11 @@
     </div>
     <label class="field f-gray"><span>Лікар</span>
       <input type="text" name="doctor" list="doctorList" placeholder="Хто заповнив протокол" autocomplete="off"><datalist id="doctorList"></datalist></label>
-    <label class="field f-gray"><span>Протокол створено</span>
-      <input type="datetime-local" name="protocolCreated"></label>
+    <label class="field f-gray"><span>Дата заповнення</span>
+      <input type="date" name="protocolCreated"></label>
     <div id="pendingProtocol" class="pending-protocol hidden"></div>
     <div class="form-actions">
-      <p class="hint">Поля зі стрілкою відкривають список вибору. Усі поля, крім породи, ваги, лікаря й часу створення протоколу, обов'язкові.</p>
+      <p class="hint">Поля зі стрілкою відкривають список вибору. Усі поля, крім породи, ваги, лікаря й дати заповнення, обов'язкові.</p>
       <span class="form-buttons">
         <button type="button" id="cancelEditBtn" class="hidden">Скасувати</button>
         <button type="submit" id="studySubmitBtn">Додати дослідження</button>
@@ -255,13 +259,19 @@
   </div>
 </div>
 
-<script src="js/dictionary.js?v=2026-12-03d"></script>
-<script src="js/core.js?v=2026-12-03d"></script>
-<script src="js/studies-view.js?v=2026-12-03d"></script>
-<script src="js/stats.js?v=2026-12-03d"></script>
-<script src="js/pickers.js?v=2026-12-03d"></script>
-<script src="js/gemini.js?v=2026-12-03d"></script>
-<script src="js/protocol-import.js?v=2026-12-03d"></script>
-<script src="js/app.js?v=2026-12-03d"></script>
+<script src="js/dictionary.js?v=2026-12-04b"></script>
+<script src="js/core.js?v=2026-12-04b"></script>
+<script src="js/studies-view.js?v=2026-12-04b"></script>
+<script src="js/stats.js?v=2026-12-04b"></script>
+<script src="js/pickers.js?v=2026-12-04b"></script>
+<script src="js/gemini/config.js?v=2026-12-04b"></script>
+<script src="js/gemini/prompt.js?v=2026-12-04b"></script>
+<script src="js/gemini/api.js?v=2026-12-04b"></script>
+<script src="js/gemini/flow.js?v=2026-12-04b"></script>
+<script src="js/gemini/settings.js?v=2026-12-04b"></script>
+<script src="js/gemini/prompt-test.js?v=2026-12-04b"></script>
+<script src="js/gemini/learning-report.js?v=2026-12-04b"></script>
+<script src="js/protocol-import.js?v=2026-12-04b"></script>
+<script src="js/app.js?v=2026-12-04b"></script>
 </body>
 </html>

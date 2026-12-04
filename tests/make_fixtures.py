@@ -16,7 +16,7 @@ FINDINGS = [
 ]
 
 
-def protocol(path, header, extra_rows=(), zone="", date="", conclusion=None, doctor=None, created=None):
+def protocol(path, header, extra_rows=(), zone="", date="", conclusion=None, doctor=None, created=None, signature=None):
     d = Document()
     import datetime
     d.core_properties.author = "Шаблон Клініки"
@@ -40,6 +40,10 @@ def protocol(path, header, extra_rows=(), zone="", date="", conclusion=None, doc
         cell.text = INTRO
         for line in conclusion:
             cell.add_paragraph(line)
+    if signature:   # підпис наприкінці: таблиця «дата | Лікар …», як у справжніх протоколах
+        d.add_paragraph("Увага! Висновок актуальний на момент дослідження (тестовий текст).")
+        row = d.add_table(rows=1, cols=2).rows[0].cells
+        row[0].text, row[1].text = signature
     d.save(os.path.join(HERE, path))
 
 
@@ -49,7 +53,7 @@ def make():
     c1 = ["Новоутворення лівої носової порожнини з інвазією в ретробульбарний простір.", "Отиту лівого середнього вуха.І"]
     import datetime
     protocol("fixture_protocol.docx", h1, zone="голова, шия", date="14.11.2026", conclusion=c1,
-             doctor="Тестовий Лікар", created=datetime.datetime(2026, 11, 14, 9, 30, tzinfo=datetime.timezone.utc))
+             doctor="Тестовий Лікар", signature=("15.11.2026", "Лікар вет. медицини Тестова Т.Т."), created=datetime.datetime(2026, 11, 14, 9, 30, tzinfo=datetime.timezone.utc))
     protocol("fixture_noconcl.docx", h1, zone="голова, шия", date="14.11.2026")
     h2 = [("ID пацієнта:", "4512"), ("Власник:", "Коваль Олег"), ("Вид тварини:", "собака"), ("Порода:", ""),
           ("Кличка:", "Айк"), ("Вік:", "5 р"), ("Стать:", "male")]
