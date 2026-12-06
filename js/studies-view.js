@@ -198,7 +198,9 @@ function updateProtocolFileUI() {
       '<div class="protocol-file-meta">' + (f.size ? 'Розмір: ' + formatFileSize(f.size) + ' · ' : '') + 'Прикріплено: ' + attachedDate + '</div>' +
       status + '</div>';
     opBtn.classList.remove('hidden');
-    dlBtn.classList.remove('hidden');
+    dlBtn.classList.toggle('hidden', isPdf(f));
+    var pdfBtn = document.getElementById('downloadPdfBtn');
+    if (pdfBtn) pdfBtn.classList.remove('hidden');
     rmBtn.classList.remove('hidden');
     atBtn.textContent = '🔄 Замінити файл';
     var raBtn = document.getElementById('reanalyzeProtocolBtn');
@@ -208,6 +210,8 @@ function updateProtocolFileUI() {
     infoEl.innerHTML = '<div class="protocol-file-empty">Заключення ще не прикріплено. Натисніть «Прикріпити файл» і виберіть DOCX або PDF.</div>';
     opBtn.classList.add('hidden');
     dlBtn.classList.add('hidden');
+    var pdfBtn0 = document.getElementById('downloadPdfBtn');
+    if (pdfBtn0) pdfBtn0.classList.add('hidden');
     rmBtn.classList.add('hidden');
     atBtn.textContent = '📎 Прикріпити файл';
     var raBtn0 = document.getElementById('reanalyzeProtocolBtn');
@@ -257,14 +261,24 @@ async function openProtocolFile() {
   window.open(f.docUrl, '_blank', 'noopener');
   notify('Відкрито в новій вкладці.');
 }
-async function downloadProtocolFile() {
+async function downloadProtocolFile(asPdf) {
   var st = currentStudy();
   if (!st || !st.protocolFile) { uiAlert('Файл не прикріплено.'); return; }
+  var btn = document.getElementById(asPdf === true ? 'downloadPdfBtn' : 'downloadProtocolBtn');
+  if (btn) btn.disabled = true;
   try {
     if (!window.CTSync) throw new Error('модуль синхронізації не завантажено');
-    var got = await window.CTSync.downloadBlob(st);
-    var name = got.name || (st.id + '.docx');
-    var blob = got.blob;
+    var name, blob;
+    var base = String(st.protocolFile.name || st.id).replace(/\.(docx?|pdf|rtf|odt)$/i, '');
+    if (asPdf === true && !isPdf(st.protocolFile)) {
+      notify('Готую PDF…');
+      blob = await window.CTSync.toPdf(st);          // DOCX → PDF через Google Диск
+      name = base + '.pdf';
+    } else {
+      var got = await window.CTSync.downloadBlob(st);
+      blob = got.blob;
+      name = isPdf(st.protocolFile) ? base + '.pdf' : base + '.docx';
+    }
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
     a.href = url; a.download = name;
@@ -272,6 +286,7 @@ async function downloadProtocolFile() {
     setTimeout(function() { URL.revokeObjectURL(url); }, 2000);
     notify('Збережено у «Завантаження»: ' + name);
   } catch (e) { uiAlert('Помилка завантаження: ' + e.message); }
+  finally { if (btn) btn.disabled = false; }
 }
 async function removeProtocolFile() {
   var st = currentStudy();

@@ -391,6 +391,15 @@ async def main():
             await save(pa)
             pdf2 = await pa.evaluate("""async ()=>{const b=await CTSync.toPdf(studies.find(s=>s.id==='CT-0950')); return new TextDecoder().decode((await b.arrayBuffer()).slice(0,10));}""")
             check("уже на Диску (Google Doc): PDF одразу експортом, без тимчасових файлів", pdf2 == "%PDF-MOCK:" and len(mock_state()["deleted"]) == 1, pdf2)
+            await pa.click("#studiesTable tbody tr[data-id='CT-0950']"); await pa.wait_for_timeout(200)
+            async with pa.expect_download() as dl:
+                await pa.click("#downloadPdfBtn")
+            d = await dl.value; body = open(await d.path(), "rb").read()
+            check("деталі: «⬇️ PDF» — завантажується p.pdf", d.suggested_filename == "p.pdf" and body.startswith(b"%PDF-MOCK:"), d.suggested_filename)
+            async with pa.expect_download() as dl:
+                await pa.click("#downloadProtocolBtn")
+            d = await dl.value; body = open(await d.path(), "rb").read()
+            check("деталі: «⬇️ DOCX» — завантажується p.docx", d.suggested_filename == "p.docx" and not body.startswith(b"%PDF"), d.suggested_filename)
 
             # ── аркуш «Тести промту» ──
             await pa.evaluate("CTSync.promptTestSave({version:'2026-12-03b', prompt:'a1b2c3', models:'gemini-3.8-flash', n:10, exact:7, recall:88, extra:9, errors:0})")

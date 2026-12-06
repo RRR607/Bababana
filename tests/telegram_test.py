@@ -30,6 +30,15 @@ async def tg(route):
 
 def sends(): return [c for c in CALLS if c[0] == "sendDocument"]
 
+async def ask(pg, ok=True):
+    """Вікно «Надіслати в Telegram?» після «Додати дослідження»."""
+    await pg.wait_for_selector(".ui-dialog", timeout=5000)
+    txt = await pg.inner_text(".ui-dialog")
+    if not ok: await pg.screenshot(path="/tmp/tg_ask.png")
+    await pg.click(".ui-dialog .ui-ok" if ok else ".ui-dialog .ui-cancel")
+    await pg.wait_for_timeout(1000)
+    return txt
+
 async def main():
     make_fixtures.make()
     web = subprocess.Popen([sys.executable, "-m", "http.server", "8115", "-d", T.SITE, "--bind", "127.0.0.1"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -73,7 +82,15 @@ async def main():
             await (await fc.value).set_files(os.path.join(H, "fixture_protocol.docx")); await pg.wait_for_timeout(800)
             if await pg.locator(".ui-dialog").count(): await pg.click(".ui-dialog button >> nth=-1")
             T.check("до «Додати дослідження» нічого не надсилається", len(sends()) == 0)
-            await pg.click("#studySubmitBtn"); await pg.wait_for_timeout(1200)
+            await pg.click("#studySubmitBtn")
+            q = await ask(pg, ok=False)
+            T.check("після «Додати дослідження» — вікно «Надіслати в Telegram?»; «Ні» — нічого не надіслано", "Надіслати протокол 33564732-2393" in q and "КТ протоколи" in q and len(sends()) == 0, q)
+            await pg.evaluate("(()=>{moveToTrash('33564732-2393'); deleteForever('33564732-2393'); renderStudiesTable();})()")
+            async with pg.expect_file_chooser() as fc:
+                await pg.click("#importProtocolBtn")
+            await (await fc.value).set_files(os.path.join(H, "fixture_protocol.docx")); await pg.wait_for_timeout(800)
+            if await pg.locator(".ui-dialog").count(): await pg.click(".ui-dialog button >> nth=-1")
+            await pg.click("#studySubmitBtn"); await ask(pg, ok=True)
             s = sends()
             T.check("після додавання — один sendDocument у заданий чат, файл протоколу у форматі PDF", len(s) == 1 and s[0][1] == "123:ABC" and b'name="chat_id"\r\n\r\n-1001234' in s[0][2]
                     and b'filename="fixture_protocol.pdf"' in s[0][2] and b"Content-Type: application/pdf" in s[0][2], [len(s), s[0][2][:400]])
@@ -81,9 +98,10 @@ async def main():
             T.check("підпис: ID, дата, вид, ділянки, лікар; без клички й власника за замовчуванням",
                     cap.startswith("🩻 Протокол 33564732-2393 · 14.11.2026") and "Кішка" in cap and "Голова, Шия" in cap and "Лікар: Тестова Т.Т." in cap
                     and "Мурка" not in cap and "Петренко" not in cap, cap)
-            T.check("у деталях: «Надіслано в Telegram», кнопки ручного надсилання немає", "Надіслано в Telegram" in await pg.inner_text("#tgInfo")
-                    and await pg.locator("#tgSendBtn").count() == 0)
-            await pg.screenshot(path="/tmp/tg_detail.png")
+            T.check("у деталях: «Надіслано в Telegram» і кнопка «Надіслати ще раз»", "Надіслано в Telegram" in await pg.inner_text("#tgInfo")
+                    and await pg.inner_text("#tgSendBtn") == "📨 Надіслати в Telegram ще раз")
+            await pg.evaluate("document.querySelector('.protocol-file-block').scrollIntoView({block:'center'})")
+            await (await pg.query_selector(".protocol-file-block")).screenshot(path="/tmp/tg_detail.png")
             T.check("позначка надсилання зберігається в досліджені", await pg.evaluate("!!studies.find(s=>s.id==='33564732-2393').tgSent"))
             # ── заміна файлу в деталях — НЕ надсилається ──
             async with pg.expect_file_chooser() as fc:
@@ -91,24 +109,28 @@ async def main():
             await (await fc.value).set_files(os.path.join(H, "fixture_protocol2.docx")); await pg.wait_for_timeout(300)
             await pg.click(".ui-dialog .ui-ok"); await pg.wait_for_timeout(1000)
             T.check("заміна файлу в деталях — у Telegram не надсилається", len(sends()) == 1)
+            await pg.click("#tgSendBtn"); await pg.wait_for_selector(".ui-dialog")
+            T.check("повторне ручне надсилання — з підтвердженням", "уже надсилався" in await pg.inner_text(".ui-dialog"))
+            await pg.click(".ui-dialog .ui-ok"); await pg.wait_for_timeout(800)
+            T.check("кнопка «Надіслати в Telegram» — надіслано PDF нового файлу", len(sends()) == 2 and b'filename="fixture_protocol2.pdf"' in sends()[-1][2])
             # ── прикріплення в деталях до дослідження без файлу — НЕ надсилається ──
             await T.fill_study(pg, "CT-0900", "Без протоколу", "2026-11-20")
             await pg.click("#studiesTable tbody tr[data-id='CT-0900']")
             async with pg.expect_file_chooser() as fc:
                 await pg.click("#attachProtocolBtn")
             await (await fc.value).set_files(os.path.join(H, "fixture_protocol2.docx")); await pg.wait_for_timeout(1000)
-            T.check("прикріплення пізніше в деталях — не надсилається", len(sends()) == 1 and await pg.inner_text("#tgInfo") == "")
+            T.check("прикріплення пізніше в деталях — автоматично не надсилається, кнопка є", len(sends()) == 2 and await pg.inner_text("#tgInfo") == "" and await pg.is_visible("#tgSendBtn"))
             # ── немає зв'язку → черга (новий протокол через «Додати дослідження») ──
             MODE["net"] = "down"
             async with pg.expect_file_chooser() as fc:
                 await pg.click("#importProtocolBtn")
             await (await fc.value).set_files(os.path.join(H, "fixture_protocol2.docx")); await pg.wait_for_timeout(800)
             if await pg.locator(".ui-dialog").count(): await pg.click(".ui-dialog button >> nth=-1")
-            await pg.click("#studySubmitBtn"); await pg.wait_for_timeout(1200)
+            await pg.click("#studySubmitBtn"); await ask(pg, ok=True)
             T.check("без зв'язку — у черзі, видно в деталях", await pg.evaluate("tgQueue().map(x=>x.id)") == ["4512"] and "У черзі" in await pg.inner_text("#tgInfo"))
             MODE["net"] = "ok"
             await pg.evaluate("window.dispatchEvent(new Event('online'))"); await pg.wait_for_timeout(1200)
-            T.check("з'явився зв'язок — надіслано з черги", await pg.evaluate("tgQueue().length") == 0 and len(sends()) == 2 and "Надіслано в Telegram" in await pg.inner_text("#tgInfo"))
+            T.check("з'явився зв'язок — надіслано з черги", await pg.evaluate("tgQueue().length") == 0 and len(sends()) == 3 and "Надіслано в Telegram" in await pg.inner_text("#tgInfo"))
             # ── немає входу в Google (PDF не зробити) → черга, потім надсилається ──
             await pg.evaluate("window.__pdfOk=false")
             await pg.evaluate("(()=>{moveToTrash('4512'); deleteForever('4512'); renderStudiesTable();})()")
@@ -116,10 +138,10 @@ async def main():
                 await pg.click("#importProtocolBtn")
             await (await fc.value).set_files(os.path.join(H, "fixture_protocol2.docx")); await pg.wait_for_timeout(800)
             if await pg.locator(".ui-dialog").count(): await pg.click(".ui-dialog button >> nth=-1")
-            await pg.click("#studySubmitBtn"); await pg.wait_for_timeout(1000)
-            T.check("без входу в Google — у черзі, DOCX не надсилається", await pg.evaluate("tgQueue().map(x=>x.id)") == ["4512"] and len(sends()) == 2)
+            await pg.click("#studySubmitBtn"); await ask(pg, ok=True)
+            T.check("без входу в Google — у черзі, DOCX не надсилається", await pg.evaluate("tgQueue().map(x=>x.id)") == ["4512"] and len(sends()) == 3)
             await pg.evaluate("(()=>{window.__pdfOk=true; tgFlushQueue();})()"); await pg.wait_for_timeout(1000)
-            T.check("після входу — надіслано PDF з черги", await pg.evaluate("tgQueue().length") == 0 and len(sends()) == 3 and b'.pdf"' in sends()[-1][2])
+            T.check("після входу — надіслано PDF з черги", await pg.evaluate("tgQueue().length") == 0 and len(sends()) == 4 and b'.pdf"' in sends()[-1][2])
             # ── надсилання вимкнено ──
             await pg.evaluate("setTgCfg(Object.assign(tgCfg(), {auto:false}))")
             await pg.evaluate("(()=>{moveToTrash('4512'); deleteForever('4512'); renderStudiesTable();})()")
@@ -128,7 +150,8 @@ async def main():
             await (await fc.value).set_files(os.path.join(H, "fixture_protocol2.docx")); await pg.wait_for_timeout(800)
             if await pg.locator(".ui-dialog").count(): await pg.click(".ui-dialog button >> nth=-1")
             await pg.click("#studySubmitBtn"); await pg.wait_for_timeout(1000)
-            T.check("надсилання вимкнено — нічого не надсилається", len(sends()) == 3)
+            T.check("питання вимкнено в налаштуваннях — вікна немає", await pg.locator(".ui-dialog").count() == 0)
+            T.check("питання вимкнено — нічого не надсилається", len(sends()) == 4)
             T.check("без помилок JS", not errs, errs)
     finally:
         web.terminate()

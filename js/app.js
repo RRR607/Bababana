@@ -377,7 +377,9 @@ function startApp() {
   var raBtn = document.getElementById('reanalyzeProtocolBtn');
   if (raBtn) raBtn.addEventListener('click', reanalyzeProtocol);
   var dlBtn = document.getElementById('downloadProtocolBtn');
-  if (dlBtn) dlBtn.addEventListener('click', downloadProtocolFile);
+  if (dlBtn) dlBtn.addEventListener('click', function() { downloadProtocolFile(false); });
+  var pdfBtn = document.getElementById('downloadPdfBtn');
+  if (pdfBtn) pdfBtn.addEventListener('click', function() { downloadProtocolFile(true); });
   var rmBtn = document.getElementById('removeProtocolBtn');
   if (rmBtn) rmBtn.addEventListener('click', removeProtocolFile);
   var opBtn = document.getElementById('openProtocolBtn');

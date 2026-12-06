@@ -1,4 +1,5 @@
-/* 📨 Telegram: файл протоколу — в один заданий чат лише після «Додати дослідження» (нове дослідження з протоколом).
+/* 📨 Telegram: файл протоколу (PDF) — в один заданий чат. Після «Додати дослідження» з протоколом — вікно «Надіслати? Так / Ні»;
+   у деталях — кнопка «📨 Надіслати в Telegram».
    Прикріплення чи заміна файлу в деталях у Telegram не надсилаються.
    Без сервера: сайт сам звертається до Telegram Bot API (sendDocument). Ключ бота й ID чату зберігаються
    лише в цьому браузері (на кожному комп'ютері вводяться один раз). Надсилає той комп'ютер, де файл прикріпили.
@@ -80,9 +81,15 @@ async function tgSendStudy(st, file, opts) {
   return true;
 }
 /* Автоматично після прикріплення файлу. Помилка зв'язку → у чергу; інша помилка → повідомлення. */
-function tgAuto(st, file, replaced) {
+/* Після «Додати дослідження»: вікно «Надіслати протокол у Telegram?» — «📨 Надіслати» / «Ні». */
+async function tgAuto(st, file, replaced) {
   var c = tgCfg();
   if (!c.auto || !c.token || !c.chatId || !st) return;
+  var r = await uiDialog({ title: '📨 Надіслати в Telegram?',
+    message: 'Надіслати протокол ' + st.id + (st.patientName ? ' (' + st.patientName + ')' : '') + ' у форматі PDF у Telegram' +
+             (c.chatTitle ? ' — чат «' + c.chatTitle + '»' : '') + '?',
+    okText: '📨 Надіслати', cancelText: 'Ні' });
+  if (!r || !r.ok) { notify('Протокол ' + st.id + ' у Telegram не надсилався. Надіслати можна пізніше кнопкою в деталях.'); return; }
   tgSendStudy(st, file, { replaced: replaced }).then(function() {
     notify('📨 Протокол ' + st.id + ' надіслано в Telegram' + (c.chatTitle ? ' («' + c.chatTitle + '»)' : '') + '.');
     if (currentStudy() === st) updateTgUI();
@@ -113,15 +120,27 @@ async function tgFlushQueue() {
     }
   } finally { tgFlushing = false; if (currentStudy()) updateTgUI(); }
 }
-/* Рядок стану в блоці «Заключення» деталей. */
+/* Рядок стану й кнопка «📨 Надіслати в Telegram» у блоці «Заключення» деталей. */
 function updateTgUI() {
-  var st = currentStudy(), info = document.getElementById('tgInfo');
+  var st = currentStudy(), info = document.getElementById('tgInfo'), btn = document.getElementById('tgSendBtn');
+  var show = !!(tgReady() && st && st.protocolFile);
+  if (btn) { btn.classList.toggle('hidden', !show); btn.textContent = st && st.tgSent ? '📨 Надіслати в Telegram ще раз' : '📨 Надіслати в Telegram'; }
   if (!info) return;
-  if (!st || !st.protocolFile || (!st.tgSent && !tgQueue().some(function(x) { return x.id === st.id; }))) { info.innerHTML = ''; return; }
-  var queued = tgQueue().some(function(x) { return x.id === st.id; });
+  var queued = !!st && tgQueue().some(function(x) { return x.id === st.id; });
+  if (!st || !st.protocolFile || (!st.tgSent && !queued)) { info.innerHTML = ''; return; }
   info.innerHTML = queued ? '<span class="tg-wait">📨 У черзі на надсилання в Telegram (немає зв\'язку або входу в Google)</span>'
     : '<span class="tg-ok">📨 Надіслано в Telegram ' + escapeHtml(new Date(st.tgSent.at).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })) +
-      (st.tgSent.file && st.tgSent.file !== st.protocolFile.name ? ' (попередній файл)' : '') + '</span>';
+      (st.tgSent.file && st.tgSent.file.replace(/\.[^.]+$/, '') !== String(st.protocolFile.name).replace(/\.[^.]+$/, '') ? ' (попередній файл)' : '') + '</span>';
+}
+/* Ручне надсилання з деталей. */
+async function tgSendCurrent() {
+  var st = currentStudy(), btn = document.getElementById('tgSendBtn');
+  if (!st) return;
+  if (st.tgSent && !(await uiConfirm('Протокол ' + st.id + ' уже надсилався в Telegram. Надіслати ще раз?', 'Надіслати'))) return;
+  if (btn) { btn.disabled = true; btn.textContent = '📨 Надсилаю…'; }
+  try { await tgSendStudy(st, null, {}); notify('📨 Протокол ' + st.id + ' надіслано в Telegram.'); }
+  catch (e) { uiAlert('Не вдалося надіслати в Telegram: ' + e.message); }
+  finally { if (btn) btn.disabled = false; updateTgUI(); }
 }
 
 /* ── Налаштування ── */
@@ -130,7 +149,7 @@ function openTelegramSettings() {
   var ov = document.createElement('div');
   ov.className = 'dx-overlay ui-dialog tg-dialog';
   ov.innerHTML = '<div class="dx-modal" role="dialog" aria-modal="true"><div class="dx-head"><h3>📨 Telegram</h3></div><div class="ui-body">' +
-    '<p class="ui-msg">Після натискання «Додати дослідження» з прикріпленим протоколом сайт надсилає протокол <b>у форматі PDF</b> в один заданий чат Telegram (DOCX перетворюється на PDF через ваш Google Диск, тож потрібен вхід у Google). Файли, прикріплені чи замінені пізніше в деталях, не надсилаються.</p>' +
+    '<p class="ui-msg">Після натискання «Додати дослідження» з прикріпленим протоколом сайт запитує, чи надіслати протокол <b>у форматі PDF</b> в один заданий чат Telegram (DOCX перетворюється на PDF через ваш Google Диск, тож потрібен вхід у Google). Файли, прикріплені чи замінені пізніше в деталях, автоматично не надсилаються — для них є кнопка «📨 Надіслати в Telegram» у деталях.</p>' +
     '<ol class="tg-steps"><li>У Telegram відкрийте <b>@BotFather</b> → <code>/newbot</code> → скопіюйте ключ (токен) бота.</li>' +
     '<li>Додайте бота в потрібний чат і надішліть там <code>/start</code> (у групах бот бачить лише команди) — або напишіть боту в особисті.</li>' +
     '<li>Вставте ключ нижче й натисніть «🔎 Знайти чат».</li></ol>' +
@@ -138,7 +157,7 @@ function openTelegramSettings() {
     '<div class="tg-row"><label class="field"><span>ID чату</span><input type="text" id="tgChat" autocomplete="off" placeholder="напр. -1001234567890 або @назва_каналу" value="' + escapeHtml(c.chatId) + '"></label>' +
     '<button type="button" id="tgFind">🔎 Знайти чат</button></div>' +
     '<div id="tgMsg" class="ui-hint"></div><div id="tgChats" class="tg-chats"></div>' +
-    '<label class="tg-check"><input type="checkbox" id="tgAuto"' + (c.auto ? ' checked' : '') + '> Надсилати протокол після «Додати дослідження»</label>' +
+    '<label class="tg-check"><input type="checkbox" id="tgAuto"' + (c.auto ? ' checked' : '') + '> Після «Додати дослідження» питати, чи надіслати протокол</label>' +
     '<label class="tg-check"><input type="checkbox" id="tgNames"' + (c.names ? ' checked' : '') + '> Додавати в підпис кличку й власника (сам файл їх і так містить)</label>' +
     '<p class="ui-hint">Ключ і чат зберігаються лише в цьому браузері. На іншому комп\'ютері введіть їх так само — тоді й звідти протоколи надсилатимуться.</p>' +
     '</div>' +
@@ -196,7 +215,7 @@ function openTelegramSettings() {
     var n = read();
     if (!n.token || !n.chatId) { msg('Вкажіть ключ бота і ID чату.', true); return; }
     setTgCfg(n); close(); updateTgBtn(); if (currentStudy()) updateTgUI();
-    notify('Telegram налаштовано' + (n.auto ? ': протокол надсилатиметься після «Додати дослідження».' : ' (надсилання вимкнено).'));
+    notify('Telegram налаштовано' + (n.auto ? ': після «Додати дослідження» сайт запитає, чи надіслати протокол.' : ' (надсилати можна кнопкою в деталях).'));
     tgFlushQueue();
   };
   if ($('tgDel')) $('tgDel').onclick = function() { setTgCfg(null); setTgQueue([]); close(); updateTgBtn(); if (currentStudy()) updateTgUI(); notify('Telegram вимкнено.'); };
@@ -208,6 +227,8 @@ function updateTgBtn() {
 document.addEventListener('DOMContentLoaded', function() {
   var b = document.getElementById('telegramBtn');
   if (b) b.addEventListener('click', openTelegramSettings);
+  var sb = document.getElementById('tgSendBtn');
+  if (sb) sb.addEventListener('click', tgSendCurrent);
   updateTgBtn();
   window.addEventListener('online', tgFlushQueue);
   setInterval(tgFlushQueue, 120000);
