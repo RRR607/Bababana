@@ -225,7 +225,9 @@ function openGeminiUsage() {
     'Точні ліміти Google сайт дізнається, коли модель їх досягає (до того показується лише кількість запитів). Офіційна статистика — у <a href="https://aistudio.google.com/usage" target="_blank" rel="noopener">AI Studio</a>.</p>' +
     '<div class="gm-pop-f"><button type="button" id="gmPopSettings">Налаштування</button></div>';
   document.body.appendChild(pop);
-  var btn = document.getElementById('geminiBtn'), r = btn.getBoundingClientRect();
+  var btn = document.getElementById('geminiBtn');
+  if (btn && btn.closest('.app-menu')) btn = document.getElementById('appMenuBtn') || btn;   // пункт меню — прив'язуємось до ☰
+  var r = btn.getBoundingClientRect();
   pop.style.top = (r.bottom + 8) + 'px';
   pop.style.left = Math.max(12, Math.min(r.right - pop.offsetWidth, document.documentElement.clientWidth - pop.offsetWidth - 12)) + 'px';
   var close = function() { pop.remove(); document.removeEventListener('mousedown', outside, true); document.removeEventListener('keydown', esc, true); };

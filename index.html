@@ -14,14 +14,14 @@
 <meta name="theme-color" content="#0e6a87">
 <meta name="apple-mobile-web-app-title" content="Журнал КТ">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="js/store.js?v=2026-12-06i"></script>
-<script src="js/sync/core.js?v=2026-12-06i"></script>
-<script src="js/sync/sheets.js?v=2026-12-06i"></script>
-<script src="js/sync/log.js?v=2026-12-06i"></script>
-<script src="js/sync/overview.js?v=2026-12-06i"></script>
-<script src="js/sync/ui.js?v=2026-12-06i"></script>
-<script src="js/sync/schedule.js?v=2026-12-06i"></script>
-<link rel="stylesheet" href="css/app.css?v=2026-12-06i">
+<script src="js/store.js?v=2026-12-06k"></script>
+<script src="js/sync/core.js?v=2026-12-06k"></script>
+<script src="js/sync/sheets.js?v=2026-12-06k"></script>
+<script src="js/sync/log.js?v=2026-12-06k"></script>
+<script src="js/sync/overview.js?v=2026-12-06k"></script>
+<script src="js/sync/ui.js?v=2026-12-06k"></script>
+<script src="js/sync/schedule.js?v=2026-12-06k"></script>
+<link rel="stylesheet" href="css/app.css?v=2026-12-06k">
 </head>
 <body>
 <header class="app-header">
@@ -31,11 +31,24 @@
   </div>
   <div class="toolbar">
     <button type="button" id="importProtocolBtn" title="Заповнити нове дослідження з протоколу DOCX (або просто перетягніть файл на сторінку)">📄 Додати протокол</button>
+    <span class="tb-sep" aria-hidden="true"></span>
     <button type="button" id="scheduleBtn" class="secondary" title="Графік лікарів: календарі закріплених лікарів">📅 Графік</button>
-    <button type="button" id="geminiBtn" class="secondary" title="Gemini: діагнози з заключення протоколу">✨ Gemini</button>
-    <button type="button" id="telegramBtn" title="Налаштувати надсилання протоколів у Telegram">📨 Telegram</button>
-    <button id="changePasswordBtn" class="secondary">Змінити пароль</button>
-    <button type="button" id="hardReloadBtn" class="secondary icon-btn" title="Оновити сторінку: завантажити найновішу версію сайту (без кешу браузера) і свіжі дані з Google" aria-label="Оновити сторінку">⟳</button>
+    <button id="trashBtn" type="button" class="secondary" title="Видалені дослідження — можна відновити протягом 30 днів">🗑 Кошик</button>
+    <span class="app-menu-wrap">
+      <button type="button" id="appMenuBtn" class="secondary icon-btn" aria-haspopup="true" aria-expanded="false" title="Налаштування та інше" aria-label="Меню">☰</button>
+      <div id="appMenu" class="app-menu" role="menu" hidden>
+        <div class="am-group">Сервіси</div>
+        <button type="button" id="geminiBtn" class="am-item" role="menuitem" title="Gemini: діагнози з заключення протоколу">✨ Gemini</button>
+        <button type="button" id="telegramBtn" class="am-item" role="menuitem" title="Налаштувати надсилання протоколів у Telegram">📨 Telegram</button>
+        <div id="amGoogleSlot"></div>
+        <hr>
+        <div class="am-group">Журнал</div>
+        <button type="button" id="changePasswordBtn" class="am-item" role="menuitem">🔑 Змінити пароль</button>
+        <button type="button" id="menuDxExport" class="am-item" role="menuitem" title="Список діагнозів зі статистикою у файл .md (без кличок, власників і ID)">📋 Діагнози → .md</button>
+        <hr>
+        <button type="button" id="hardReloadBtn" class="am-item" role="menuitem" title="Завантажити найновішу версію сайту (без кешу браузера) і свіжі дані з Google">⟳ Оновити сторінку</button>
+      </div>
+    </span>
   </div>
 </header>
 
@@ -144,7 +157,7 @@
 <section id="study-list-section">
   <div class="section-head">
     <h2>Список досліджень</h2>
-    <span class="head-right"><p id="resultCount"></p><span class="cols-wrap"><button id="colsBtn" type="button" class="small" aria-haspopup="true" aria-expanded="false" title="Які колонки показувати в таблиці">⚙ Колонки</button><div id="colsPop" class="cols-pop" hidden></div></span><button id="trashBtn" type="button" class="small" title="Видалені дослідження — можна відновити протягом 30 днів">🗑 Кошик</button></span>
+    <span class="head-right"><p id="resultCount"></p><span class="cols-wrap"><button id="colsBtn" type="button" class="small" aria-haspopup="true" aria-expanded="false" title="Які колонки показувати в таблиці">⚙ Колонки</button><div id="colsPop" class="cols-pop" hidden></div></span></span>
   </div>
   <div id="idGapBanner" class="idgap" hidden></div>
   <div class="search-box">
@@ -272,23 +285,24 @@
   </div>
 </div>
 
-<script src="js/dictionary.js?v=2026-12-06i"></script>
-<script src="js/core.js?v=2026-12-06i"></script>
-<script src="js/studies-view.js?v=2026-12-06i"></script>
-<script src="js/stats.js?v=2026-12-06i"></script>
-<script src="js/pickers.js?v=2026-12-06i"></script>
-<script src="js/gemini/config.js?v=2026-12-06i"></script>
-<script src="js/gemini/prompt.js?v=2026-12-06i"></script>
-<script src="js/gemini/api.js?v=2026-12-06i"></script>
-<script src="js/gemini/flow.js?v=2026-12-06i"></script>
-<script src="js/gemini/settings.js?v=2026-12-06i"></script>
-<script src="js/gemini/prompt-test.js?v=2026-12-06i"></script>
-<script src="js/gemini/learning-report.js?v=2026-12-06i"></script>
-<script src="js/protocol-import.js?v=2026-12-06i"></script>
-<script src="js/dropzone.js?v=2026-12-06i"></script>
-<script src="js/telegram.js?v=2026-12-06i"></script>
-<script src="js/schedule/data.js?v=2026-12-06i"></script>
-<script src="js/schedule/panel.js?v=2026-12-06i"></script>
-<script src="js/app.js?v=2026-12-06i"></script>
+<script src="js/dictionary.js?v=2026-12-06k"></script>
+<script src="js/core.js?v=2026-12-06k"></script>
+<script src="js/studies-view.js?v=2026-12-06k"></script>
+<script src="js/stats.js?v=2026-12-06k"></script>
+<script src="js/pickers.js?v=2026-12-06k"></script>
+<script src="js/gemini/config.js?v=2026-12-06k"></script>
+<script src="js/gemini/prompt.js?v=2026-12-06k"></script>
+<script src="js/gemini/api.js?v=2026-12-06k"></script>
+<script src="js/gemini/flow.js?v=2026-12-06k"></script>
+<script src="js/gemini/settings.js?v=2026-12-06k"></script>
+<script src="js/gemini/prompt-test.js?v=2026-12-06k"></script>
+<script src="js/gemini/learning-report.js?v=2026-12-06k"></script>
+<script src="js/protocol-import.js?v=2026-12-06k"></script>
+<script src="js/dropzone.js?v=2026-12-06k"></script>
+<script src="js/telegram.js?v=2026-12-06k"></script>
+<script src="js/schedule/data.js?v=2026-12-06k"></script>
+<script src="js/schedule/panel.js?v=2026-12-06k"></script>
+<script src="js/menu.js?v=2026-12-06k"></script>
+<script src="js/app.js?v=2026-12-06k"></script>
 </body>
 </html>

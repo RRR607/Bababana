@@ -400,7 +400,7 @@ function startApp() {
   if (dp && window.MutationObserver) new MutationObserver(syncLayout).observe(dp, { attributes: true, attributeFilter: ['class'] });
   syncLayout();
   var hrBtn = document.getElementById('hardReloadBtn');
-  if (hrBtn) { hrBtn.addEventListener('click', hardReload); hrBtn.parentNode.appendChild(hrBtn); } // крайня праворуч, після «Google»
+  if (hrBtn) hrBtn.addEventListener('click', hardReload);
   var gmBtn = document.getElementById('geminiBtn');
   if (gmBtn) {
     gmBtn.addEventListener('click', function() { if (geminiReady()) openGeminiUsage(); else openGeminiSettings(); });

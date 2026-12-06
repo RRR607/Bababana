@@ -182,9 +182,12 @@
     else if (!last) { kind = 'warn'; text = 'Ще не синхронізовано'; tip = 'Натисніть «Зберегти»'; }
     else { kind = 'ok'; text = 'Синхронізовано · ' + ago(last); tip = 'Останнє отримання змін: ' + (CT_.S.meta.lastPull ? new Date(CT_.S.meta.lastPull).toLocaleString('uk-UA') : '—') +
                                                                  '\nОстаннє збереження в Google: ' + (CT_.S.meta.lastSync ? new Date(CT_.S.meta.lastSync).toLocaleString('uk-UA') : '—'); }
+    // на кнопці — коротко (частина «Зберегти»), повний текст — у підказці
+    var short = kind === 'busy' ? 'синхронізую…' : kind === 'off' ? 'офлайн' : kind === 'err' ? 'помилка' :
+      n > 0 ? 'не збережено' : !last ? 'не синхр.' : ago(last).replace(/ тому$/, '');
     CT_.chip.className = 'ct-chip ' + kind;
-    CT_.chip.querySelector('.t').textContent = text;
-    CT_.chip.title = tip + '\n(натисніть — подробиці)';
+    CT_.chip.querySelector('.t').textContent = short;
+    CT_.chip.title = text + '\n' + tip + '\n(натисніть — подробиці)';
     CT_.chip.setAttribute('aria-label', 'Стан синхронізації: ' + text);
   }
 
@@ -360,9 +363,11 @@
       CT_.chip.addEventListener('click', openSetup);
       toolbar.insertBefore(CT_.chip, CT_.btn);   // індикатор ліворуч від «Зберегти», «Додати протокол» лишається одразу праворуч
       var gbtn = document.createElement('button');
-      gbtn.type = 'button'; gbtn.id = 'ctGoogleBtn'; gbtn.textContent = 'Google';
+      gbtn.type = 'button'; gbtn.id = 'ctGoogleBtn'; gbtn.className = 'am-item'; gbtn.setAttribute('role', 'menuitem');
+      gbtn.innerHTML = '☁️ Google <span class="am-s"></span>';
       gbtn.addEventListener('click', openSetup);
-      toolbar.appendChild(gbtn);
+      var slot = document.getElementById('amGoogleSlot');
+      if (slot) slot.parentNode.replaceChild(gbtn, slot); else toolbar.appendChild(gbtn);
     }
     CT_.pill = document.createElement('button');
     CT_.pill.type = 'button'; CT_.pill.id = 'ctPill'; CT_.pill.setAttribute('aria-live', 'polite');

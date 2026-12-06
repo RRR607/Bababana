@@ -145,6 +145,7 @@
     var t = CT_.S.meta.pt || (CT_.S.meta.pt = {});
     if (t.ss !== CT_.S.meta.ss) { t.ss = CT_.S.meta.ss; t.pulled = 1; }
     t.pulled = t.pulled || 1;
+    if (t.pulled > 1 && window.CTStore.get('ptHistory') === undefined) t.pulled = 1;   // локальна копія загубилась — перечитати з таблиці
     CT_.S.ptPending = CT_.S.ptPending || [];
     return t;
   }
@@ -199,6 +200,7 @@
     var l = CT_.S.meta.ln || (CT_.S.meta.ln = {});
     if (l.ss !== CT_.S.meta.ss) { l.ss = CT_.S.meta.ss; l.pulled = 1; }
     l.pulled = l.pulled || 1;
+    if (l.pulled > 1 && window.CTStore.get('learning') === undefined) l.pulled = 1;   // локальна копія загубилась — перечитати з таблиці
     CT_.S.lnPending = CT_.S.lnPending || [];
     return l;
   }
