@@ -24,7 +24,13 @@ function statsRange(s, now) {
     prevTo = new Date(f.getTime() - 864e5); prevFrom = new Date(prevTo.getTime() - (days - 1) * 864e5);
     return { from: isoDay(f), to: isoDay(t), prev: { from: isoDay(prevFrom), to: isoDay(prevTo) } };
   }
-  var m = s.p === 'month' ? 1 : s.p === '3m' ? 3 : 12;
+  if (s.p === 'year') {
+    // поточний календарний рік: з 1 січня до сьогодні; порівняння — той самий відрізок минулого року
+    var py = to.getFullYear() - 1, pd = Math.min(to.getDate(), new Date(py, to.getMonth() + 1, 0).getDate());
+    return { from: isoDay(new Date(to.getFullYear(), 0, 1)), to: isoDay(to),
+      prev: { from: isoDay(new Date(py, 0, 1)), to: isoDay(new Date(py, to.getMonth(), pd)) } };
+  }
+  var m = s.p === 'month' ? 1 : 3;
   from = new Date(addMonths(to, -m).getTime() + 864e5);
   prevTo = new Date(from.getTime() - 864e5);
   prevFrom = new Date(addMonths(prevTo, -m).getTime() + 864e5);
@@ -53,7 +59,7 @@ function statsCompute(s, now) {
   var prev = r.prev ? statsCount(studies.filter(function(x) { return inRange(x, r.prev); })) : null;
   return { range: r, cur: cur, prev: prev };
 }
-var STAT_PREV = { month: 'попередній місяць', '3m': 'попередні 3 міс', year: 'попередній рік', custom: 'попередній такий період' };
+var STAT_PREV = { month: 'попередній місяць', '3m': 'попередні 3 міс', year: 'той самий період минулого року', custom: 'попередній такий період' };
 function fmtUa(iso) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); return m ? m[3] + '.' + m[2] + '.' + m[1] : ''; }
 function renderStats() {
   var box = document.getElementById('statsTiles');

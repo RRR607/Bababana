@@ -4,8 +4,9 @@ sys.path.insert(0, os.path.dirname(__file__))
 import e2e_site as T
 from playwright.async_api import async_playwright
 
+TODAY = datetime.date(2026, 12, 6)  # фіксована дата: «Рік» = поточний календарний рік
 def d(days):
-    return (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
+    return (TODAY - datetime.timedelta(days=days)).isoformat()
 
 def st(id, date, species, contrast):
     return dict(id=id, date=date, patientName="П" + id, species=species, breed="", age="1", weight="", sex="Самець", owner="В" + id,
@@ -27,15 +28,17 @@ async def main():
             ctx = await b.new_context(viewport={"width": 1440, "height": 1000})
             await ctx.route("https://accounts.google.com/**", lambda r: r.abort())
             pg = await ctx.new_page(); errs = []
+            await pg.clock.set_fixed_time(datetime.datetime(2026, 12, 6, 12, 0))
             pg.on("pageerror", lambda e: errs.append(str(e)))
             await pg.goto("http://127.0.0.1:8110/"); await pg.wait_for_selector("#ctSetup"); await pg.click("#ctSetupSkip")
             await pg.evaluate("(a)=>{studies.length=0; a.forEach(s=>studies.push(s)); saveStudies(); renderStudiesTable();}", STUDIES)
+            T.check("діапазон року: 01.01.2026 – 06.12.2026", await pg.inner_text("#statsRange") == "01.01.2026 – 06.12.2026", await pg.inner_text("#statsRange"))
             T.check("блок статистики між формою й списком", await pg.evaluate("document.getElementById('stats-section').nextElementSibling.id") == "study-list-section"
                     and await pg.evaluate("document.getElementById('stats-section').previousElementSibling.id") == "study-form-section")
             t = await tiles(pg)
-            T.check("рік за замовчуванням: 5 плиток, числа, порівняння з попереднім роком",
+            T.check("рік = поточний календарний (з 1 січня; грудень минулого року не входить): 5 плиток, порівняння з тим самим періодом минулого року",
                     [x[:2] for x in t] == [["Досліджень", 7], ["З контрастом", 4], ["Без контрасту", 3], ["Собаки", 3], ["Коти", 3]]
-                    and t[0][2] == "за попередній рік: 2 · ▲ 250%" and t[4][2] == "за попередній рік: 0 · ▲ нові" and t[3][2] == "за попередній рік: 2 · ▲ 50%", t)
+                    and t[0][2] == "за той самий період минулого року: 2 · ▲ 250%" and t[4][2] == "за той самий період минулого року: 0 · ▲ нові" and t[3][2] == "за той самий період минулого року: 2 · ▲ 50%", t)
             await pg.click("#statsPeriods [data-p='month']"); await pg.wait_for_timeout(100)
             t = await tiles(pg)
             T.check("місяць: лише останні 30 днів; «Кіт» і «Кішка» — коти; порівняння з попереднім місяцем",
@@ -59,8 +62,8 @@ async def main():
             det = await pg.evaluate("""(()=>{const d=document.getElementById('statsDetails'); return {cols: d.querySelectorAll('.cols .c').length,
                  cards: [...d.querySelectorAll('.st-card h3')].map(h=>h.firstChild.textContent),
                  sp: [...d.querySelectorAll('[data-f=species]')].map(r=>[r.dataset.v, +r.querySelector('.n').textContent])}})()""")
-            T.check("розгорнуто: місяці (13 за рік), вид, ділянки, топ-10; кошик не враховано",
-                    await pg.is_visible("#statsDetails") and det["cols"] == 13 and det["cards"] == ["Досліджень за місяць", "Вид тварини", "Ділянки тіла", "Топ-10 діагнозів"]
+            T.check("розгорнуто: місяці (січ–гру поточного року = 12), вид, ділянки, топ-10; кошик не враховано",
+                    await pg.is_visible("#statsDetails") and det["cols"] == 12 and det["cards"] == ["Досліджень за місяць", "Вид тварини", "Ділянки тіла", "Топ-10 діагнозів"]
                     and det["sp"] == [["Кішка", 2], ["Собака", 2], ["Кіт", 1], ["Кролик", 1]], det)
             await pg.hover("#statsDetails .cols .c >> nth=-1"); await pg.wait_for_timeout(100)
             T.check("підказка при наведенні на стовпчик", await pg.is_visible("#statsDetails .cols .c:last-child .tip"))

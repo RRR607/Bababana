@@ -14,13 +14,14 @@
 <meta name="theme-color" content="#0e6a87">
 <meta name="apple-mobile-web-app-title" content="Журнал КТ">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="js/store.js?v=2026-12-06e"></script>
-<script src="js/sync/core.js?v=2026-12-06e"></script>
-<script src="js/sync/sheets.js?v=2026-12-06e"></script>
-<script src="js/sync/log.js?v=2026-12-06e"></script>
-<script src="js/sync/overview.js?v=2026-12-06e"></script>
-<script src="js/sync/ui.js?v=2026-12-06e"></script>
-<link rel="stylesheet" href="css/app.css?v=2026-12-06e">
+<script src="js/store.js?v=2026-12-06g"></script>
+<script src="js/sync/core.js?v=2026-12-06g"></script>
+<script src="js/sync/sheets.js?v=2026-12-06g"></script>
+<script src="js/sync/log.js?v=2026-12-06g"></script>
+<script src="js/sync/overview.js?v=2026-12-06g"></script>
+<script src="js/sync/ui.js?v=2026-12-06g"></script>
+<script src="js/sync/schedule.js?v=2026-12-06g"></script>
+<link rel="stylesheet" href="css/app.css?v=2026-12-06g">
 </head>
 <body>
 <header class="app-header">
@@ -30,6 +31,7 @@
   </div>
   <div class="toolbar">
     <button type="button" id="importProtocolBtn" title="Заповнити нове дослідження з протоколу DOCX (або просто перетягніть файл на сторінку)">📄 Додати протокол</button>
+    <button type="button" id="scheduleBtn" class="secondary" title="Графік лікарів: календарі закріплених лікарів">📅 Графік</button>
     <button type="button" id="geminiBtn" class="secondary" title="Gemini: діагнози з заключення протоколу">✨ Gemini</button>
     <button type="button" id="telegramBtn" title="Налаштувати надсилання протоколів у Telegram">📨 Telegram</button>
     <button id="changePasswordBtn" class="secondary">Змінити пароль</button>
@@ -129,7 +131,7 @@
   <div class="st-head">
     <h2>📊 Статистика</h2>
     <div class="st-periods" id="statsPeriods">
-      <button type="button" data-p="month">Місяць</button><button type="button" data-p="3m">3 міс</button><button type="button" data-p="year">Рік</button><button type="button" data-p="all">Усе</button><button type="button" data-p="custom">📅 Свій період</button>
+      <button type="button" data-p="month">Місяць</button><button type="button" data-p="3m">3 міс</button><button type="button" data-p="year" title="Поточний календарний рік: з 1 січня до сьогодні">Рік</button><button type="button" data-p="all">Усе</button><button type="button" data-p="custom">📅 Свій період</button>
       <span class="st-custom" id="statsCustom" hidden><input type="date" id="statsFrom" aria-label="Від"> – <input type="date" id="statsTo" aria-label="До"></span>
       <span class="st-range" id="statsRange"></span>
     </div>
@@ -270,21 +272,23 @@
   </div>
 </div>
 
-<script src="js/dictionary.js?v=2026-12-06e"></script>
-<script src="js/core.js?v=2026-12-06e"></script>
-<script src="js/studies-view.js?v=2026-12-06e"></script>
-<script src="js/stats.js?v=2026-12-06e"></script>
-<script src="js/pickers.js?v=2026-12-06e"></script>
-<script src="js/gemini/config.js?v=2026-12-06e"></script>
-<script src="js/gemini/prompt.js?v=2026-12-06e"></script>
-<script src="js/gemini/api.js?v=2026-12-06e"></script>
-<script src="js/gemini/flow.js?v=2026-12-06e"></script>
-<script src="js/gemini/settings.js?v=2026-12-06e"></script>
-<script src="js/gemini/prompt-test.js?v=2026-12-06e"></script>
-<script src="js/gemini/learning-report.js?v=2026-12-06e"></script>
-<script src="js/protocol-import.js?v=2026-12-06e"></script>
-<script src="js/dropzone.js?v=2026-12-06e"></script>
-<script src="js/telegram.js?v=2026-12-06e"></script>
-<script src="js/app.js?v=2026-12-06e"></script>
+<script src="js/dictionary.js?v=2026-12-06g"></script>
+<script src="js/core.js?v=2026-12-06g"></script>
+<script src="js/studies-view.js?v=2026-12-06g"></script>
+<script src="js/stats.js?v=2026-12-06g"></script>
+<script src="js/pickers.js?v=2026-12-06g"></script>
+<script src="js/gemini/config.js?v=2026-12-06g"></script>
+<script src="js/gemini/prompt.js?v=2026-12-06g"></script>
+<script src="js/gemini/api.js?v=2026-12-06g"></script>
+<script src="js/gemini/flow.js?v=2026-12-06g"></script>
+<script src="js/gemini/settings.js?v=2026-12-06g"></script>
+<script src="js/gemini/prompt-test.js?v=2026-12-06g"></script>
+<script src="js/gemini/learning-report.js?v=2026-12-06g"></script>
+<script src="js/protocol-import.js?v=2026-12-06g"></script>
+<script src="js/dropzone.js?v=2026-12-06g"></script>
+<script src="js/telegram.js?v=2026-12-06g"></script>
+<script src="js/schedule/data.js?v=2026-12-06g"></script>
+<script src="js/schedule/panel.js?v=2026-12-06g"></script>
+<script src="js/app.js?v=2026-12-06g"></script>
 </body>
 </html>
