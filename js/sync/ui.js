@@ -94,7 +94,10 @@
     var pf = study.protocolFile || {}, f = CT_.S.files[study.id];
     var tok;
     try { tok = await CT_.getToken(false); }
-    catch (e) { var ne = new Error('щоб зробити PDF, потрібен вхід у Google (кнопка «Google»)'); ne.retry = true; throw ne; }
+    catch (e) {
+      var ne = new Error(CT_.client() ? 'щоб зробити PDF, потрібен вхід у Google' : 'щоб зробити PDF, потрібно підключити Google (кнопка «Google»)');
+      ne.retry = true; ne.needLogin = true; ne.noGoogle = !CT_.client(); throw ne;
+    }
     var exportPdf = function (id) {
       return CT_.gapi(tok, 'GET', CT_.EP.drive + '/files/' + id + '/export', { query: { mimeType: 'application/pdf' }, raw: true }).then(function (r) { return r.blob(); });
     };
@@ -309,7 +312,8 @@
   // ── підключення до сторінки ───────────────────────────────────────────
   window.CTSync = {
     noteLocal: CT_.noteLocal, storeFile: CT_.storeFile, downloadBlob: downloadBlob, toPdf: toPdf,
-    save: save, openSetup: openSetup, unsaved: CT_.unsavedCount, state: function () { return CT_.S; },
+    save: save, openSetup: openSetup,
+    signIn: function () { return CT_.getToken(true).then(function () { render(); return true; }); }, unsaved: CT_.unsavedCount, state: function () { return CT_.S; },
     overviewIdle: function () { return CT_.ovIdle; },
     geminiEvent: CT_.geminiEvent, geminiShared: CT_.geminiShared,
     protoKey: CT_.protoKey, protoCacheGet: CT_.protoCacheGet, protoCachePut: CT_.protoCachePut, protoCacheRefresh: CT_.protoCacheRefresh,

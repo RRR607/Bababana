@@ -54,8 +54,9 @@ async def main():
             await pg.goto("http://127.0.0.1:8115/"); await pg.wait_for_selector("#ctSetup"); await pg.click("#ctSetupSkip")
             # Google тут не підключено — PDF «робить» заглушка (справжнє перетворення перевіряє e2e_site.py)
             await pg.evaluate("""(()=>{window.__pdfCalls=0; window.__pdfOk=true; CTSync.toPdf = async (st)=>{ window.__pdfCalls++;
-                if(!window.__pdfOk){ const e=new Error('щоб зробити PDF, потрібен вхід у Google (кнопка «Google»)'); e.retry=true; throw e; }
-                return new Blob(['%PDF-1.4 mock '+st.id], {type:'application/pdf'}); };})()""")
+                if(!window.__pdfOk){ const e=new Error('щоб зробити PDF, потрібен вхід у Google (кнопка «Google»)'); e.retry=true; e.needLogin=true; throw e; }
+                return new Blob(['%PDF-1.4 mock '+st.id], {type:'application/pdf'}); };
+              window.__signIns=0; CTSync.signIn = async ()=>{ window.__signIns++; window.__pdfOk=true; return true; };})()""")
             # ── налаштування ──
             await pg.click("#telegramBtn"); await pg.wait_for_selector(".tg-dialog")
             await pg.fill("#tgToken", "123:ABC"); await pg.click("#tgFind"); await pg.wait_for_selector(".tg-chat")
@@ -131,7 +132,7 @@ async def main():
             MODE["net"] = "ok"
             await pg.evaluate("window.dispatchEvent(new Event('online'))"); await pg.wait_for_timeout(1200)
             T.check("з'явився зв'язок — надіслано з черги", await pg.evaluate("tgQueue().length") == 0 and len(sends()) == 3 and "Надіслано в Telegram" in await pg.inner_text("#tgInfo"))
-            # ── немає входу в Google (PDF не зробити) → черга, потім надсилається ──
+            # ── немає входу в Google: повідомлення з кнопкою «Увійти в Google» ──
             await pg.evaluate("window.__pdfOk=false")
             await pg.evaluate("(()=>{moveToTrash('4512'); deleteForever('4512'); renderStudiesTable();})()")
             async with pg.expect_file_chooser() as fc:
@@ -139,9 +140,16 @@ async def main():
             await (await fc.value).set_files(os.path.join(H, "fixture_protocol2.docx")); await pg.wait_for_timeout(800)
             if await pg.locator(".ui-dialog").count(): await pg.click(".ui-dialog button >> nth=-1")
             await pg.click("#studySubmitBtn"); await ask(pg, ok=True)
-            T.check("без входу в Google — у черзі, DOCX не надсилається", await pg.evaluate("tgQueue().map(x=>x.id)") == ["4512"] and len(sends()) == 3)
-            await pg.evaluate("(()=>{window.__pdfOk=true; tgFlushQueue();})()"); await pg.wait_for_timeout(1000)
-            T.check("після входу — надіслано PDF з черги", await pg.evaluate("tgQueue().length") == 0 and len(sends()) == 4 and b'.pdf"' in sends()[-1][2])
+            await pg.wait_for_selector(".ui-dialog"); msg = await pg.inner_text(".ui-dialog")
+            T.check("без входу в Google — повідомлення й кнопка «Увійти в Google»; DOCX не надсилається, протокол у черзі",
+                    "Потрібен вхід у Google" in msg and "Увійти в Google" in msg and len(sends()) == 3 and await pg.evaluate("tgQueue().map(x=>x.id)") == ["4512"], msg)
+            await pg.screenshot(path="/tmp/tg_login.png")
+            await pg.click(".ui-dialog .ui-cancel"); await pg.wait_for_timeout(300)
+            T.check("«Пізніше» — лишається в черзі", await pg.evaluate("tgQueue().length") == 1 and len(sends()) == 3)
+            await pg.click("#tgSendBtn"); await pg.wait_for_selector(".ui-dialog")
+            await pg.click(".ui-dialog .ui-ok"); await pg.wait_for_timeout(1200)
+            T.check("кнопка «Надіслати» в деталях → «Увійти в Google» → вхід і одразу надіслано PDF",
+                    await pg.evaluate("window.__signIns") == 1 and len(sends()) == 4 and b'.pdf"' in sends()[-1][2] and await pg.evaluate("tgQueue().length") == 0)
             # ── надсилання вимкнено ──
             await pg.evaluate("setTgCfg(Object.assign(tgCfg(), {auto:false}))")
             await pg.evaluate("(()=>{moveToTrash('4512'); deleteForever('4512'); renderStudiesTable();})()")

@@ -238,7 +238,7 @@ async function attachProtocolFile(file) {
     if (ext === 'docx' && (!st.doctor || !st.protocolCreated)) {
       try {
         var fbuf = await file.arrayBuffer(), dm = await docxMeta(fbuf), sig = parseSignature(docxLines(await readZipEntry(fbuf, 'word/document.xml')));
-        var doc = sig.doctor || dm.doctor, dt = sig.date || String(dm.created || '').slice(0, 10);
+        var doc = sig.doctor || cleanDoctorName(dm.doctor) || dm.doctor, dt = sig.date || String(dm.created || '').slice(0, 10);
         if (!st.doctor && doc) st.doctor = doc;
         if (!st.protocolCreated && dt) st.protocolCreated = dt;
       } catch (e) {}
@@ -285,7 +285,12 @@ async function downloadProtocolFile(asPdf) {
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
     setTimeout(function() { URL.revokeObjectURL(url); }, 2000);
     notify('Збережено у «Завантаження»: ' + name);
-  } catch (e) { uiAlert('Помилка завантаження: ' + e.message); }
+  } catch (e) {
+    if (e.needLogin && typeof pdfLoginPrompt === 'function') {
+      if (btn) btn.disabled = false;
+      if (await pdfLoginPrompt('завантажити протокол у PDF', e.noGoogle)) return downloadProtocolFile(asPdf);
+    } else uiAlert('Помилка завантаження: ' + e.message);
+  }
   finally { if (btn) btn.disabled = false; }
 }
 async function removeProtocolFile() {

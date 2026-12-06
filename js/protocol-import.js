@@ -132,10 +132,56 @@ async function docxMeta(buf) {
    після «Увага! Висновок актуальний…»). Шукаємо в останніх 20 рядках, знизу вгору. */
 var DOCTOR_RE = /(?:^|\s)((?:ветеринарний\s+)?лікар(?=[\s.,:\-‑–]|$).*|(?:виконав|виконала|дослідження\s+(?:провів|провела|виконав|виконала))(?=[\s:\-–]|$).*)$/i;
 var DOCTOR_PREFIX = /^(?:ветеринарний\s+)?лікар(?:\s*[-‑–]\s*[а-яіїєґ']+)?(?:\s+(?:вет(?:еринарної)?\.?|ветеринарної))?(?:\s+медицини)?(?:\s*[-‑–]\s*[а-яіїєґ']+)?\s*[:\-–]?\s*|^(?:виконав|виконала|дослідження\s+(?:провів|провела|виконав|виконала))\s*[:\-–]?\s*/i;
-var SIG_DATE_RE = /(?:^|\s)(\d{1,2}[.\/]\d{1,2}[.\/]\d{4})(?:\s*р\.?)?(?=\s|$)/;
+var SIG_DATE_RE = /(?:^|\s)(\d{1,2}(?:\s*[.\/,]\s*|\s)\d{1,2}(?:\s*[.\/,]\s*|\s)\d{4})(?:\s*р\.?)?(?=\s|$)/;
+/* Ім'я лікаря з «брудного» рядка підпису: зайві слова (посада, «КТ», «підпис», «М.П.»), символи (_ / | * ( )),
+   пробіли в ініціалах, латинські літери-двійники в кириличних словах. Результат — «Прізвище І.Б.» або «Прізвище Ім'я».
+   Якщо такий лікар уже є в журналі (те саме прізвище), береться його написання. */
+var LAT2CYR = { a: 'а', e: 'е', i: 'і', o: 'о', p: 'р', c: 'с', x: 'х', y: 'у', k: 'к', A: 'А', B: 'В', C: 'С', E: 'Е', H: 'Н', I: 'І', K: 'К', M: 'М', O: 'О', P: 'Р', T: 'Т', X: 'Х', Y: 'У' };
+function fixHomoglyphs(t) {
+  t = String(t || '');
+  // латинські ініціали в кириличному тексті: «Альошина B.C.» → «В.С.»
+  if (/[А-ЯІЇЄҐа-яіїєґ]/.test(t)) t = t.replace(/(^|[\s.])([ABCEHIKMOPTXY])(?=\s*\.)/g, function(m0, pre, ch) { return pre + LAT2CYR[ch]; });
+  return t.replace(/[A-Za-zА-ЯІЇЄҐа-яіїєґ'’ʼ]+/g, function(w) {
+    return /[А-ЯІЇЄҐа-яіїєґ]/.test(w) && /[A-Za-z]/.test(w) ? w.replace(/[A-Za-z]/g, function(ch) { return LAT2CYR[ch] || ch; }) : w;
+  });
+}
+var DOC_STOP = /^(лікар[а-яіїєґ]*|ветеринарн[а-яіїєґ]*|вет|медицин[а-яіїєґ]*|мед|рентгенолог[а-яіїєґ]*|радіолог[а-яіїєґ]*|кт|мрт|відділення|підпис|печатка|виконав|виконала|провів|провела|дослідження|спеціаліст|лікаря|ветлікар|зав|завідувач[а-яіїєґ]*)$/i;
+var UP = 'А-ЯІЇЄҐ', LO = "а-яіїєґ'’ʼ";
+function cleanDoctorName(raw) {
+  var t = fixHomoglyphs(String(raw || ''))
+    .replace(/\(\s*(?:підпис|печатка|м\.?\s*п\.?)\s*\)/gi, ' ')
+    .replace(/(?:^|\s)(?:підпис|печатка|м\.\s*п\.?)(?=\s|$|[.,:;])/gi, ' ')
+    .replace(/[_*•·|\/\\<>«»"“”]+/g, ' ').replace(/[()\[\]]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!t) return '';
+  var m, sur = '([' + UP + '][' + LO + ']+(?:-[' + UP + '][' + LO + ']+)?)', ini = '([' + UP + '])\\s*\\.\\s*([' + UP + '])\\s*\\.?';
+  var name = '';
+  if ((m = new RegExp(sur + '\\s+' + ini).exec(t)) && !DOC_STOP.test(m[1])) name = m[1] + ' ' + m[2] + '.' + m[3] + '.';
+  else if ((m = new RegExp(ini + '\\s*' + sur).exec(t)) && !DOC_STOP.test(m[3])) name = m[3] + ' ' + m[1] + '.' + m[2] + '.';
+  else if ((m = new RegExp(sur + '\\s+([' + UP + '])\\s*\\.(?!\\s*[' + UP + ']\\s*\\.)').exec(t)) && !DOC_STOP.test(m[1])) name = m[1] + ' ' + m[2] + '.';
+  else {
+    var words = t.split(' ').filter(function(w) { return new RegExp('^[' + UP + '][' + LO + ']+(?:-[' + UP + '][' + LO + ']+)?$').test(w) && !DOC_STOP.test(w); });
+    if (words.length >= 2) name = words.slice(0, 3).join(' ');
+    else if (words.length === 1) name = words[0];
+  }
+  if (!name) return '';
+  // узгодити з лікарями, які вже є в журналі (те саме прізвище й ініціали — береться наявне написання)
+  if (typeof studies !== 'undefined') {
+    var key = function(n) { var p = n.toLowerCase().replace(/[.\s]+/g, ' ').trim().split(' '); return p; };
+    var mine = key(name), known = {};
+    studies.forEach(function(s) { if (s.doctor) known[s.doctor] = 1; });
+    var hit = Object.keys(known).filter(function(k) {
+      var o = key(k);
+      if (o[0] !== mine[0]) return false;
+      if (mine.length === 1 || o.length === 1) return true;
+      return o[1].charAt(0) === mine[1].charAt(0);
+    });
+    if (hit.length === 1) return hit[0];
+  }
+  return name;
+}
 function parseSignature(lines) {
   var flat = [];
-  (lines || []).forEach(function(l) { String(l).split('\n').forEach(function(x) { x = x.replace(/\s+/g, ' ').trim(); if (x) flat.push(x); }); });
+  (lines || []).forEach(function(l) { String(l).split('\n').forEach(function(x) { x = fixHomoglyphs(x).replace(/\s+/g, ' ').trim(); if (x) flat.push(x); }); });
   var tail = flat.slice(-20), out = {};
   for (var i = tail.length - 1; i >= 0; i--) {
     var l = tail[i];
@@ -143,7 +189,7 @@ function parseSignature(lines) {
     if (!out.doctor) {
       var dm = DOCTOR_RE.exec(l);
       if (dm && !/консультац|рекоменд/i.test(l)) {
-        var name = dm[1].replace(DOCTOR_PREFIX, '').replace(/_{2,}.*$/, '').replace(/\s*(?:підпис|печатка).*$/i, '').trim();
+        var name = cleanDoctorName(dm[1].replace(DOCTOR_PREFIX, ''));
         if (name && name.length <= 60) out.doctor = name;
       }
     }
@@ -197,9 +243,13 @@ function mapSex(v) {
 function mapDate(v) {
   var t = (v || '').trim(), m;
   if ((m = /(\d{4})-(\d{1,2})-(\d{1,2})/.exec(t))) return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
-  if ((m = /(\d{1,2})[.\/\-](\d{1,2})[.\/\-](\d{2,4})/.exec(t))) {
+  // ДД.ММ.РРРР; роздільник може бути пропущений чи помилковий: «20 01.2026», «20.01 2026», «20. 01. 2026», «20,01,2026», «20/01/26»
+  var re = /(?:^|[^\d])(\d{1,2})(?:\s*[.\/\-,]+\s*|\s+)(\d{1,2})(?:\s*[.\/\-,]+\s*|\s+)(\d{4}|\d{2})(?!\d)/g;
+  while ((m = re.exec(t))) {
+    var d = +m[1], mo = +m[2];
+    if (d < 1 || d > 31 || mo < 1 || mo > 12) continue;
     var y = m[3].length === 2 ? '20' + m[3] : m[3];
-    return y + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+    return y + '-' + ('0' + mo).slice(-2) + '-' + ('0' + d).slice(-2);
   }
   var months = ['січ', 'лют', 'бер', 'квіт', 'трав', 'черв', 'лип', 'серп', 'верес', 'жовт', 'листоп', 'груд'];
   if ((m = /(\d{1,2})\s+([а-яіїєґ']+)\s+(\d{4})/i.exec(t))) {
@@ -291,7 +341,7 @@ async function importProtocol(file) {
       allLines = docxLines(await readZipEntry(buf, 'word/document.xml')); info = parseProtocolLines(allLines);
       var dm = await docxMeta(buf);
       var sig = parseSignature(allLines);
-      info.doctor = sig.doctor || dm.doctor;
+      info.doctor = sig.doctor || cleanDoctorName(dm.doctor) || dm.doctor;
       info.created = sig.date || String(dm.created || '').slice(0, 10);
     }
     catch (e) { uiAlert('Не вдалося прочитати протокол: ' + e.message); return; }

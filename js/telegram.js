@@ -77,10 +77,33 @@ async function tgSendStudy(st, file, opts) {
   fd.append('caption', tgCaption(st, opts.replaced));
   await tgApi('sendDocument', fd);
   st.tgSent = { at: new Date().toISOString(), file: name };
+  setTgQueue(tgQueue().filter(function(x) { return x.id !== st.id; }));
   saveStudies();
   return true;
 }
 /* Автоматично після прикріплення файлу. Помилка зв'язку → у чергу; інша помилка → повідомлення. */
+/* Немає входу в Google, а PDF потрібен: повідомлення з кнопкою «🔑 Увійти в Google».
+   Повертає true, якщо вхід виконано (тоді можна одразу повторити дію). */
+async function pdfLoginPrompt(what, noGoogle) {
+  if (noGoogle) {
+    var r0 = await uiDialog({ title: '🔑 Потрібен Google', message: 'Щоб ' + what + ', протокол треба перетворити на PDF через Google Диск, а Google ще не підключено до журналу.',
+      okText: '⚙️ Налаштувати Google', cancelText: 'Пізніше' });
+    if (r0 && r0.ok) CTSync.openSetup();
+    return false;
+  }
+  var r = await uiDialog({ title: '🔑 Потрібен вхід у Google',
+    message: 'Щоб ' + what + ', протокол треба перетворити на PDF через ваш Google Диск, а вхід у Google зараз не виконано.',
+    okText: '🔑 Увійти в Google', cancelText: 'Пізніше' });
+  if (!r || !r.ok) return false;
+  try { await CTSync.signIn(); notify('✓ Вхід у Google виконано.'); return true; }
+  catch (e) {
+    if (/не налаштовано/i.test(e.message || '')) {
+      if (await uiConfirm('Google ще не підключено до журналу. Відкрити налаштування Google?', 'Налаштувати Google')) CTSync.openSetup();
+    } else uiAlert('Не вдалося увійти в Google: ' + e.message);
+    return false;
+  }
+}
+
 /* Після «Додати дослідження»: вікно «Надіслати протокол у Telegram?» — «📨 Надіслати» / «Ні». */
 async function tgAuto(st, file, replaced) {
   var c = tgCfg();
@@ -93,7 +116,14 @@ async function tgAuto(st, file, replaced) {
   tgSendStudy(st, file, { replaced: replaced }).then(function() {
     notify('📨 Протокол ' + st.id + ' надіслано в Telegram' + (c.chatTitle ? ' («' + c.chatTitle + '»)' : '') + '.');
     if (currentStudy() === st) updateTgUI();
-  }).catch(function(e) {
+  }).catch(async function(e) {
+    if (e.needLogin) {
+      setTgQueue(tgQueue().filter(function(x) { return x.id !== st.id; }).concat([{ id: st.id, replaced: !!replaced }]));
+      if (currentStudy() === st) updateTgUI();
+      if (await pdfLoginPrompt('надіслати протокол ' + st.id + ' у Telegram', e.noGoogle)) tgFlushQueue();
+      else notify('📨 Протокол ' + st.id + ' чекає в черзі — надішлеться після входу в Google.');
+      return;
+    }
     if (e.network || e.retry) {
       setTgQueue(tgQueue().filter(function(x) { return x.id !== st.id; }).concat([{ id: st.id, replaced: !!replaced }]));
       notify(e.retry ? '📨 ' + e.message[0].toUpperCase() + e.message.slice(1) + ' — протокол ' + st.id + ' надішлеться пізніше.'
@@ -139,7 +169,14 @@ async function tgSendCurrent() {
   if (st.tgSent && !(await uiConfirm('Протокол ' + st.id + ' уже надсилався в Telegram. Надіслати ще раз?', 'Надіслати'))) return;
   if (btn) { btn.disabled = true; btn.textContent = '📨 Надсилаю…'; }
   try { await tgSendStudy(st, null, {}); notify('📨 Протокол ' + st.id + ' надіслано в Telegram.'); }
-  catch (e) { uiAlert('Не вдалося надіслати в Telegram: ' + e.message); }
+  catch (e) {
+    if (e.needLogin) {
+      if (await pdfLoginPrompt('надіслати протокол ' + st.id + ' у Telegram', e.noGoogle)) {
+        try { await tgSendStudy(st, null, {}); notify('📨 Протокол ' + st.id + ' надіслано в Telegram.'); }
+        catch (e2) { uiAlert('Не вдалося надіслати в Telegram: ' + e2.message); }
+      }
+    } else uiAlert('Не вдалося надіслати в Telegram: ' + e.message);
+  }
   finally { if (btn) btn.disabled = false; updateTgUI(); }
 }
 
