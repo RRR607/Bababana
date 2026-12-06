@@ -344,6 +344,7 @@ div:has(> #__pwdInput) > p { font-weight:600 !important; color:var(--text) !impo
 .hist .h-c { font-size:11.5px; background:#e1f5ee; color:#085041; border-radius:999px; padding:1px 7px; }
 .hist-maybe { margin-top:8px; padding:8px 10px; border:1px dashed #7f77dd; border-radius:8px; font-size:13.5px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 .hist-maybe button { font-size:12.5px; padding:3px 10px; }
+.name-tg { margin-left:4px; font-size:11.5px; font-weight:600; color:#1a7fb0; background:#e3f3fb; border-radius:999px; padding:0 7px; white-space:nowrap; }
 .name-hist { margin-left:4px; font-size:11.5px; font-weight:600; color:#534ab7; background:#eeedfe; border-radius:999px; padding:0 7px; white-space:nowrap; }
 .patient-filter { display:inline-flex; align-items:center; gap:6px; margin-left:8px; padding:2px 4px 2px 10px; border-radius:999px; background:#eeedfe; color:#3c3489; font-weight:600; }
 .patient-filter-x { padding:0 8px; font-size:12px; line-height:20px; border-radius:999px; }
@@ -542,11 +543,8 @@ div:has(> #__pwdInput) > p { font-weight:600 !important; color:var(--text) !impo
 .toolbar > * { order:3; }
 .toolbar > #ctSaveBtn { order:1; }
 .toolbar > #ctSyncChip { order:2; }
-#ctSyncChip:not([hidden]) + #ctSaveBtn { border-top-right-radius:0 !important; border-bottom-right-radius:0 !important; }
-.toolbar > #ctSyncChip { margin-left:-8px; min-height:36px; border-radius:0 var(--radius-sm) var(--radius-sm) 0; border-left-width:0; font-size:12px; padding:4px 10px 4px 8px; }
-.toolbar > #ctSyncChip.ok { background:#0b566e; border-color:#0b566e; color:#e6f4f8; }
-.toolbar > #ctSyncChip.ok .d { background:#5ee08a; }
-.toolbar > #ctSyncChip.ok:hover { background:#094a5f; }
+/* стан синхронізації показує сама кнопка «Зберегти» (✓ / число / !); окремий індикатор лише для читачів екрана */
+.toolbar > #ctSyncChip { display:none !important; }
 .tb-sep { width:1px; height:24px; background:var(--border); margin:0 2px; }
 #trashBtn.has-trash { border-color:#e5b4b0; color:#9c2a20; }
 .app-menu-wrap { position:relative; display:inline-flex; }
@@ -561,4 +559,18 @@ div:has(> #__pwdInput) > p { font-weight:600 !important; color:var(--text) !impo
 .am-item .am-s.ok { color:var(--ok); }
 .app-menu #geminiBtn .gm-count { margin-left:auto; background:var(--surface-2); border:1px solid var(--border); }
 .app-menu #geminiBtn .gm-mini { left:auto; right:12px; width:60px; bottom:4px; }
-@media (max-width:640px) { .tb-sep { display:none; } .app-menu { position:fixed; left:12px; right:12px; width:auto; top:auto; } .toolbar > #ctSyncChip { margin-left:-8px; } }
+@media (max-width:640px) { .tb-sep { display:none; } .app-menu { position:fixed; left:12px; right:12px; width:auto; top:auto; } }
+
+/* Навантаження за днями тижня */
+.st-wd-card { margin-top:12px; }
+.wd-lead { margin:-4px 0 10px; font-size:13px; color:#5f6b78; }
+.wd { display:grid; gap:5px; }
+.wd-row { display:grid; grid-template-columns:96px 1fr 76px minmax(150px, auto); gap:12px; align-items:center; font-size:13.5px; padding:3px 6px; border-radius:6px; }
+.wd-row.best { background:#eef4fb; }
+.wd-n { color:#2c3540; }
+.wd-bar { height:14px; background:#eef2f6; border-radius:4px; overflow:hidden; }
+.wd-bar i { display:block; height:100%; background:#85b7eb; border-radius:4px; }
+.wd-row.best .wd-bar i { background:#185fa5; }
+.wd-v { font-weight:700; color:#0c447c; font-variant-numeric:tabular-nums; }
+.wd-t { font-size:12px; color:#8a96a3; }
+@media (max-width:700px) { .wd-row { grid-template-columns:80px 1fr 64px; } .wd-t { display:none; } }

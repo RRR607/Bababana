@@ -124,6 +124,40 @@ document.addEventListener('DOMContentLoaded', function() {
   });
 });
 
+/* Середнє навантаження за днями тижня: досліджень у цей день тижня / скільки таких днів у періоді.
+   Період рахується не раніше першого дослідження в журналі (журнал почали вести недавно). */
+var WD_UA = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'нд'];
+var WD_FULL = ['Понеділок', 'Вівторок', 'Середа', 'Четвер', 'Пʼятниця', 'Субота', 'Неділя'];
+var WD_ACC = ['понеділок', 'вівторок', 'середу', 'четвер', 'пʼятницю', 'суботу', 'неділю'];
+var wdPl = function(one, few, many) { return function(n) { return n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many; }; };
+var WD_PL = [wdPl('понеділок', 'понеділки', 'понеділків'), wdPl('вівторок', 'вівторки', 'вівторків'), wdPl('середу', 'середи', 'серед'),
+  wdPl('четвер', 'четверги', 'четвергів'), wdPl('пʼятницю', 'пʼятниці', 'пʼятниць'), wdPl('суботу', 'суботи', 'субот'), wdPl('неділю', 'неділі', 'неділь')];
+function statsWeekdayHtml(list, r) {
+  var dates = list.map(function(x) { return String(x.date || '').slice(0, 10); }).filter(function(d) { return /^\d{4}-\d{2}-\d{2}$/.test(d); }).sort();
+  if (!dates.length) return '';
+  // від початку ведення журналу (найраніше дослідження), щоб дні до нього не занижували середнє
+  var first = studies.map(function(x) { return String(x.date || '').slice(0, 10); }).filter(function(d) { return /^\d{4}-\d{2}-\d{2}$/.test(d); }).sort()[0] || dates[0];
+  var from = r.from && r.from > first ? r.from : first, to = r.to || isoDay(new Date());
+  if (to < dates[dates.length - 1]) to = dates[dates.length - 1];
+  var days = [0, 0, 0, 0, 0, 0, 0], cnt = [0, 0, 0, 0, 0, 0, 0];
+  var a = new Date(from + 'T12:00:00'), b = new Date(to + 'T12:00:00');
+  for (var d = new Date(a); d <= b; d.setDate(d.getDate() + 1)) days[(d.getDay() + 6) % 7]++;
+  dates.forEach(function(x) { cnt[(new Date(x + 'T12:00:00').getDay() + 6) % 7]++; });
+  var avg = cnt.map(function(c, i) { return days[i] ? c / days[i] : 0; });
+  var mx = Math.max.apply(null, avg.concat([0.0001])), best = avg.indexOf(Math.max.apply(null, avg));
+  var big = function(v) { return !v ? '—' : v < 1 ? 'менше 1' : '≈ ' + Math.round(v); };
+  var rows = avg.map(function(v, i) {
+    return '<div class="wd-row' + (i === best && v ? ' best' : '') + '"><div class="wd-n">' + WD_FULL[i] + '</div>' +
+      '<div class="wd-bar"><i style="width:' + (v ? Math.max(3, Math.round(v / mx * 100)) : 0) + '%"></i></div>' +
+      '<div class="wd-v">' + big(v) + '</div>' +
+      '<div class="wd-t">' + cnt[i] + ' досл. за ' + days[i] + ' ' + WD_PL[i](days[i]) + '</div></div>';
+  }).join('');
+  var head = avg[best] ? 'Найбільше досліджень — у ' + WD_ACC[best] + ': ' + big(avg[best]).replace('≈ ', 'приблизно ') + ' за день.' : '';
+  return '<div class="st-card st-wd-card"><h3>Навантаження за днями тижня<span>' + fmtUa(from) + ' – ' + fmtUa(to) + '</span></h3>' +
+    '<p class="wd-lead">Скільки досліджень у середньому припадає на один такий день. ' + head + '</p>' +
+    '<div class="wd">' + rows + '</div></div>';
+}
+
 /* ── Детальна статистика (згорнута за замовчуванням) ── */
 var MONTHS_UA = ['січ', 'лют', 'бер', 'кві', 'тра', 'чер', 'лип', 'сер', 'вер', 'жов', 'лис', 'гру'];
 var MONTHS_FULL = ['Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень', 'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень'];
@@ -171,5 +205,6 @@ function statsDetailsHtml(r) {
     hbars(species, 'Вид тварини', list.length + ' досл.', 'species') + '</div>' +
     '<div class="st-bottom">' + hbars(parts.slice(0, 10), 'Ділянки тіла', 'одне дослідження — кілька ділянок', 'part') +
     hbars(dx.slice(0, 10), 'Топ-10 діагнозів', 'з ' + dxAll + ' записів', 'dx') + '</div>' +
+    statsWeekdayHtml(list, r) +
     '<p class="st-foot">Клік по рядку — фільтр у «Списку досліджень».</p>';
 }

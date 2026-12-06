@@ -150,12 +150,19 @@
     CT_.pill.title = (CT_.lastError ? CT_.lastError + '\n' : '') + 'Налаштування Google';
     // Коли є індикатор біля «Зберегти», плашка внизу потрібна лише як заклик налаштувати Google
     CT_.pill.style.display = CT_.chip && CT_.client() ? 'none' : '';
-    renderChip(n);
+    var st = renderChip(n);
     if (CT_.btn) {
       CT_.btn.disabled = CT_.busy;
       CT_.btn.firstChild.nodeValue = CT_.busy ? '⟳ Зберігаю…' : '💾 Зберегти';
       CT_.badge.textContent = n > 0 ? String(n) : '';
-      CT_.badge.style.display = n > 0 ? 'inline-block' : 'none';
+      CT_.badge.style.display = n > 0 ? 'inline-flex' : 'none';
+      // стан на самій кнопці: ✓ — усе в Google; число — незбережені зміни; ! — проблема (деталі — у підказці)
+      var mk = !st || CT_.busy || n > 0 ? '' : st.kind === 'ok' ? 'ok' : st.kind === 'off' || st.kind === 'err' ? 'bad' : 'warn';
+      CT_.mark.className = 'ct-mark ' + mk;
+      CT_.mark.textContent = mk === 'ok' ? '✓' : mk ? '!' : '';
+      CT_.mark.style.display = mk ? 'inline-flex' : 'none';
+      CT_.btn.title = (st ? st.text + '\n' + st.tip + '\n\n' : '') + 'Синхронізувати з Google (Ctrl+S)';
+      CT_.btn.setAttribute('aria-label', 'Зберегти' + (st ? '. ' + st.text : ''));
     }
   }
 
@@ -189,6 +196,7 @@
     CT_.chip.querySelector('.t').textContent = short;
     CT_.chip.title = text + '\n' + tip + '\n(натисніть — подробиці)';
     CT_.chip.setAttribute('aria-label', 'Стан синхронізації: ' + text);
+    return { kind: kind, text: text, tip: tip };
   }
 
   function el(html) { var d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstChild; }
@@ -335,7 +343,9 @@
       '#ctSaveBtn,.primary-ct{background:#0e6a87!important;border-color:#0e6a87!important;color:#fff!important}' +
       '#ctSaveBtn{display:inline-flex;align-items:center;gap:6px}#ctSaveBtn:hover,.primary-ct:hover{background:#0b566e!important}' +
       '#ctSaveBtn[disabled]{opacity:.7;cursor:progress}' +
-      '#ctSaveBtn .ct-badge{min-width:20px;padding:0 6px;border-radius:999px;background:#fff;color:#0b566e;font-size:12px;font-weight:700;line-height:18px;text-align:center}' +
+      '#ctSaveBtn .ct-badge{min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#ffb020;color:#3a2600;font-size:12px;font-weight:800;align-items:center;justify-content:center}' +
+      '#ctSaveBtn .ct-mark{width:20px;height:20px;border-radius:50%;align-items:center;justify-content:center;font-size:12px;font-weight:800;line-height:1}' +
+      '#ctSaveBtn .ct-mark.ok{background:#5ee08a;color:#0b3d1e}#ctSaveBtn .ct-mark.warn{background:#ffb020;color:#3a2600}#ctSaveBtn .ct-mark.bad{background:#ff6b6b;color:#fff}' +
       '#ctToast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:20000;max-width:min(640px,90vw);display:none;padding:10px 16px;border:1px solid;border-radius:10px;font:500 14px system-ui,-apple-system,"Segoe UI",sans-serif;box-shadow:0 6px 20px rgba(16,24,40,.15)}' +
       '.ct-chip{display:inline-flex;align-items:center;gap:7px;min-height:32px;padding:4px 11px;border-radius:999px;border:1px solid #d5dde3;background:#fff;color:#3d4650;font:500 12.5px system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer;white-space:nowrap}' +
       '.ct-chip[hidden]{display:none}' +
@@ -354,6 +364,7 @@
       CT_.btn.type = 'button'; CT_.btn.id = 'ctSaveBtn'; CT_.btn.title = 'Синхронізувати з Google (Ctrl+S)';
       CT_.btn.appendChild(document.createTextNode('💾 Зберегти'));
       CT_.badge = document.createElement('span'); CT_.badge.className = 'ct-badge'; CT_.btn.appendChild(CT_.badge);
+      CT_.mark = document.createElement('span'); CT_.mark.className = 'ct-mark'; CT_.mark.setAttribute('aria-hidden', 'true'); CT_.btn.appendChild(CT_.mark);
       CT_.btn.addEventListener('click', save);
       toolbar.insertBefore(CT_.btn, toolbar.firstChild);
       CT_.chip = document.createElement('button');

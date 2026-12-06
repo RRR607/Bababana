@@ -70,7 +70,8 @@ function renderStudiesTable() {
       '<td class="id-cell c-id">' + highlight(study.id, searchQuery) + fileIcon + '</td>' +
       '<td class="c-date">' + highlight(uaDate(study.date), searchQuery) + '</td>' +
       '<td class="c-name">' + highlight(study.patientName || '', searchQuery) +
-        (pcount[patientKeyOf(study)] > 1 ? ' <span class="name-hist" title="Досліджень цього пацієнта: ' + pcount[patientKeyOf(study)] + '">🕘 ' + pcount[patientKeyOf(study)] + '</span>' : '') + '</td>' +
+        (pcount[patientKeyOf(study)] > 1 ? ' <span class="name-hist" title="Досліджень цього пацієнта: ' + pcount[patientKeyOf(study)] + '">🕘 ' + pcount[patientKeyOf(study)] + '</span>' : '') +
+        (study.tgSent ? ' <span class="name-tg" title="Протокол надіслано в Telegram: ' + (+study.tgSent.n || 1) + ' (останній раз ' + escapeHtml(uaDate(String(study.tgSent.at || '').slice(0, 10))) + ')">📨 ' + (+study.tgSent.n || 1) + '</span>' : '') + '</td>' +
       '<td class="c-species">' + highlight(study.species || '', searchQuery) + '</td>' +
       '<td class="c-breed">' + highlight(study.breed || '', searchQuery) + '</td>' +
       '<td class="c-age">' + highlight(study.age || '', searchQuery) + '</td>' +

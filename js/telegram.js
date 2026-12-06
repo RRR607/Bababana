@@ -76,11 +76,15 @@ async function tgSendStudy(st, file, opts) {
   fd.append('document', blob, name);
   fd.append('caption', tgCaption(st, opts.replaced));
   await tgApi('sendDocument', fd);
-  st.tgSent = { at: new Date().toISOString(), file: name };
+  st.tgSent = { at: new Date().toISOString(), file: name, n: tgCount(st) + 1 };
   setTgQueue(tgQueue().filter(function(x) { return x.id !== st.id; }));
   saveStudies();
+  if (typeof renderStudiesTable === 'function') renderStudiesTable();
   return true;
 }
+/* Скільки разів протокол надіслано в Telegram (старі записи без лічильника — 1). */
+function tgCount(st) { return st && st.tgSent ? (+st.tgSent.n || 1) : 0; }
+function tgTimes(n) { return n + ' ' + (n % 10 === 1 && n % 100 !== 11 ? 'раз' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'рази' : 'разів'); }
 /* Автоматично після прикріплення файлу. Помилка зв'язку → у чергу; інша помилка → повідомлення. */
 /* Немає входу в Google, а PDF потрібен: повідомлення з кнопкою «🔑 Увійти в Google».
    Повертає true, якщо вхід виконано (тоді можна одразу повторити дію). */
@@ -160,7 +164,8 @@ function updateTgUI() {
   if (!st || !st.protocolFile || (!st.tgSent && !queued)) { info.innerHTML = ''; return; }
   info.innerHTML = queued ? '<span class="tg-wait">📨 У черзі на надсилання в Telegram (немає зв\'язку або входу в Google)</span>'
     : '<span class="tg-ok">📨 Надіслано в Telegram ' + escapeHtml(new Date(st.tgSent.at).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })) +
-      (st.tgSent.file && st.tgSent.file.replace(/\.[^.]+$/, '') !== String(st.protocolFile.name).replace(/\.[^.]+$/, '') ? ' (попередній файл)' : '') + '</span>';
+      (st.tgSent.file && st.tgSent.file.replace(/\.[^.]+$/, '') !== String(st.protocolFile.name).replace(/\.[^.]+$/, '') ? ' (попередній файл)' : '') +
+      (tgCount(st) > 1 ? ' · усього ' + tgTimes(tgCount(st)) : '') + '</span>';
 }
 /* Ручне надсилання з деталей. */
 async function tgSendCurrent() {
