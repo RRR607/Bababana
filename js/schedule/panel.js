@@ -31,9 +31,10 @@ function schedEnsureDom() {
       '<button type="button" class="sched-close" id="schedCloseBtn" title="Закрити (Esc)" aria-label="Закрити">✕</button></header>' +
     '<div class="sched-nav"><button type="button" data-step="-1" title="Попередній місяць">‹</button><div class="sched-month" id="schedMonth"></div>' +
       '<button type="button" data-step="1" title="Наступний місяць">›</button><button type="button" id="schedTodayBtn">Сьогодні</button></div>' +
+    '<div class="sched-upd" id="schedUpd"></div>' +
     '<div class="sched-msg" id="schedMsg" hidden></div>' +
     '<div class="sched-body" id="schedBody"></div>' +
-    '<footer class="sched-foot"><span id="schedPinsInfo"></span><span><span id="schedDataInfo"></span> · <a href="#" id="schedSettingsLink" title="Адреса графіка й пароль">⚙</a></span></footer>';
+    '<footer class="sched-foot"><span id="schedPinsInfo"></span><a href="#" id="schedSettingsLink" title="Адреса графіка й пароль">⚙ Налаштування</a></footer>';
   document.body.appendChild(el);
   el.querySelector('.sched-seg').addEventListener('click', function(e) {
     var b = e.target.closest('[data-cols]'); if (!b) return;
@@ -46,6 +47,7 @@ function schedEnsureDom() {
   el.querySelector('#schedAddBtn').addEventListener('click', function(e) { e.stopPropagation(); schedTogglePicker(); });
   el.querySelector('#schedSettingsLink').addEventListener('click', function(e) { e.preventDefault(); schedSettings(); });
   el.querySelector('#schedBody').addEventListener('click', schedCardClick);
+  schedTipSetup(el.querySelector('#schedBody'));
   document.addEventListener('keydown', function(e) {
     if (e.key !== 'Escape' || !schedView.open || document.querySelector('.ui-dialog')) return;
     var p = document.getElementById('schedPick');
@@ -74,6 +76,7 @@ function schedClose() {
   var el = document.getElementById('schedDrawer'); if (el) el.hidden = true;
   schedView.open = false; clearInterval(schedView.timer);
   document.body.classList.remove('sched-open');
+  var tp = document.getElementById('schedTip'); if (tp) tp.hidden = true;
   var p = document.getElementById('schedPick'); if (p) p.remove();
 }
 function schedAskPass(wrong) {
@@ -82,7 +85,7 @@ function schedAskPass(wrong) {
     fields: [{ label: 'Пароль', type: 'password' }] }).then(function(r) { return r.ok ? r.values[0] : null; });
 }
 function schedLoad(interactive) {
-  schedView.status = schedData() ? '' : 'loading'; schedView.err = '';
+  schedView.status = schedData() ? 'checking' : 'loading'; schedView.err = '';
   schedRender();
   return schedRefresh(interactive ? schedAskPass : null).then(function() {
     schedView.status = ''; schedRender();
@@ -121,8 +124,31 @@ function schedPinsSync(interactive) {
 }
 
 /* ── малювання ── */
+function schedFull(iso) {
+  var d = new Date(iso); if (isNaN(d)) return '';
+  var p = function(n) { return (n < 10 ? '0' : '') + n; };
+  return p(d.getDate()) + '.' + p(d.getMonth() + 1) + '.' + d.getFullYear() + ' о ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+function schedAgo(iso) {
+  var m = Math.round((Date.now() - new Date(iso)) / 60000);
+  if (isNaN(m)) return '';
+  if (m < 1) return 'щойно'; if (m < 60) return m + ' хв тому';
+  var h = Math.round(m / 60); if (h < 24) return h + ' год тому';
+  return schedFull(iso);
+}
+function schedRenderUpd() {
+  var u = document.getElementById('schedUpd'); if (!u) return;
+  var d = schedData();
+  if (!d) { u.innerHTML = '<span>Графік ще не завантажено</span>'; return; }
+  var busy = schedView.status === 'checking';
+  u.innerHTML = '<span class="su-main">Графік оновлено: <b>' + escapeHtml(schedFull(d.fileAt || d.loadedAt)) + '</b></span>' +
+    '<span class="su-sub">' + (busy ? 'перевіряю…' : 'перевірено ' + escapeHtml(schedAgo(d.checkedAt || d.loadedAt))) +
+    ' <button type="button" class="su-btn" id="schedCheckBtn" title="Перевірити, чи є новіший графік"' + (busy ? ' disabled' : '') + '>⟳</button></span>';
+  u.title = 'Коли файл графіка востаннє змінено на сайті графіка. Журнал перевіряє його при відкритті панелі та кожні 5 хв.';
+  u.querySelector('#schedCheckBtn').addEventListener('click', function() { schedLoad(true); });
+}
 function schedRenderFoot() {
-  var pi = document.getElementById('schedPinsInfo'), di = document.getElementById('schedDataInfo');
+  var pi = document.getElementById('schedPinsInfo');
   if (!pi) return;
   var dirty = window.CTSchedPins && CTSchedPins.dirty();
   var m = schedView.pinsMsg;
@@ -134,9 +160,7 @@ function schedRenderFoot() {
     dirty ? '☁️ Записується…' : '☁️ Закріплені збережено в Google Таблиці';
   var a = document.getElementById('schedLogin');
   if (a) a.addEventListener('click', function(e) { e.preventDefault(); schedPinsSync(true); });
-  var d = schedData();
-  di.textContent = d ? '🔄 графік ' + schedTime(d.checkedAt || d.loadedAt) : '';
-  di.title = d ? 'Файл графіка змінено/завантажено: ' + schedTime(d.loadedAt) + '. Перевіряється кожні 5 хв, поки панель відкрита.' : '';
+  schedRenderUpd();
 }
 function schedRender() {
   var el = document.getElementById('schedDrawer');
@@ -173,14 +197,15 @@ function schedCardHtml(p, i, n, e, cols) {
       (e.sheets && e.sheets.length ? ' · ' + escapeHtml(e.sheets.join(', ')) : '') + '</div>';
   }
   var lead = (new Date(y, m, 1).getDay() + 6) % 7, now = new Date();
-  grid = '<div class="sc-grid">' + ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'нд'].map(function(w) { return '<div class="sc-wd">' + w + '</div>'; }).join('');
+  var todayWd = y === now.getFullYear() && m === now.getMonth() ? (now.getDay() + 6) % 7 : -1;
+  grid = '<div class="sc-grid">' + ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'нд'].map(function(w, wi) { return '<div class="sc-wd' + (wi === todayWd ? ' today' : '') + '">' + w + '</div>'; }).join('');
   for (var k = 0; k < lead; k++) grid += '<div class="sc-c sc-e"></div>';
   for (var d = 1; d <= dim; d++) {
-    var x = e && e.days[d], st = '', tip = d + ' ' + SCHED_MONTHS_GEN[m], cls = 'sc-c';
+    var x = e && e.days[d], st = '', cls = 'sc-c';
     if (x && x.c) { st = ' style="background:' + x.c + ';color:' + schedReadable(x.c) + '"'; cls += ' has'; }
-    if (x && x.t) { tip += ' · ' + x.t; cls += ' txt'; }
+    if (x && x.t) cls += ' txt';
     if (y === now.getFullYear() && m === now.getMonth() && d === now.getDate()) cls += ' today';
-    grid += '<div class="' + cls + '"' + st + ' title="' + escapeHtml(tip) + '">' + d + '</div>';
+    grid += '<div class="' + cls + '"' + st + ' data-tip="' + escapeHtml(x && x.t ? x.t : '') + '" data-day="' + d + '">' + d + '</div>';
   }
   grid += '</div>';
   return '<div class="sc-card" data-i="' + i + '">' + head + sub + grid + '</div>';
@@ -190,6 +215,31 @@ function schedCardClick(e) {
   var i = +b.closest('.sc-card').dataset.i, list = schedPins();
   if (b.dataset.act === 'unpin') { list.splice(i, 1); schedSetPins(list); }
 }
+/* Підказка з текстом комірки при наведенні (одразу, без затримки системної підказки). */
+function schedTipSetup(body) {
+  var tip = document.createElement('div');
+  tip.id = 'schedTip'; tip.className = 'sched-tip'; tip.hidden = true;
+  document.body.appendChild(tip);
+  function hide() { tip.hidden = true; }
+  body.addEventListener('mouseover', function(e) {
+    var c = e.target.closest('.sc-c[data-day]');
+    if (!c) { hide(); return; }
+    var t = c.dataset.tip;
+    if (!t) { hide(); return; }
+    tip.innerHTML = '<b>' + c.dataset.day + ' ' + SCHED_MONTHS_GEN[schedView.m] + '</b>' + escapeHtml(t);
+    tip.hidden = false;
+    var r = c.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    var left = Math.max(6, Math.min(window.innerWidth - w - 6, r.left + r.width / 2 - w / 2));
+    var top = r.top - h - 8;
+    tip.classList.toggle('below', top < 6);
+    if (top < 6) top = r.bottom + 8;
+    tip.style.left = left + 'px'; tip.style.top = top + 'px';
+    tip.style.setProperty('--ax', (r.left + r.width / 2 - left) + 'px');
+  });
+  body.addEventListener('mouseleave', hide);
+  body.addEventListener('scroll', hide, { passive: true });
+}
+
 /* ── «＋ Лікар»: пошук по всіх лікарях графіка ── */
 function schedTogglePicker() {
   var old = document.getElementById('schedPick'); if (old) { old.remove(); return; }

@@ -25,12 +25,12 @@ async def main():
             errors = []
 
             async def new_pc():
-                ctx = await b.new_context(viewport={"width": 1440, "height": 950})
+                ctx = await b.new_context(viewport={"width": 1440, "height": 950}, timezone_id="Europe/Kyiv")
                 await ctx.route("https://accounts.google.com/**", lambda r: r.abort())
                 await ctx.route("https://cdnjs.cloudflare.com/ajax/libs/xlsx/**", lambda r: r.fulfill(path=XLSX, content_type="application/javascript"))
                 async def enc(r):
                     fetches.append(r.request.url)
-                    await r.fulfill(body=ENC, content_type="application/octet-stream", headers={"Access-Control-Allow-Origin": "*"})
+                    await r.fulfill(body=ENC, content_type="application/octet-stream", headers={"Access-Control-Allow-Origin": "*", "Last-Modified": "Sat, 05 Dec 2026 16:40:00 GMT"})
                 await ctx.route(SCHED_URL + "schedule.enc*", enc)
                 await ctx.route(SCHED_URL + "rules.json*", lambda r: r.fulfill(status=404, body="", headers={"Access-Control-Allow-Origin": "*"}))
                 await ctx.add_init_script(T.INIT)
@@ -57,7 +57,7 @@ async def main():
             async def cell(pg, i, day):
                 return await pg.evaluate(f"""(()=>{{const c=[...document.querySelectorAll('#schedBody .sc-card')][{i}];
                     const x=[...c.querySelectorAll('.sc-c:not(.sc-e)')].find(e=>e.textContent==='{day}');
-                    return [getComputedStyle(x).backgroundColor, x.title, x.className]}})()""")
+                    return [getComputedStyle(x).backgroundColor, x.dataset.tip, x.className]}})()""")
 
             async def wait_synced(pg):
                 await pg.wait_for_function("window.CTSchedPins && !CTSchedPins.dirty()", timeout=15000)
@@ -78,6 +78,7 @@ async def main():
             await pa.fill(".ui-dialog input", make_schedule.PASSWORD); await pa.click(".ui-dialog .ui-ok")
             await pa.wait_for_function("CTStore.get('scheduleData') && CTStore.get('scheduleData').months", timeout=20000)
             await pa.wait_for_timeout(200)
+            T.check("видно, коли графік оновлено (дата файлу на сайті графіка) і коли перевірено", "Графік оновлено: 05.12.2026 о 18:40" in await pa.inner_text("#schedUpd") and "перевірено" in await pa.inner_text("#schedUpd"))
             T.check("графік завантажено й розшифровано; пароль збережено в браузері",
                     await pa.evaluate("localStorage.ctSchedulePass") == make_schedule.PASSWORD and fetches and fetches[0].startswith(SCHED_URL + "schedule.enc?t="))
             T.check("за замовчуванням: поточний місяць, 1 графік у рядку, порожній стан",
@@ -106,6 +107,12 @@ async def main():
             subs = await pa.evaluate("[...document.querySelectorAll('#schedBody .sc-sub')].map(s=>s.textContent)")
             T.check("лічильник змін (конференція і відпустка не рахуються), відпустка, аркуші",
                     subs[0].startswith("змін: 1 · відпустка 22–31.12") and subs[1].startswith("змін: 4 ·") and "ТРІНІТІ 2026" in subs[1], subs)
+            await pa.hover("#schedBody .sc-card[data-i='1'] .sc-c[data-day='10']"); await pa.wait_for_timeout(150)
+            tipt = await pa.evaluate("[document.getElementById('schedTip').hidden, document.getElementById('schedTip').innerText]")
+            T.check("наведення на комірку — підказка з текстом комірки", not tipt[0] and "10 грудня" in tipt[1] and "конф" in tipt[1], tipt)
+            await pa.screenshot(path="/tmp/sched_tip.png", clip={"x": 1040, "y": 380, "width": 400, "height": 260})
+            await pa.hover("#schedBody .sc-card[data-i='1'] .sc-c[data-day='3']"); await pa.wait_for_timeout(100)
+            T.check("комірка без тексту — без підказки", await pa.evaluate("document.getElementById('schedTip').hidden"))
             T.check("сьогодні (6 грудня) виділено", "today" in (await cell(pa, 0, 6))[2])
             d22 = await cell(pa, 0, 22)
             T.check("відпустка — оригінальний сірий з файлу", d22[0] == "rgb(191, 191, 191)", d22)
@@ -123,6 +130,9 @@ async def main():
             T.check("порядок змінено в таблиці → картки при відкритті в новому порядку", await cards(pa) == ["Коваль О.", "Альошина В.С.", "Семенець А."], await cards(pa))
             await pa.click("#schedAddBtn"); await pa.click("#schedPick .sp-row[data-name='Мельник І.'] .sc-pin"); await pa.keyboard.press("Escape")
             T.check("новий закріплений — у кінці", (await cards(pa))[-1] == "Мельник І.")
+            await pa.click(".sched-seg [data-cols='2']"); await pa.mouse.move(10, 10); await pa.wait_for_timeout(200)
+            await pa.screenshot(path="/tmp/sched_today.png", clip={"x": 800, "y": 0, "width": 640, "height": 700})
+            await pa.click(".sched-seg [data-cols='1']")
             await wait_synced(pa)
             t = tab()
             T.check("таблиця: порядок перенумеровано 1..4", [r[:2] for r in t[1:] if len(r) > 1 and r[1]] == [[1, "Коваль О."], [2, "Альошина В.С."], [3, "Семенець А."], [4, "Мельник І."]], t)

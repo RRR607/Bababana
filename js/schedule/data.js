@@ -223,11 +223,12 @@ function schedRefresh(askPass) {
     catch (e) { var off = new Error('Немає зв\'язку з сайтом графіка'); off.offline = true; throw off; }
     if (!res.ok) throw new Error('Файл графіка недоступний (HTTP ' + res.status + ')');
     var enc = await res.arrayBuffer(), hash = await schedDigest(enc), old = schedData();
+    var lm = res.headers.get('Last-Modified'), fileAt = lm && !isNaN(new Date(lm)) ? new Date(lm).toISOString() : '';
     try {   // правила розпізнавання з сайту графіка (необов'язково)
       var rr = await fetch(schedBase(cfg.url) + 'rules.json', { cache: 'no-cache' });
       if (rr.ok) { var nr = schedNormRules(await rr.json()); if (nr) { schedRules = nr; try { localStorage.setItem('ctScheduleRules', JSON.stringify({ rules: nr })); } catch (e) {} } }
     } catch (e) {}
-    if (old && old.hash === hash && old.months) { old.checkedAt = new Date().toISOString(); CTStore.set('scheduleData', old); return { changed: false, data: old }; }
+    if (old && old.hash === hash && old.months) { old.checkedAt = new Date().toISOString(); if (fileAt) old.fileAt = fileAt; CTStore.set('scheduleData', old); return { changed: false, data: old }; }
     var pass = schedPass(), plain = null, wrong = false;
     for (var attempt = 0; attempt < 3 && !plain; attempt++) {
       if (!pass) {
@@ -240,7 +241,7 @@ function schedRefresh(askPass) {
     if (!plain) { var wp = new Error('Невірний пароль графіка'); wp.noPass = true; throw wp; }
     var X = await schedLoadXlsx();
     var parsed = schedParseWorkbook(X.read(new Uint8Array(plain), { type: 'array', cellStyles: true }));
-    var data = { hash: hash, loadedAt: new Date().toISOString(), checkedAt: new Date().toISOString(), months: parsed.months, doctors: parsed.doctors };
+    var data = { hash: hash, fileAt: fileAt, loadedAt: new Date().toISOString(), checkedAt: new Date().toISOString(), months: parsed.months, doctors: parsed.doctors };
     CTStore.set('scheduleData', data);
     return { changed: true, data: data };
   })();
