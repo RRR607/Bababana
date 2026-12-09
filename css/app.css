@@ -585,3 +585,13 @@ div:has(> #__pwdInput) > p { font-weight:600 !important; color:var(--text) !impo
 .ig-table .ig-d { white-space:nowrap; color:#56626e; }
 .ig-table tr.ig-jump td { background:#f7f9fb; color:#56626e; }
 .ig-trash { color:#a32d2d; font-size:12px; }
+
+/* ✎ / ✕ у списку вибору (ділянки тіла) */
+.ms-option .ms-acts { margin-left:auto; display:inline-flex; gap:2px; opacity:.35; pointer-events:auto; }
+.ms-option .ms-acts .ms-act { pointer-events:auto; }
+.ms-option:hover .ms-acts, .ms-option:focus-within .ms-acts { opacity:1; }
+.ms-act { border:0 !important; background:none !important; box-shadow:none !important; width:26px; height:26px; padding:0 !important; border-radius:6px; font-size:13px !important; color:#5f6b78 !important; cursor:pointer; }
+.ms-act:hover { background:var(--surface-2) !important; color:var(--text) !important; }
+.ms-act.del:hover { color:#a32d2d !important; background:#fdecec !important; }
+.ui-dialog .field-check { display:flex; align-items:center; gap:8px; flex-direction:row; }
+.ui-dialog .field-check input { width:auto; }

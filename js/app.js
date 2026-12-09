@@ -242,6 +242,12 @@ function startApp() {
 
     if (pickerBox) {
       pickerBox.addEventListener('click', function(e) {
+        var act = e.target.closest('.ms-act');
+        if (act && picker.cfg && picker.cfg.editable) {
+          e.preventDefault(); e.stopPropagation();
+          picker.cfg.editable[act.dataset.act](act.closest('.ms-option').dataset.value);
+          return;
+        }
         var lab = e.target.closest('.ms-option');
         if (!lab) return;
         e.preventDefault();
@@ -262,6 +268,8 @@ function startApp() {
         }
       });
     }
+    var pickerMdBtn = document.getElementById('pickerMdBtn');
+    if (pickerMdBtn) pickerMdBtn.addEventListener('click', function() { if (picker.cfg && picker.cfg.editable) picker.cfg.editable.exportMd(); });
     var pickerDoneBtn = document.getElementById('pickerDoneBtn');
     if (pickerDoneBtn) pickerDoneBtn.addEventListener('click', function() { pickerClose(true); });
     var pickerCloseBtn = document.getElementById('pickerCloseBtn');
@@ -451,6 +459,7 @@ function startApp() {
   var ownerF = document.getElementById('ownerFilter');
   if (ownerF) ownerF.addEventListener('input', function(e) { filterOwner = e.target.value.trim(); renderStudiesTable(); });
   var bodyPartF = document.getElementById('bodyPartFilter');
+  refreshBodyPartFilter();
   if (bodyPartF) bodyPartF.addEventListener('change', function(e) { filterBodyPart = e.target.value; renderStudiesTable(); });
   var contrastF = document.getElementById('contrastFilter');
   if (contrastF) contrastF.addEventListener('change', function(e) { filterContrast = e.target.value; renderStudiesTable(); });

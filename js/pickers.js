@@ -48,6 +48,12 @@ function pickerRender() {
     var sp = document.createElement('span');
     sp.textContent = o;
     lab.appendChild(sp);
+    if (cfg.editable) {
+      var act = document.createElement('span');
+      act.className = 'ms-acts';
+      act.innerHTML = '<button type="button" class="ms-act" data-act="rename" title="Перейменувати">✎</button><button type="button" class="ms-act del" data-act="remove" title="Прибрати зі списку">✕</button>';
+      lab.appendChild(act);
+    }
     box.appendChild(lab);
   });
   if (!box.children.length) box.innerHTML = '<div class="ms-empty">Нічого не знайдено.</div>';
@@ -64,6 +70,8 @@ function pickerOpenConfig(cfg) {
   if (s) s.value = '';
   var doneBtn = document.getElementById('pickerDoneBtn');
   if (doneBtn) doneBtn.style.display = cfg.multi ? '' : 'none';
+  var mdBtn = document.getElementById('pickerMdBtn');
+  if (mdBtn) mdBtn.hidden = !(cfg.editable && cfg.editable.exportMd);
   pickerShow();
 }
 function pickerClose(apply) {
@@ -102,18 +110,145 @@ window.openBreedPicker = function() {
     }
   });
 };
+/* ── Ділянки тіла: список можна редагувати (✎ перейменувати, ✕ прибрати) і зберегти в .md ──
+   Довідник — у index.html (#bodyPartList); зміни лікаря — у getCustomOptions():
+   bodyPart (свої), bodyPartRename {стара: нова} (для довідника), bodyPartHidden (прибрані). */
+function bodyPartOptions() {
+  var c = getCustomOptions(), ren = c.bodyPartRename || {}, hid = (c.bodyPartHidden || []).map(function(x) { return x.toLowerCase(); });
+  var seen = {}, out = [];
+  listFromDatalist('bodyPartList').map(function(x) { return ren[x] || x; }).concat(c.bodyPart || []).forEach(function(x) {
+    x = String(x || '').trim(); var k = x.toLowerCase();
+    if (!x || seen[k] || hid.indexOf(k) !== -1) return;
+    seen[k] = 1; out.push(x);
+  });
+  return out;
+}
+function saveCustomOptions(all) { try { localStorage.setItem(CUSTOM_KEY, JSON.stringify(all)); } catch (e) {} }
+function bodyPartUsage(name) { return studies.filter(function(s) { return (s.bodyParts || []).indexOf(name) !== -1; }).length; }
+function renameBodyPart(oldName, newName, inStudies) {
+  var all = getCustomOptions(), base = listFromDatalist('bodyPartList'), ren = all.bodyPartRename || {};
+  var origin = Object.keys(ren).filter(function(k) { return ren[k] === oldName; })[0] || (base.indexOf(oldName) !== -1 ? oldName : '');
+  if (origin) { if (origin === newName) delete ren[origin]; else ren[origin] = newName; }
+  all.bodyPart = (all.bodyPart || []).map(function(x) { return x === oldName ? newName : x; });
+  if (!origin && all.bodyPart.indexOf(newName) === -1) all.bodyPart.push(newName);
+  all.bodyPartHidden = (all.bodyPartHidden || []).filter(function(x) { return x.toLowerCase() !== newName.toLowerCase(); });
+  all.bodyPartRename = ren;
+  saveCustomOptions(all);
+  var n = 0;
+  if (inStudies) studies.forEach(function(st) {
+    var i = (st.bodyParts || []).indexOf(oldName);
+    if (i === -1) return;
+    st.bodyParts.splice(i, 1);
+    if (st.bodyParts.indexOf(newName) === -1) st.bodyParts.splice(i, 0, newName);
+    n++;
+  });
+  if (n) { saveStudies(); renderStudiesTable(); if (typeof renderDetail === 'function') renderDetail(); }
+  var bi = bodyPartsBuffer.indexOf(oldName);
+  if (bi !== -1) { bodyPartsBuffer[bi] = newName; renderBodyPartChips(); saveStudyDraft(); }
+  refreshBodyPartFilter();
+  return n;
+}
+function removeBodyPart(name) {
+  var all = getCustomOptions();
+  all.bodyPart = (all.bodyPart || []).filter(function(x) { return x !== name; });
+  var h = all.bodyPartHidden || [];
+  if (h.indexOf(name) === -1) h.push(name);
+  all.bodyPartHidden = h;
+  saveCustomOptions(all);
+  refreshBodyPartFilter();
+}
+function restoreBodyParts() {
+  var all = getCustomOptions(); all.bodyPartHidden = []; saveCustomOptions(all); refreshBodyPartFilter();
+}
+/* Фільтр «Усі ділянки тіла» у списку — з актуального списку + те, що вже є в дослідженнях. */
+function refreshBodyPartFilter() {
+  var sel = document.getElementById('bodyPartFilter'); if (!sel) return;
+  var names = bodyPartOptions(), seen = {};
+  names.forEach(function(x) { seen[x] = 1; });
+  studies.forEach(function(s) { (s.bodyParts || []).forEach(function(x) { if (x && !seen[x]) { seen[x] = 1; names.push(x); } }); });
+  var cur = sel.value;
+  sel.innerHTML = '<option value="">Усі ділянки тіла</option>' + names.map(function(x) { return '<option>' + escapeHtml(x) + '</option>'; }).join('');
+  sel.value = names.indexOf(cur) !== -1 ? cur : '';
+  if (sel.value !== cur && typeof filterBodyPart !== 'undefined') { filterBodyPart = ''; }
+}
+function bodyPartsReport() {
+  var cnt = {}, con = {}, total = 0, now = new Date(), pad = function(n) { return (n < 10 ? '0' : '') + n; };
+  studies.forEach(function(s) { (s.bodyParts || []).forEach(function(x) { cnt[x] = (cnt[x] || 0) + 1; if (s.withContrast) con[x] = (con[x] || 0) + 1; total++; }); });
+  var list = bodyPartOptions(), c = getCustomOptions(), ren = c.bodyPartRename || {};
+  var base = listFromDatalist('bodyPartList');
+  var row = function(x) { return '| ' + x + ' | ' + (cnt[x] || 0) + ' | ' + (con[x] || 0) + ' |'; };
+  var head = '| Ділянка тіла | Досліджень | з контрастом |\n|---|---|---|';
+  var extra = Object.keys(cnt).filter(function(x) { return list.indexOf(x) === -1; });
+  var out = ['# Ділянки тіла — Журнал КТ', '', 'Дата: ' + now.toLocaleString('uk-UA'),
+    'Досліджень: ' + studies.length + ' · позначок ділянок: ' + total, '',
+    '## Список для вибору (' + list.length + ')', head].concat(list.map(row));
+  var rn = Object.keys(ren);
+  if (rn.length) out.push('', '## Перейменовано (' + rn.length + ')', rn.map(function(k) { return '- ' + k + ' → ' + ren[k]; }).join('\n'));
+  var own = (c.bodyPart || []).filter(function(x) { return base.indexOf(x) === -1 && list.indexOf(x) !== -1; });
+  if (own.length) out.push('', '## Додані лікарем (' + own.length + ')', own.join('; '));
+  if (extra.length) out.push('', '## Трапляються в дослідженнях, але немає в списку (' + extra.length + ')', head, extra.map(row).join('\n'));
+  var hid = c.bodyPartHidden || [];
+  if (hid.length) out.push('', '## Прибрані зі списку (' + hid.length + ')', hid.join('; '));
+  out.push('');
+  return { name: 'dilyanky-tila-' + now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()) + '.md', text: out.join('\n') };
+}
+function exportBodyPartsMd() { var f = bodyPartsReport(); downloadTextFile(f.name, f.text); notify('Список ділянок тіла збережено: ' + f.name); }
+
 window.openBodyPartPicker = function() {
   var base = listFromDatalist('bodyPartList');
   pickerOpenConfig({
     title: 'Оберіть ділянки тіла',
-    options: withCustom('bodyPart', base),
+    options: bodyPartOptions(),
     multi: true,
     allowCustom: true,
+    editable: {
+      rename: function(oldName) {
+        var used = bodyPartUsage(oldName);
+        var pr = uiDialog({ title: '✎ Перейменувати ділянку тіла', okText: 'Зберегти',
+          message: 'Нова назва для «' + oldName + '».',
+          fields: [{ label: 'Назва' }].concat(used ? [{ label: 'Замінити й у ' + used + ' ' + plural(used, 'збереженому дослідженні', 'збережених дослідженнях', 'збережених дослідженнях'), type: 'checkbox', checked: true }] : []),
+          validate: function(v) {
+            var n = v[0].trim();
+            if (!n) return 'Введіть назву';
+            if (n !== oldName && bodyPartOptions().some(function(x) { return x.toLowerCase() === n.toLowerCase(); })) return 'Така ділянка вже є в списку';
+            return '';
+          } });
+        var ins = document.querySelectorAll('.ui-dialog input');
+        if (ins[0]) { ins[0].value = oldName; ins[0].select(); }
+        return pr.then(function(r) {
+          if (!r.ok) return;
+          var nn = r.values[0].trim();
+          if (nn === oldName) return;
+          var n = renameBodyPart(oldName, nn, used ? !!r.values[1] : false);
+          if (picker.selected.has(oldName)) { picker.selected.delete(oldName); picker.selected.add(nn); }
+          picker.cfg.options = bodyPartOptions();
+          pickerRender();
+          notify('«' + oldName + '» → «' + nn + '»' + (n ? ' (змінено в ' + n + ' ' + plural(n, 'дослідженні', 'дослідженнях', 'дослідженнях') + ')' : ''));
+        });
+      },
+      remove: function(name) {
+        var used = bodyPartUsage(name);
+        return uiConfirm('Прибрати «' + name + '» зі списку ділянок тіла?' + (used ? '\nУ ' + used + ' ' + plural(used, 'збереженому дослідженні', 'збережених дослідженнях', 'збережених дослідженнях') + ' ділянка залишиться.' : '') +
+          '\nПовернути можна, ввівши назву в пошуку й натиснувши «Додати свій варіант».', 'Прибрати зі списку').then(function(ok) {
+          if (!ok) return;
+          removeBodyPart(name);
+          picker.selected.delete(name);
+          picker.cfg.options = bodyPartOptions();
+          pickerRender();
+          notify('«' + name + '» прибрано зі списку');
+        });
+      },
+      exportMd: exportBodyPartsMd
+    },
     selected: bodyPartsBuffer.slice(),
     onDone: function(arr) {
       bodyPartsBuffer = arr;
       renderBodyPartChips();
-      rememberCustom('bodyPart', arr, base);
+      var all = getCustomOptions();
+      all.bodyPartHidden = (all.bodyPartHidden || []).filter(function(x) { return arr.indexOf(x) === -1; });   // знову додану — повертаємо
+      saveCustomOptions(all);
+      rememberCustom('bodyPart', arr.filter(function(x) { return bodyPartOptions().indexOf(x) === -1; }), base);
+      refreshBodyPartFilter();
       saveStudyDraft();
     }
   });

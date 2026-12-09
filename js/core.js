@@ -25,6 +25,7 @@ function uiDialog(o) {
     var ov = document.createElement('div');
     ov.className = 'dx-overlay ui-dialog';
     var fields = (o.fields || []).map(function(f, i) {
+      if (f.type === 'checkbox') return '<label class="field field-check"><input type="checkbox" data-i="' + i + '"' + (f.checked ? ' checked' : '') + '> <span>' + escapeHtml(f.label) + '</span></label>';
       return '<label class="field"><span>' + escapeHtml(f.label) + '</span><input type="' + (f.type || 'text') + '" data-i="' + i + '" autocomplete="off"></label>';
     }).join('');
     ov.innerHTML = '<div class="dx-modal" role="dialog" aria-modal="true">' +
@@ -40,7 +41,7 @@ function uiDialog(o) {
     if (!o.danger) { okBtn.style.background = 'var(--accent)'; okBtn.style.borderColor = 'var(--accent)'; okBtn.style.color = '#fff'; }
     document.body.appendChild(ov);
     var inputs = ov.querySelectorAll('input');
-    function values() { return Array.prototype.map.call(inputs, function(x) { return x.value; }); }
+    function values() { return Array.prototype.map.call(inputs, function(x) { return x.type === 'checkbox' ? x.checked : x.value; }); }
     function done(ok) {
       if (ok && o.validate) {
         var err = o.validate(values());
