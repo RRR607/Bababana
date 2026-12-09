@@ -217,8 +217,10 @@ function statsDetailsHtml(r) {
     }).join('') + '</div></div>';
   };
   var species = count(function(x) { return [x.species]; });
-  var parts = count(function(x) { return x.bodyParts || []; });
-  var dxAll = 0, dx = count(function(x) { var a = (x.pathologies || []).map(function(p) { return p && p.diagnosis; }).filter(Boolean); dxAll += a.length; return a; });
+  // за актуальними назвами довідників (після перейменування старі й нові рахуються разом)
+  var uniq = function(a) { return a.filter(function(v, i) { return v && a.indexOf(v) === i; }); };
+  var parts = count(function(x) { return uniq((x.bodyParts || []).map(canonBodyPart)); });
+  var dxAll = 0, dx = count(function(x) { var a = uniq((x.pathologies || []).map(function(p) { return p && canonDx(p.diagnosis); })); dxAll += a.length; return a; });
   return '<div class="st-grid"><div class="st-card"><h3>Досліджень за місяць<span>наведіть на стовпчик — деталі</span></h3><div class="cols">' + cols + '</div><div class="cols-x">' + xs + '</div></div>' +
     hbars(species, 'Вид тварини', list.length + ' досл.', 'species') + '</div>' +
     '<div class="st-bottom">' + hbars(parts.slice(0, 10), 'Ділянки тіла', 'одне дослідження — кілька ділянок', 'part') +

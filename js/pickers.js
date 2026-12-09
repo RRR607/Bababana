@@ -70,8 +70,6 @@ function pickerOpenConfig(cfg) {
   if (s) s.value = '';
   var doneBtn = document.getElementById('pickerDoneBtn');
   if (doneBtn) doneBtn.style.display = cfg.multi ? '' : 'none';
-  var mdBtn = document.getElementById('pickerMdBtn');
-  if (mdBtn) mdBtn.hidden = !(cfg.editable && cfg.editable.exportMd);
   pickerShow();
 }
 function pickerClose(apply) {
@@ -110,27 +108,39 @@ window.openBreedPicker = function() {
     }
   });
 };
-/* ── Ділянки тіла: список можна редагувати (✎ перейменувати, ✕ прибрати) і зберегти в .md ──
+/* ── Ділянки тіла: список можна редагувати (✎ перейменувати, ✕ прибрати); спільний для ПК через аркуш «Довідники» ──
    Довідник — у index.html (#bodyPartList); зміни лікаря — у getCustomOptions():
    bodyPart (свої), bodyPartRename {стара: нова} (для довідника), bodyPartHidden (прибрані). */
 function bodyPartOptions() {
   var c = getCustomOptions(), ren = c.bodyPartRename || {}, hid = (c.bodyPartHidden || []).map(function(x) { return x.toLowerCase(); });
   var seen = {}, out = [];
-  listFromDatalist('bodyPartList').map(function(x) { return ren[x] || x; }).concat(c.bodyPart || []).forEach(function(x) {
+  listFromDatalist('bodyPartList').map(canonBodyPart).concat((c.bodyPart || []).map(canonBodyPart)).forEach(function(x) {
     x = String(x || '').trim(); var k = x.toLowerCase();
     if (!x || seen[k] || hid.indexOf(k) !== -1) return;
     seen[k] = 1; out.push(x);
   });
   return out;
 }
-function saveCustomOptions(all) { try { localStorage.setItem(CUSTOM_KEY, JSON.stringify(all)); } catch (e) {} }
+/* Журнал перейменувань: усі, що вели до старої назви, тепер ведуть до нової; повернення до вихідної — скасування. */
+function renameInMap(ren, oldName, newName) {
+  Object.keys(ren).forEach(function(k) { if (ren[k] === oldName) ren[k] = newName; });
+  ren[oldName] = newName;
+  delete ren[newName];
+  Object.keys(ren).forEach(function(k) { if (ren[k] === k) delete ren[k]; });
+}
+function dictChanged() {
+  if (window.CTDicts) CTDicts.touch();
+  dataChanged();   // пошук і фільтри — за новими назвами
+  if (typeof renderStats === 'function') renderStats();
+}
+function saveCustomOptions(all) { try { localStorage.setItem(CUSTOM_KEY, JSON.stringify(all)); } catch (e) {} dictChanged(); }
 function bodyPartUsage(name) { return studies.filter(function(s) { return (s.bodyParts || []).indexOf(name) !== -1; }).length; }
 function renameBodyPart(oldName, newName, inStudies) {
   var all = getCustomOptions(), base = listFromDatalist('bodyPartList'), ren = all.bodyPartRename || {};
-  var origin = Object.keys(ren).filter(function(k) { return ren[k] === oldName; })[0] || (base.indexOf(oldName) !== -1 ? oldName : '');
-  if (origin) { if (origin === newName) delete ren[origin]; else ren[origin] = newName; }
+  var fromBase = base.indexOf(oldName) !== -1 || Object.keys(ren).some(function(k) { return ren[k] === oldName && base.indexOf(k) !== -1; });
+  renameInMap(ren, oldName, newName);
   all.bodyPart = (all.bodyPart || []).map(function(x) { return x === oldName ? newName : x; });
-  if (!origin && all.bodyPart.indexOf(newName) === -1) all.bodyPart.push(newName);
+  if (!fromBase && all.bodyPart.indexOf(newName) === -1) all.bodyPart.push(newName);
   all.bodyPartHidden = (all.bodyPartHidden || []).filter(function(x) { return x.toLowerCase() !== newName.toLowerCase(); });
   all.bodyPartRename = ren;
   saveCustomOptions(all);
@@ -171,29 +181,6 @@ function refreshBodyPartFilter() {
   sel.value = names.indexOf(cur) !== -1 ? cur : '';
   if (sel.value !== cur && typeof filterBodyPart !== 'undefined') { filterBodyPart = ''; }
 }
-function bodyPartsReport() {
-  var cnt = {}, con = {}, total = 0, now = new Date(), pad = function(n) { return (n < 10 ? '0' : '') + n; };
-  studies.forEach(function(s) { (s.bodyParts || []).forEach(function(x) { cnt[x] = (cnt[x] || 0) + 1; if (s.withContrast) con[x] = (con[x] || 0) + 1; total++; }); });
-  var list = bodyPartOptions(), c = getCustomOptions(), ren = c.bodyPartRename || {};
-  var base = listFromDatalist('bodyPartList');
-  var row = function(x) { return '| ' + x + ' | ' + (cnt[x] || 0) + ' | ' + (con[x] || 0) + ' |'; };
-  var head = '| Ділянка тіла | Досліджень | з контрастом |\n|---|---|---|';
-  var extra = Object.keys(cnt).filter(function(x) { return list.indexOf(x) === -1; });
-  var out = ['# Ділянки тіла — Журнал КТ', '', 'Дата: ' + now.toLocaleString('uk-UA'),
-    'Досліджень: ' + studies.length + ' · позначок ділянок: ' + total, '',
-    '## Список для вибору (' + list.length + ')', head].concat(list.map(row));
-  var rn = Object.keys(ren);
-  if (rn.length) out.push('', '## Перейменовано (' + rn.length + ')', rn.map(function(k) { return '- ' + k + ' → ' + ren[k]; }).join('\n'));
-  var own = (c.bodyPart || []).filter(function(x) { return base.indexOf(x) === -1 && list.indexOf(x) !== -1; });
-  if (own.length) out.push('', '## Додані лікарем (' + own.length + ')', own.join('; '));
-  if (extra.length) out.push('', '## Трапляються в дослідженнях, але немає в списку (' + extra.length + ')', head, extra.map(row).join('\n'));
-  var hid = c.bodyPartHidden || [];
-  if (hid.length) out.push('', '## Прибрані зі списку (' + hid.length + ')', hid.join('; '));
-  out.push('');
-  return { name: 'dilyanky-tila-' + now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()) + '.md', text: out.join('\n') };
-}
-function exportBodyPartsMd() { var f = bodyPartsReport(); downloadTextFile(f.name, f.text); notify('Список ділянок тіла збережено: ' + f.name); }
-
 window.openBodyPartPicker = function() {
   var base = listFromDatalist('bodyPartList');
   pickerOpenConfig({
@@ -237,8 +224,7 @@ window.openBodyPartPicker = function() {
           pickerRender();
           notify('«' + name + '» прибрано зі списку');
         });
-      },
-      exportMd: exportBodyPartsMd
+      }
     },
     selected: bodyPartsBuffer.slice(),
     onDone: function(arr) {
@@ -314,6 +300,11 @@ function renderDiagnosisOptions(filter) {
       sp.textContent = d;
       opt.appendChild(cb);
       opt.appendChild(sp);
+      var ed = document.createElement('button');
+      ed.type = 'button'; ed.className = 'dx-ren'; ed.dataset.dx = d;
+      ed.title = 'Перейменувати'; ed.setAttribute('aria-label', 'Перейменувати «' + d + '»');
+      ed.textContent = '✎';
+      opt.appendChild(ed);
       var del = document.createElement('button');
       del.type = 'button'; del.className = 'dx-del'; del.dataset.dx = d;
       del.title = 'Видалити зі списку'; del.setAttribute('aria-label', 'Видалити «' + d + '» зі списку');
@@ -332,7 +323,49 @@ function setHiddenDiagnosis(d, hide) {
   var h = (all.diagnosisHidden || []).filter(function(x) { return x !== d; });
   if (hide) { h.push(d); all.diagnosis = (all.diagnosis || []).filter(function(x) { return x !== d; }); }
   all.diagnosisHidden = h;
-  try { localStorage.setItem(CUSTOM_KEY, JSON.stringify(all)); } catch (e) {}
+  saveCustomOptions(all);
+}
+/* ✎ Перейменувати діагноз у списку (за бажанням — і в збережених дослідженнях). */
+function renameDiagnosis(oldName, newName, inStudies) {
+  var all = getCustomOptions(), ren = all.diagnosisRename || {};
+  var fromBase = DIAGNOSIS_LIST.indexOf(oldName) !== -1 || Object.keys(ren).some(function(k) { return ren[k] === oldName && DIAGNOSIS_LIST.indexOf(k) !== -1; });
+  renameInMap(ren, oldName, newName);
+  all.diagnosisRename = ren;
+  all.diagnosis = (all.diagnosis || []).map(function(x) { return x === oldName ? newName : x; });
+  if (!fromBase && all.diagnosis.indexOf(newName) === -1) all.diagnosis.push(newName);
+  all.diagnosisHidden = (all.diagnosisHidden || []).filter(function(x) { return x.toLowerCase() !== newName.toLowerCase(); });
+  saveCustomOptions(all);
+  var n = 0;
+  if (inStudies) studies.forEach(function(st) {
+    var hit = false;
+    (st.pathologies || []).forEach(function(p) { if (p && p.diagnosis === oldName) { p.diagnosis = newName; hit = true; } });
+    if (hit) n++;
+  });
+  if (n) { saveStudies(); renderStudiesTable(); if (typeof renderDetail === 'function') renderDetail(); }
+  if (selectedDiagnoses.has(oldName)) { selectedDiagnoses.delete(oldName); selectedDiagnoses.add(newName); saveDiagnosisDraft(); renderDiagnosisChips(); }
+  return n;
+}
+function diagnosisUsage(name) { return studies.filter(function(s) { return (s.pathologies || []).some(function(p) { return p && p.diagnosis === name; }); }).length; }
+function renameDiagnosisDialog(oldName) {
+  var used = diagnosisUsage(oldName);
+  var pr = uiDialog({ title: '✎ Перейменувати діагноз', okText: 'Зберегти', message: 'Нова назва для «' + oldName + '».',
+    fields: [{ label: 'Назва' }].concat(used ? [{ label: 'Замінити й у ' + used + ' ' + plural(used, 'збереженому дослідженні', 'збережених дослідженнях', 'збережених дослідженнях'), type: 'checkbox', checked: true }] : []),
+    validate: function(v) {
+      var n = v[0].trim();
+      if (!n) return 'Введіть назву';
+      if (n !== oldName && allDiagnoses().some(function(x) { return x.toLowerCase() === n.toLowerCase(); })) return 'Такий діагноз уже є в списку';
+      return '';
+    } });
+  var ins = document.querySelectorAll('.ui-dialog input');
+  if (ins[0]) { ins[0].value = oldName; ins[0].select(); }
+  pr.then(function(r) {
+    if (!r.ok) return;
+    var nn = r.values[0].trim(); if (nn === oldName) return;
+    var n = renameDiagnosis(oldName, nn, used ? !!r.values[1] : false);
+    var q = document.getElementById('diagnosisModalSearch');
+    renderDiagnosisOptions(q ? q.value : '');
+    notify('«' + oldName + '» → «' + nn + '»' + (n ? ' (змінено в ' + n + ' ' + plural(n, 'дослідженні', 'дослідженнях', 'дослідженнях') + ')' : ''));
+  });
 }
 function deleteDiagnosisFromList(d) {
   uiConfirm('Прибрати «' + d + '» зі списку діагнозів?\nУ вже збережених дослідженнях діагноз залишиться. Повернути його можна, ввівши назву в пошуку й натиснувши «Додати свій діагноз».', 'Видалити діагноз зі списку').then(function(ok) {
@@ -357,9 +390,10 @@ function allDiagnoses() {
     if (!d || seen[k] || hid.indexOf(d) !== -1) return;
     seen[k] = 1; out.push(d);
   };
-  DIAGNOSIS_LIST.forEach(push);
-  (getCustomOptions().diagnosis || []).forEach(push);
-  studies.forEach(function(s) { (s.pathologies || []).forEach(function(p) { push(p.diagnosis); }); });
+  var cpush = function(d) { push(canonDx(d)); };
+  DIAGNOSIS_LIST.forEach(cpush);
+  (getCustomOptions().diagnosis || []).forEach(cpush);
+  studies.forEach(function(s) { (s.pathologies || []).forEach(function(p) { cpush(p.diagnosis); }); });
   return out.sort(function(a, b) { return a.localeCompare(b, 'uk'); });
 }
 function addCustomDiagnosis(v) {

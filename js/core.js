@@ -13,6 +13,19 @@ var PASSWORD_KEY = 'vetCTJournalPassword';
 var NO_CONTRAST = 'Без контрастування';
 var CONTRAST_TYPES = ["Внутрішньовенно","Орального","Фістулографія","Сіалографія","Ретроградна цистографія","Дакріоцистографія","Мієлографія","Лімфографія","Інше"];
 var CUSTOM_KEY = 'vetCTJournalCustomOptions';
+/* Перейменування в довідниках (стара → нова). Статистика, фільтри й огляди рахують за актуальною назвою,
+   навіть якщо в старих дослідженнях лишилась стара. Ланцюжки (А→Б→В) розгортаються. */
+var canonCache = { v: '', bodyPart: {}, diagnosis: {} };
+function canonName(kind, name) {
+  if (!name) return name;
+  var raw = localStorage.getItem(CUSTOM_KEY) || '';
+  if (canonCache.v !== raw) { var c = getCustomOptions(); canonCache = { v: raw, bodyPart: c.bodyPartRename || {}, diagnosis: c.diagnosisRename || {} }; }
+  var r = canonCache[kind] || {}, n = 0;
+  while (Object.prototype.hasOwnProperty.call(r, name) && r[name] && r[name] !== name && n++ < 20) name = r[name];
+  return name;
+}
+function canonBodyPart(n) { return canonName('bodyPart', n); }
+function canonDx(n) { return canonName('diagnosis', n); }
 var STUDY_DRAFT_KEY = 'vetCTJournalStudyDraft';
 var DX_DRAFT_KEY = 'vetCTJournalDraftDiagnoses';
 
@@ -80,7 +93,7 @@ async function requirePassword(a) {
 }
 
 function getCustomOptions() {
-  try { return Object.assign({ breed: [], bodyPart: [], contrast: [], diagnosis: [], diagnosisHidden: [] }, JSON.parse(localStorage.getItem(CUSTOM_KEY) || '{}')); }
+  try { return Object.assign({ breed: [], bodyPart: [], contrast: [], diagnosis: [], diagnosisHidden: [], bodyPartHidden: [], bodyPartRename: {}, diagnosisRename: {} }, JSON.parse(localStorage.getItem(CUSTOM_KEY) || '{}')); }
   catch (e) { return { breed: [], bodyPart: [], contrast: [], diagnosis: [] }; }
 }
 function withCustom(kind, base) {
@@ -94,6 +107,7 @@ function rememberCustom(kind, values, base) {
   });
   all[kind] = list;
   try { localStorage.setItem(CUSTOM_KEY, JSON.stringify(all)); } catch (e) {}
+  if ((kind === 'bodyPart' || kind === 'diagnosis') && window.CTDicts) CTDicts.touch();
 }
 function listFromDatalist(id) {
   var opts = document.querySelectorAll('#' + id + ' option');
@@ -189,9 +203,10 @@ function studySearchText(s) {
   if (m.text === undefined) {
     // \u0001 між частинами — щоб запит не «склеював» кінець одного поля з початком іншого діагнозу
     m.text = [s.id, uaDate(s.date), s.seq ? '№' + s.seq + ' № ' + s.seq : '', s.date, s.patientName, s.species, s.breed, s.age, s.weight, s.sex, s.owner, s.doctor,
-      (s.bodyParts || []).join(' '), s.contrastType || '', s.conclusion || ''].filter(Boolean).join(' ').toLowerCase() +
+      (s.bodyParts || []).map(function(b) { var c = canonBodyPart(b); return c !== b ? b + ' ' + c : b; }).join(' '), s.contrastType || '', s.conclusion || ''].filter(Boolean).join(' ').toLowerCase() +
       (Array.isArray(s.pathologies) ? s.pathologies.map(function(p) {
-        return '\u0001' + [p.shortId, p.diagnosis, p.location, p.notes, p.source === 'gemini' ? 'gemini ✨' : ''].filter(Boolean).join(' ').toLowerCase();
+        var cd = p.diagnosis && canonDx(p.diagnosis);   // і за актуальною назвою з довідника
+        return '\u0001' + [p.shortId, p.diagnosis, cd !== p.diagnosis ? cd : '', p.location, p.notes, p.source === 'gemini' ? 'gemini ✨' : ''].filter(Boolean).join(' ').toLowerCase();
       }).join('') : '');
   }
   return m.text;
@@ -261,7 +276,7 @@ function studyMatchesFilters(study) {
   if (filterBreed && (study.breed || '').toLowerCase() !== filterBreed.toLowerCase()) return false;
   if (filterAge && (study.age || '').toLowerCase().indexOf(filterAge.toLowerCase()) === -1) return false;
   if (filterOwner && (study.owner || '').toLowerCase().indexOf(filterOwner.toLowerCase()) === -1) return false;
-  if (filterBodyPart && (study.bodyParts || []).indexOf(filterBodyPart) === -1) return false;
+  if (filterBodyPart && !(study.bodyParts || []).some(function(b) { return canonBodyPart(b) === filterBodyPart; })) return false;
   if (filterContrast === 'with' && !study.withContrast) return false;
   if (filterContrast === 'without' && study.withContrast) return false;
   if (!searchQuery) return true;

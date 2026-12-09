@@ -236,6 +236,10 @@ mark { background:#ffe58a; color:inherit; padding:0 2px; border-radius:2px; }
 .dx-modal .ms-option.radio-sel::after { content:"✓"; margin-left:auto; color:var(--accent); font-weight:600; }
 .dx-modal .ms-option input[type="checkbox"] { width:17px; height:17px; min-height:0; margin:0; accent-color:var(--accent); flex-shrink:0; }
 .dx-modal .ms-option span { pointer-events:none; }
+.dx-modal .ms-option .dx-ren { margin-left:auto; flex-shrink:0; width:28px; height:28px; min-height:0; padding:0; border:1px solid transparent; background:transparent; color:var(--muted); border-radius:6px; font-size:13px; line-height:1; opacity:.45; }
+.dx-modal .ms-option:hover .dx-ren { opacity:1; }
+.dx-modal .ms-option .dx-ren + .dx-del { margin-left:0; }
+.dx-modal .ms-option .dx-ren:hover { color:var(--text) !important; border-color:var(--border) !important; background:var(--surface-2) !important; }
 .dx-modal .ms-option .dx-del { margin-left:auto; flex-shrink:0; width:28px; height:28px; min-height:0; padding:0; border:1px solid transparent; background:transparent; color:var(--muted); border-radius:6px; font-size:13px; line-height:1; opacity:.45; }
 .dx-modal .ms-option:hover .dx-del, .dx-modal .ms-option .dx-del:focus-visible { opacity:1; }
 .dx-modal .ms-option .dx-del:hover { color:var(--danger); border-color:#f0c2c2; background:#fdecec; }

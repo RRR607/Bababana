@@ -268,8 +268,6 @@ function startApp() {
         }
       });
     }
-    var pickerMdBtn = document.getElementById('pickerMdBtn');
-    if (pickerMdBtn) pickerMdBtn.addEventListener('click', function() { if (picker.cfg && picker.cfg.editable) picker.cfg.editable.exportMd(); });
     var pickerDoneBtn = document.getElementById('pickerDoneBtn');
     if (pickerDoneBtn) pickerDoneBtn.addEventListener('click', function() { pickerClose(true); });
     var pickerCloseBtn = document.getElementById('pickerCloseBtn');
@@ -324,10 +322,11 @@ function startApp() {
     }
     if (diagOptions) {
       diagOptions.addEventListener('click', function(e) {
-        var del = e.target.closest && e.target.closest('.dx-del');
+        var del = e.target.closest && e.target.closest('.dx-del, .dx-ren');
         if (!del) return;
         e.preventDefault(); e.stopPropagation();
-        deleteDiagnosisFromList(del.dataset.dx);
+        if (del.classList.contains('dx-ren')) renameDiagnosisDialog(del.dataset.dx);
+        else deleteDiagnosisFromList(del.dataset.dx);
       });
       diagOptions.addEventListener('change', function(e) {
         if (e.target && e.target.type === 'checkbox') {
