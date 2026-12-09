@@ -384,7 +384,8 @@ div:has(> #__pwdInput) > p { font-weight:600 !important; color:var(--text) !impo
 .st-kpi .k { font-size:12.5px; color:#5f6b78; }
 .st-kpi .v { font-size:26px; font-weight:700; color:#0c447c; line-height:1.15; font-variant-numeric:tabular-nums; }
 .st-kpi .s { font-size:12px; color:#5f6b78; }
-.st-kpi .s b.up { color:#0f6e56; } .st-kpi .s b.down { color:#a32d2d; }
+.st-kpi .s b.up { color:#0f6e56; } .st-kpi .s b.down { color:#a32d2d; } .st-kpi .s b.eq { color:#5f6b78; font-weight:600; }
+.st-kpi .s .na { color:#8a96a3; font-style:italic; }
 @media (max-width: 900px) { .st-kpis { grid-template-columns:repeat(2, minmax(0,1fr)); } }
 #statsDetails { margin-top:12px; }
 .st-grid { display:grid; grid-template-columns:1.6fr 1fr; gap:12px; align-items:start; }
@@ -574,3 +575,13 @@ div:has(> #__pwdInput) > p { font-weight:600 !important; color:var(--text) !impo
 .wd-v { font-weight:700; color:#0c447c; font-variant-numeric:tabular-nums; }
 .wd-t { font-size:12px; color:#8a96a3; }
 @media (max-width:700px) { .wd-row { grid-template-columns:80px 1fr 64px; } .wd-t { display:none; } }
+
+/* 🔢 Пропущені номери */
+.am-item .am-s.warn { color:#9a5b00; font-weight:600; }
+.idgaps-dialog .dx-modal { width:min(920px, 96vw); max-width:none; }
+.ig-table .ig-id { font-weight:700; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.ig-table .ig-id em { font-style:normal; font-weight:500; color:#9a5b00; font-size:12px; margin-left:6px; background:#fff0d1; border-radius:999px; padding:1px 7px; }
+.ig-table .ig-nb { color:#56626e; } .ig-table .ig-nb b { color:var(--text); }
+.ig-table .ig-d { white-space:nowrap; color:#56626e; }
+.ig-table tr.ig-jump td { background:#f7f9fb; color:#56626e; }
+.ig-trash { color:#a32d2d; font-size:12px; }

@@ -401,6 +401,8 @@ function startApp() {
   syncLayout();
   var hrBtn = document.getElementById('hardReloadBtn');
   if (hrBtn) hrBtn.addEventListener('click', hardReload);
+  var igBtn = document.getElementById('idGapsBtn');
+  if (igBtn) igBtn.addEventListener('click', openIdGaps);
   var gmBtn = document.getElementById('geminiBtn');
   if (gmBtn) {
     gmBtn.addEventListener('click', function() { if (geminiReady()) openGeminiUsage(); else openGeminiSettings(); });
@@ -511,6 +513,58 @@ function startApp() {
 }
 
 /* ── 🗑 Кошик: список видалених, відновлення, остаточне видалення ─────────── */
+/* ☰ → «🔢 Пропущені номери»: усі прогалини в ID по журналу. «Не пропуск» — номер свідомо не використано. */
+function openIdGaps() {
+  var ov = document.createElement('div');
+  ov.className = 'dx-overlay ui-dialog idgaps-dialog';
+  var who = function(s) { return '<b>' + escapeHtml(s.id) + '</b> ' + escapeHtml([s.patientName, s.species].filter(Boolean).join(' · ')) + (trash.indexOf(s) !== -1 ? ' <span class="ig-trash">(у кошику)</span>' : ''); };
+  var dd = function(s) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s.date || ''); return m ? m[3] + '.' + m[2] : '—'; };
+  var render = function() {
+    var r = findIdGaps(), ign = idGapIgnored().filter(function(x) { return x.indexOf('far:') !== 0; });
+    var rows = r.gaps.map(function(g, i) {
+      var m = g.missing, label = m.length === 1 ? escapeHtml(m[0]) : escapeHtml(m[0]) + '–' + escapeHtml(m[m.length - 1]) + '<em>' + m.length + ' ' + plural(m.length, 'номер', 'номери', 'номерів') + '</em>';
+      if (m.length > 1 && +idParts(m[m.length - 1]).n - idParts(m[0]).n + 1 !== m.length) label = m.map(escapeHtml).join(', ') + '<em>' + m.length + ' ' + plural(m.length, 'номер', 'номери', 'номерів') + '</em>';
+      return '<tr data-i="' + i + '"><td class="ig-id">' + label + '</td><td class="ig-nb">' + who(g.a) + ' &nbsp;→&nbsp; ' + who(g.b) + '</td><td class="ig-d">' + dd(g.a) + ' → ' + dd(g.b) + '</td>' +
+        '<td class="row-btns"><button type="button" class="ig-skip" title="Номер свідомо не використано — більше не показувати">Не пропуск</button></td></tr>';
+    }).join('') + r.jumps.map(function(j, i) {
+      return '<tr class="ig-jump" data-j="' + i + '"><td>ℹ ' + escapeHtml(j.a.id) + ' → ' + escapeHtml(j.b.id) + '</td><td colspan="2">великий розрив нумерації (' + (j.diff - 1) + ') — не рахується як пропуск (нова серія номерів?)</td>' +
+        '<td class="row-btns"><button type="button" class="ig-skipj">Не показувати</button></td></tr>';
+    }).join('');
+    var ranges = Object.keys(r.ranges).map(function(k) { return r.ranges[k][0] + '–' + r.ranges[k][1]; }).join(', ');
+    ov.innerHTML = '<div class="dx-modal" role="dialog" aria-modal="true"><div class="dx-head"><h3>🔢 Пропущені номери' + (r.count ? ' · ' + r.count : '') + '</h3></div><div class="ui-body">' +
+      '<p class="ui-msg">' + (r.count ? 'Номерів, яких немає в журналі (ні серед досліджень, ні в кошику): <b>' + r.count + '</b> у ' + r.gaps.length + ' ' + plural(r.gaps.length, 'місці', 'місцях', 'місцях') + '. Можливо, їх пропустили під час внесення.'
+        : '✓ Пропусків немає' + (ranges ? ' — номери ' + escapeHtml(ranges) + ' ідуть підряд.' : '.')) + '</p>' +
+      (rows ? '<div class="trash-wrap"><table class="trash-table ig-table"><thead><tr><th>Пропущено</th><th>Між дослідженнями</th><th>Дати</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '') +
+      '<p class="ui-hint">«Не пропуск» — номер свідомо не використано: більше не показується (і в попередженні після додавання дослідження).' +
+      (ign.length ? ' <a href="#" class="ig-show">Позначено «не пропуск»: ' + ign.length + ' · повернути всі</a>' : '') + '</p>' +
+      '</div><div class="ms-footer" style="justify-content:flex-end"><button type="button" class="ig-copy"' + (r.count ? '' : ' disabled') + '>⧉ Скопіювати список</button><button type="button" class="ui-cancel">Закрити</button></div></div>';
+    ov._r = r;
+  };
+  render();
+  document.body.appendChild(ov);
+  var close = function() { if (ov.parentNode) ov.parentNode.removeChild(ov); document.removeEventListener('keydown', esc); };
+  var esc = function(e) { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', esc);
+  ov.addEventListener('click', function(e) {
+    if (e.target === ov || e.target.closest('.ui-cancel')) { close(); return; }
+    var r = ov._r, tr = e.target.closest('tr');
+    if (e.target.closest('.ig-skip')) { ignoreIdGaps(r.gaps[+tr.dataset.i].missing); render(); updateIdGapsMenu(); renderIdGapBanner(); }
+    else if (e.target.closest('.ig-skipj')) { ignoreIdGaps([r.jumps[+tr.dataset.j].key]); render(); }
+    else if (e.target.closest('.ig-show')) { e.preventDefault(); unignoreIdGaps(idGapIgnored().filter(function(x) { return x.indexOf('far:') !== 0; })); render(); updateIdGapsMenu(); }
+    else if (e.target.closest('.ig-copy')) {
+      var txt = r.gaps.map(function(g) { return g.missing.join(', '); }).join('\n');
+      (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(function() { notify('Список пропущених номерів скопійовано.'); }, function() { uiAlert(txt); });
+    }
+  });
+}
+/* Лічильник на пункті меню. */
+function updateIdGapsMenu() {
+  var b = document.getElementById('idGapsBtn'); if (!b) return;
+  var n = findIdGaps().count, s = b.querySelector('.am-s');
+  if (!s) { s = document.createElement('span'); s.className = 'am-s'; b.appendChild(s); }
+  s.textContent = n ? '⚠ ' + n : '✓ немає'; s.classList.toggle('warn', !!n); s.classList.toggle('ok', !n);
+}
+
 function openTrash() {
   if (purgeTrash()) saveStudies();
   var ov = document.createElement('div');

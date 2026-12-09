@@ -151,6 +151,13 @@
       } catch (e) { channel = null; }
     }
     // не втрачаємо останній запис, якщо вкладку закривають
+    // попросити браузер не стирати базу журналу при нестачі місця на диску (без запитань, якщо можна)
+    try {
+      if (navigator.storage && navigator.storage.persist) {
+        navigator.storage.persisted().then(function (ok) { return ok || navigator.storage.persist(); })
+          .then(function (ok) { window.CTStore.persistent = !!ok; }, function () {});
+      }
+    } catch (e) {}
     window.addEventListener('pagehide', function () { flushNow(true); });
     document.addEventListener('visibilitychange', function () { if (document.hidden) flushNow(true); });
     // доущільнити записи, збережені без стиснення

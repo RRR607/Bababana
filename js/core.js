@@ -446,6 +446,48 @@ function checkIdGaps(id) {
   return res;
 }
 
+/* Усі прогалини в нумерації журналу (дослідження + кошик вважаються зайнятими).
+   Номери групуються за префіксом (усе до останнього числа). Розрив > 50 — не пропуск, а «стрибок» (нова серія?).
+   Повертає { gaps:[{missing:[ID], a, b}], jumps:[{a, b, diff, key}], count, ranges:{префікс:[мін, макс]} }. */
+var IDGAP_JUMP = 50;
+function findIdGaps() {
+  var groups = {}, all = studies.concat(trash), ign = idGapIgnored();
+  all.forEach(function(s) {
+    var p = idParts(s.id); if (!p) return;
+    var pad = /^0/.test(String(s.id).trim().slice(p.pre.length));
+    var g = groups[p.pre] || (groups[p.pre] = { byN: {}, w: p.w, pad: false });
+    if (!g.byN[p.n]) g.byN[p.n] = s;
+    if (pad) { g.pad = true; g.w = Math.max(g.w, p.w); }
+  });
+  var res = { gaps: [], jumps: [], count: 0, ranges: {} };
+  Object.keys(groups).forEach(function(pre) {
+    var g = groups[pre], ns = Object.keys(g.byN).map(Number).sort(function(a, b) { return a - b; });
+    if (ns.length < 2) return;
+    var fmt = function(n) { var x = String(n); while (g.pad && x.length < g.w) x = '0' + x; return pre + x; };
+    res.ranges[pre] = [fmt(ns[0]), fmt(ns[ns.length - 1])];
+    for (var i = 1; i < ns.length; i++) {
+      var a = ns[i - 1], b = ns[i], diff = b - a;
+      if (diff <= 1) continue;
+      if (diff > IDGAP_JUMP + 1) {
+        var key = 'jump:' + fmt(a) + '>' + fmt(b);
+        if (ign.indexOf(key) === -1) res.jumps.push({ a: g.byN[a], b: g.byN[b], diff: diff, key: key });
+        continue;
+      }
+      var miss = [];
+      for (var k = a + 1; k < b; k++) { var id = fmt(k); if (ign.indexOf(id) === -1) miss.push(id); }
+      if (miss.length) { res.gaps.push({ missing: miss, a: g.byN[a], b: g.byN[b] }); res.count += miss.length; }
+    }
+  });
+  var dt = function(x) { return String(x.b.date || ''); };
+  var num = function(x) { var q = idParts(x.b.id); return q ? q.n : 0; };
+  res.gaps.sort(function(x, y) { return dt(y).localeCompare(dt(x)) || num(y) - num(x); });   // свіжіші — зверху
+  return res;
+}
+function unignoreIdGaps(ids) {
+  var cur = idGapIgnored().filter(function(x) { return ids.indexOf(x) === -1; });
+  try { localStorage.setItem(IDGAP_IGNORE_KEY, JSON.stringify(cur)); } catch (e) {}
+}
+
 /* Дата для показу: «2026-11-27» → «27.11.2026» (зберігається як і раніше — РРРР-ММ-ДД). */
 function uaDate(d) {
   var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || ''));

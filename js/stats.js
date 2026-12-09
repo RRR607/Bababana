@@ -60,6 +60,23 @@ function statsCompute(s, now) {
   return { range: r, cur: cur, prev: prev };
 }
 var STAT_PREV = { month: 'попередній місяць', '3m': 'попередні 3 міс', year: 'той самий період минулого року', custom: 'попередній такий період' };
+var STAT_PCT_MIN = 10;   // відсоток — лише від 10 досліджень у попередньому періоді, інакше різниця числом
+/* Дата першого дослідження в журналі (з кошиком) — з неї журнал ведеться. */
+function journalStart() {
+  var first = '';
+  studies.concat(typeof trash !== 'undefined' ? trash : []).forEach(function(x) {
+    var d = String(x.date || '').slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d) && (!first || d < first)) first = d;
+  });
+  return first;
+}
+/* Порівняння для плитки. Без даних за весь попередній період — не порівнюємо (журнал почали вести пізніше). */
+function statsCmp(v, p, covered) {
+  if (!covered) return null;
+  if (v === p) return '<b class="eq">= без змін</b>';
+  var up = v > p, diff = Math.abs(v - p);
+  return '<b class="' + (up ? 'up' : 'down') + '">' + (up ? '▲ +' : '▼ −') + diff + (p >= STAT_PCT_MIN ? ' (' + (up ? '+' : '−') + Math.round(diff / p * 100) + '%)' : '') + '</b>';
+}
 function fmtUa(iso) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); return m ? m[3] + '.' + m[2] + '.' + m[1] : ''; }
 function renderStats() {
   var box = document.getElementById('statsTiles');
@@ -77,13 +94,14 @@ function renderStats() {
   if (s.p === 'custom') { document.getElementById('statsFrom').value = s.from || ''; document.getElementById('statsTo').value = s.to || ''; }
   var r = res.range;
   document.getElementById('statsRange').textContent = s.p === 'all' ? 'увесь журнал' : (r.from && r.to ? fmtUa(r.from) + ' – ' + fmtUa(r.to) : 'оберіть дати');
+  var start = journalStart(), covered = !!(r.prev && start && start <= r.prev.from);
   var tile = function(key, label) {
     var v = res.cur[key], sub;
-    if (res.prev) {
-      var p = res.prev[key], d = '';
-      if (p > 0 && v !== p) d = ' · <b class="' + (v > p ? 'up' : 'down') + '">' + (v > p ? '▲ ' : '▼ ') + Math.round(Math.abs(v - p) / p * 100) + '%</b>';
-      else if (p === 0 && v > 0) d = ' · <b class="up">▲ нові</b>';
-      sub = 'за ' + STAT_PREV[s.p] + ': ' + p + d;
+    if (res.prev && !covered) {
+      sub = '<span class="na" title="За ' + STAT_PREV[s.p] + ' (' + fmtUa(r.prev.from) + ' – ' + fmtUa(r.prev.to) + ') даних у журналі немає або вони неповні">немає даних для порівняння · журнал з ' + (fmtUa(start) || '—') + '</span>';
+    } else if (res.prev) {
+      var p = res.prev[key];
+      sub = 'за ' + STAT_PREV[s.p] + ': ' + p + ' · ' + statsCmp(v, p, true);
     } else sub = key === 'all' ? 'усього в журналі' : (res.cur.all ? Math.round(100 * v / res.cur.all) + '% від усіх' : '—');
     return '<div class="st-kpi" data-k="' + key + '"><div class="k">' + label + '</div><div class="v">' + v + '</div><div class="s">' + sub + '</div></div>';
   };

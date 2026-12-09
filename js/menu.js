@@ -25,6 +25,7 @@
   function open() {
     var m = el('appMenu'), b = el('appMenuBtn');
     if (typeof updateGeminiBtn === 'function') updateGeminiBtn();
+    if (typeof updateIdGapsMenu === 'function') updateIdGapsMenu();
     refresh();
     m.hidden = false; b.setAttribute('aria-expanded', 'true'); b.classList.add('on');
     var first = m.querySelector('.am-item'); if (first) first.focus({ preventScroll: true });

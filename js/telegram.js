@@ -9,8 +9,8 @@
 var TG_KEY = 'ctTelegram', TG_QUEUE_KEY = 'ctTelegramQueue';
 var TG_BASE = window.CT_TG_BASE || 'https://api.telegram.org';
 function tgCfg() {
-  try { return Object.assign({ token: '', chatId: '', chatTitle: '', auto: true, names: false }, JSON.parse(localStorage.getItem(TG_KEY) || '{}')); }
-  catch (e) { return { token: '', chatId: '', chatTitle: '', auto: true, names: false }; }
+  try { return Object.assign({ token: '', chatId: '', chatTitle: '', auto: true }, JSON.parse(localStorage.getItem(TG_KEY) || '{}')); }
+  catch (e) { return { token: '', chatId: '', chatTitle: '', auto: true }; }
 }
 function setTgCfg(c) { try { if (c) localStorage.setItem(TG_KEY, JSON.stringify(c)); else localStorage.removeItem(TG_KEY); } catch (e) {} }
 function tgReady() { var c = tgCfg(); return !!(c.token && c.chatId); }
@@ -42,19 +42,9 @@ function normChatId(v) {
   if (m) return '@' + m[1];
   return v;
 }
-function tgCaption(st, replaced) {
-  var c = tgCfg(), parts = (st.bodyParts || []).join(', ');
-  var dx = (st.pathologies || []).filter(function(p) { return p && p.diagnosis; }).map(function(p) { return p.diagnosis; });
-  var lines = [
-    (replaced ? '🔄 Оновлений протокол ' : '🩻 Протокол ') + st.id + (st.date ? ' · ' + uaDate(st.date) : ''),
-    [st.species, st.breed, st.age].filter(Boolean).join(', ') + (parts ? ' · ' + parts : ''),
-    st.withContrast ? 'Контраст: ' + (st.contrastType || 'так') : '',
-    c.names ? [st.patientName ? 'Кличка: ' + st.patientName : '', st.owner ? 'Власник: ' + st.owner : ''].filter(Boolean).join(' · ') : '',
-    st.doctor ? 'Лікар: ' + st.doctor : '',
-    dx.length ? 'Діагнози: ' + dx.join('; ') : ''
-  ].filter(Boolean);
-  var t = lines.join('\n');
-  return t.length > 1000 ? t.slice(0, 997) + '…' : t;
+function tgCaption(st) {
+  // у підписі — лише кличка й ПІБ власника (решта — у самому файлі протоколу)
+  return [st.patientName ? 'Кличка: ' + st.patientName : '', st.owner ? 'Власник: ' + st.owner : ''].filter(Boolean).join('\n').slice(0, 1000);
 }
 /* Надіслати файл протоколу дослідження в чат. file — File/Blob (якщо немає — береться з журналу / Диска). */
 async function tgSendStudy(st, file, opts) {
@@ -74,7 +64,7 @@ async function tgSendStudy(st, file, opts) {
   var fd = new FormData();
   fd.append('chat_id', c.chatId);
   fd.append('document', blob, name);
-  fd.append('caption', tgCaption(st, opts.replaced));
+  fd.append('caption', tgCaption(st));
   await tgApi('sendDocument', fd);
   st.tgSent = { at: new Date().toISOString(), file: name, n: tgCount(st) + 1 };
   setTgQueue(tgQueue().filter(function(x) { return x.id !== st.id; }));
@@ -200,7 +190,6 @@ function openTelegramSettings() {
     '<button type="button" id="tgFind">🔎 Знайти чат</button></div>' +
     '<div id="tgMsg" class="ui-hint"></div><div id="tgChats" class="tg-chats"></div>' +
     '<label class="tg-check"><input type="checkbox" id="tgAuto"' + (c.auto ? ' checked' : '') + '> Після «Додати дослідження» питати, чи надіслати протокол</label>' +
-    '<label class="tg-check"><input type="checkbox" id="tgNames"' + (c.names ? ' checked' : '') + '> Додавати в підпис кличку й власника (сам файл їх і так містить)</label>' +
     '<p class="ui-hint">Ключ і чат зберігаються лише в цьому браузері. На іншому комп\'ютері введіть їх так само — тоді й звідти протоколи надсилатимуться.</p>' +
     '</div>' +
     '<div class="ms-footer" style="gap:8px;justify-content:flex-end">' + (c.token ? '<button type="button" id="tgDel" class="danger" style="margin-right:auto">Вимкнути</button>' : '') +
@@ -212,7 +201,7 @@ function openTelegramSettings() {
   var read = function() {
     $('tgChat').value = normChatId($('tgChat').value);
     return { token: $('tgToken').value.trim(), chatId: $('tgChat').value, chatTitle: $('tgChat').dataset.title || (c.chatId === $('tgChat').value.trim() ? c.chatTitle : ''),
-             auto: $('tgAuto').checked, names: $('tgNames').checked };
+             auto: $('tgAuto').checked };
   };
   var close = function() { if (ov.parentNode) ov.parentNode.removeChild(ov); };
   ov.querySelector('.ui-cancel').onclick = close;
