@@ -6,7 +6,7 @@
    в Gemini (минаючи кеш і нічого не змінюючи) і порівнює відповідь з тим, що зберіг лікар. */
 function promptTestCandidates() {
   return studies.filter(function(s) {
-    return s.protocolFile && !isPdf(s.protocolFile) && (s.pathologies || []).some(function(p) { return p && p.diagnosis; });
+    return s.protocolFile && (s.pathologies || []).some(function(p) { return p && p.diagnosis; });
   }).sort(function(a, b) {
     var da = a.date || '', db = b.date || '';
     return da !== db ? (da < db ? 1 : -1) : String(b.id).localeCompare(String(a.id), 'uk', { numeric: true });
@@ -157,7 +157,7 @@ function openPromptTest() {
       report.rows.push(rep);
       try {
         var got = await window.CTSync.downloadBlob(st);
-        var text = extractConclusion(docxLines(await readZipEntry(await got.blob.arrayBuffer(), 'word/document.xml')));
+        var text = extractConclusion((await protocolLines(got.blob)).lines);
         if (!text) throw new Error('у протоколі немає розділу «Висновок»');
         text = anonymizeConclusion(text, st);
         var items = await geminiDiagnoses(text, null, geminiMeta(st.species, st.age, geminiHistory(st)));

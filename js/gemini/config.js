@@ -38,7 +38,7 @@ function extractConclusion(lines) {
   if (!lines || !lines.length) return '';
   var flat = [];
   lines.forEach(function(l) { String(l).split('\n').forEach(function(x) { x = x.trim(); if (x) flat.push(x); }); });
-  var out = [], on = false;
+  var out = [], on = false, intro = 0;
   for (var i = 0; i < flat.length; i++) {
     var l = flat[i];
     if (!on) {
@@ -47,9 +47,14 @@ function extractConclusion(lines) {
       l = l.replace(CONCL_HEAD, '');
       // вступна фраза «сукупність результатів … відповідає … ознакам:» — шаблон, не знахідка
       if (/:\s*$/.test(l) && l.length < 220) l = '';
+      // у PDF вона переноситься на кілька рядків — пропускаємо до рядка з «:» наприкінці
+      else if (/^(?:сукупність|відповідно|за\s+результатами)/i.test(l)) {
+        for (var k = 1; k <= 3 && i + k < flat.length; k++) if (/:\s*$/.test(flat[i + k])) { intro = k; l = ''; break; }
+      }
       if (l) out.push(l);
       continue;
     }
+    if (intro) { intro--; continue; }
     if (CONCL_STOP.test(l)) break;
     out.push(l);
   }

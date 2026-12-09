@@ -205,7 +205,7 @@ function updateProtocolFileUI() {
     rmBtn.classList.remove('hidden');
     atBtn.textContent = '🔄 Замінити файл';
     var raBtn = document.getElementById('reanalyzeProtocolBtn');
-    if (raBtn) raBtn.classList.toggle('hidden', isPdf(f) || !(window.geminiReady && geminiReady()));
+    if (raBtn) raBtn.classList.toggle('hidden', !(window.geminiReady && geminiReady()));
     if (typeof updateTgUI === 'function') updateTgUI();
   } else {
     infoEl.innerHTML = '<div class="protocol-file-empty">Заключення ще не прикріплено. Натисніть «Прикріпити файл» і виберіть DOCX або PDF.</div>';
@@ -236,10 +236,10 @@ async function attachProtocolFile(file) {
     var meta = await window.CTSync.storeFile(st.id, blob);
     var prev = st.protocolFile;
     st.protocolFile = meta;
-    if (ext === 'docx' && (!st.doctor || !st.protocolCreated)) {
+    if ((ext === 'docx' || ext === 'pdf') && (!st.doctor || !st.protocolCreated)) {
       try {
-        var fbuf = await file.arrayBuffer(), dm = await docxMeta(fbuf), sig = parseSignature(docxLines(await readZipEntry(fbuf, 'word/document.xml')));
-        var doc = sig.doctor || cleanDoctorName(dm.doctor) || dm.doctor, dt = sig.date || String(dm.created || '').slice(0, 10);
+        var pl = await protocolLines(file), sig = parseSignature(pl.lines);
+        var doc = sig.doctor || cleanDoctorName(pl.meta.doctor) || pl.meta.doctor, dt = sig.date || pl.meta.created;
         if (!st.doctor && doc) st.doctor = doc;
         if (!st.protocolCreated && dt) st.protocolCreated = dt;
       } catch (e) {}
@@ -249,7 +249,7 @@ async function attachProtocolFile(file) {
     renderStudiesTable();
     notify('Файл «' + file.name + '» прикріплено до ' + st.id + '. На Google Диск він потрапить після «Зберегти».');
   } catch (e) { uiAlert('Не вдалося прикріпити файл: ' + e.message); return; }
-  if (ext === 'docx' && geminiReady() && geminiCfg().auto) analyzeFileForStudy(file, st.id);
+  if ((ext === 'docx' || ext === 'pdf') && geminiReady() && geminiCfg().auto) analyzeFileForStudy(file, st.id);
 }
 async function openProtocolFile() {
   var st = currentStudy();

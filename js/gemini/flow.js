@@ -134,7 +134,7 @@ function runPendingAi(text, meta, force, num) {
 /* manual = true — запуск кнопкою «✨ Діагнози з протоколу»: тоді пояснюємо, чому нічого не сталося. */
 async function analyzeFileForStudy(file, studyId, manual, force) {
   var text;
-  try { text = extractConclusion(docxLines(await readZipEntry(await file.arrayBuffer(), 'word/document.xml'))); }
+  try { text = extractConclusion((await protocolLines(file)).lines); }
   catch (e) { if (manual) uiAlert('Не вдалося прочитати протокол: ' + e.message); return; }
   if (!text) {
     if (manual) uiAlert('У протоколі не знайдено розділу «Висновок» — у Gemini нічого не надсилалось.');
@@ -169,7 +169,6 @@ async function reanalyzeProtocol() {
   var st = currentStudy();
   if (!st || !st.protocolFile || reanalyzing) return;
   if (!geminiReady()) { openGeminiSettings(); return; }
-  if (isPdf(st.protocolFile)) { uiAlert('Дані з PDF не зчитуються — прикріпіть протокол у форматі DOCX.'); return; }
   var btn = document.getElementById('reanalyzeProtocolBtn');
   reanalyzing = true;
   if (btn) { btn.disabled = true; btn.textContent = '✨ Аналізую…'; }

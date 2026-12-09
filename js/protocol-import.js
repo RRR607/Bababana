@@ -57,6 +57,101 @@ async function readZipEntry(buf, wanted) {
   }
   throw new Error('у файлі немає тексту документа');
 }
+/* ── PDF: текст через pdf.js (підвантажується лише коли вперше потрібен) ──
+   Рядки збираються за положенням на сторінці: усе, що на одній висоті, — один рядок (як рядок таблиці в DOCX). */
+var PDFJS_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+var PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+var pdfjsPromise = null;
+function loadPdfJs() {
+  if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  if (pdfjsPromise) return pdfjsPromise;
+  pdfjsPromise = new Promise(function(resolve, reject) {
+    var sc = document.createElement('script');
+    sc.src = PDFJS_URL; sc.async = true;
+    sc.onload = function() {
+      if (!window.pdfjsLib) { reject(new Error('бібліотека PDF не завантажилась')); return; }
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+      resolve(window.pdfjsLib);
+    };
+    sc.onerror = function() { pdfjsPromise = null; reject(new Error('не вдалося завантажити бібліотеку для PDF — перевірте інтернет')); };
+    document.head.appendChild(sc);
+  });
+  return pdfjsPromise;
+}
+function bufIsPdf(buf) { var b = new Uint8Array(buf, 0, Math.min(5, buf.byteLength)); return String.fromCharCode.apply(null, b) === '%PDF-'; }
+function pdfDate(v) {   // «D:20261128143000+02'00'» → «2026-11-28»
+  var m = /^D?:?(\d{4})(\d{2})(\d{2})/.exec(String(v || ''));
+  return m ? m[1] + '-' + m[2] + '-' + m[3] : '';
+}
+/* Деякі редактори (LibreOffice, Word → PDF) малюють розділові знаки окремим шрифтом поверх уже виведеного рядка:
+   «Зона обстеження голова шия» + окремо «:» і «,». Такі дрібні шматки вставляємо всередину рядка за положенням x. */
+function mergePdfRow(items) {
+  items.sort(function(a, b) { return a.x - b.x; });
+  var base = [];
+  items.forEach(function(it) {
+    var host = null;
+    if (it.s.trim().length <= 3) for (var i = 0; i < base.length; i++) {
+      var b = base[i]; if (b.w > 0 && it.x >= b.x - 0.5 && it.x < b.x + b.w - 0.5 && b.s.length > it.s.length) { host = b; break; }
+    }
+    if (!host) { base.push({ x: it.x, w: it.w, s: it.s, ins: [] }); return; }
+    host.ins.push({ f: (it.x - host.x) / host.w, s: it.s.trim() });
+  });
+  return base.map(function(b) {
+    if (!b.ins.length) return b;
+    var str = b.s, L = str.length;
+    // вставляємо з кінця, щоб позиції не зсувались; знак — у найближчий кінець слова (перед пробілом)
+    b.ins.sort(function(a, c) { return c.f - a.f; }).forEach(function(q) {
+      var pos = Math.round(q.f * L), best = L, dist = Infinity;
+      for (var j = 0; j <= str.length; j++) if ((j === str.length || str[j] === ' ') && j > 0 && str[j - 1] !== ' ') {
+        var d = Math.abs(j - pos); if (d < dist) { dist = d; best = j; }
+      }
+      // апостроф / дефіс усередині слова займають місце пробілу-заглушки: «об' ємних» → «об'ємних»
+      var glue = /^['’ʼ\-‐]$/.test(q.s) && str[best] === ' ';
+      str = str.slice(0, best) + q.s + str.slice(best + (glue ? 1 : 0));
+    });
+    return { x: b.x, w: b.w, s: str };
+  });
+}
+async function pdfLines(buf) {
+  var lib = await loadPdfJs();
+  var pdf = await lib.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise;
+  var lines = [];
+  for (var p = 1; p <= pdf.numPages; p++) {
+    var page = await pdf.getPage(p), tc = await page.getTextContent(), rows = [];
+    tc.items.forEach(function(it) {
+      if (!it.str || !it.str.trim()) return;
+      var y = it.transform[5], x = it.transform[4], h = Math.abs(it.transform[3]) || it.height || 10;
+      var row = null;
+      for (var i = 0; i < rows.length; i++) if (Math.abs(rows[i].y - y) <= h * 0.45) { row = rows[i]; break; }
+      if (!row) { row = { y: y, items: [] }; rows.push(row); }
+      row.items.push({ x: x, s: it.str, w: it.width || 0 });
+    });
+    rows.sort(function(a, b) { return b.y - a.y; });
+    rows.forEach(function(r) {
+      r.items = mergePdfRow(r.items);
+      var out = '', end = null;
+      r.items.forEach(function(it) {
+        if (end !== null && it.x - end > 1.5 && !/\s$/.test(out) && !/^\s/.test(it.s) && !/^[.,:;!?)»]/.test(it.s)) out += ' ';
+        out += it.s; end = it.x + it.w;
+      });
+      out = out.replace(/\s+/g, ' ').trim();
+      if (out) lines.push(out);
+    });
+  }
+  var meta = {};
+  try { var md = await pdf.getMetadata(); meta = { doctor: md.info && md.info.Author || '', created: pdfDate(md.info && (md.info.CreationDate || md.info.ModDate)) }; } catch (e) {}
+  try { pdf.destroy(); } catch (e) {}
+  return { lines: lines, meta: meta };
+}
+/* Рядки протоколу з DOCX або PDF (тип — за вмістом файлу). → { lines, meta:{doctor, created}, kind } */
+async function protocolLines(file) {
+  var buf = await file.arrayBuffer();
+  if (bufIsPdf(buf)) { var r = await pdfLines(buf); r.kind = 'pdf'; return r; }
+  var lines = docxLines(await readZipEntry(buf, 'word/document.xml'));
+  var dm = await docxMeta(buf);
+  return { lines: lines, meta: { doctor: dm.doctor, created: String(dm.created || '').slice(0, 10) }, kind: 'docx' };
+}
+
 function docxLines(xml) {
   var doc = new DOMParser().parseFromString(xml, 'application/xml');
   var W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -332,17 +427,18 @@ function idFromFileName(name) {
   return /\d/.test(b) && /^[\wА-Яа-яІіЇїЄєҐґ-]{2,40}$/.test(b) ? b : '';
 }
 async function importProtocol(file) {
-  var isDocx = /\.docx$/i.test(file.name);
-  if (!isDocx && !/\.(pdf|doc)$/i.test(file.name)) { uiAlert('Підтримуються протоколи DOCX (дані зчитуються автоматично) та PDF.'); return; }
-  var info = {}, allLines = [];
-  if (isDocx) {
+  var isDocx = /\.docx$/i.test(file.name), isPdfFile = /\.pdf$/i.test(file.name);
+  if (!isDocx && !isPdfFile && !/\.doc$/i.test(file.name)) { uiAlert('Підтримуються протоколи DOCX і PDF — дані з них зчитуються автоматично.'); return; }
+  var info = {}, allLines = [], readable = isDocx || isPdfFile;
+  if (readable) {
     try {
-      var buf = await file.arrayBuffer();
-      allLines = docxLines(await readZipEntry(buf, 'word/document.xml')); info = parseProtocolLines(allLines);
-      var dm = await docxMeta(buf);
+      if (isPdfFile) notify('📄 Читаю PDF…');
+      var pl = await protocolLines(file);
+      allLines = pl.lines; info = parseProtocolLines(allLines);
       var sig = parseSignature(allLines);
-      info.doctor = sig.doctor || cleanDoctorName(dm.doctor) || dm.doctor;
-      info.created = sig.date || String(dm.created || '').slice(0, 10);
+      info.doctor = sig.doctor || cleanDoctorName(pl.meta.doctor) || pl.meta.doctor || '';
+      info.created = sig.date || pl.meta.created || '';
+      if (isPdfFile && !allLines.length) readable = false;   // скан без тексту
     }
     catch (e) { uiAlert('Не вдалося прочитати протокол: ' + e.message); return; }
   }
@@ -373,7 +469,7 @@ async function importProtocol(file) {
   pendingAi = null;
   setPendingProtocol(file);
   var conclusion = extractConclusion(allLines);
-  if (isDocx && geminiReady() && geminiCfg().auto) {
+  if (readable && geminiReady() && geminiCfg().auto) {
     if (conclusion) {
       var who = { id: form.elements.studyId.value, patientName: form.elements.patientName.value, owner: form.elements.owner.value };
       who.seq = seqForId(who.id);
@@ -389,7 +485,8 @@ async function importProtocol(file) {
   if (info.studyId && idTaken(info.studyId)) {
     form.elements.studyId.classList.add('invalid');
     uiAlert('Дослідження з ID «' + info.studyId + '» вже є в журналі. Змініть ID або прикріпіть протокол до наявного дослідження в його деталях.', 'ID вже існує');
-  } else if (!isDocx) uiAlert('З PDF дані не зчитуються — заповніть поля вручну. Файл прикріпиться після «Додати дослідження».', 'Протокол PDF');
+  } else if (isPdfFile && !readable) uiAlert('У цьому PDF немає тексту (схоже, це скан) — заповніть поля вручну. Файл прикріпиться після «Додати дослідження».', 'Протокол PDF');
+  else if (!readable) uiAlert('Зі старого формату DOC дані не зчитуються — заповніть поля вручну. Файл прикріпиться після «Додати дослідження».', 'Протокол DOC');
   else if (missing.length) uiAlert('З протоколу заповнено полів: ' + got + '.\nДозаповніть: ' + missing.join(', ') + '.\nПотім натисніть «Додати дослідження» — протокол прикріпиться автоматично.', 'Протокол прочитано');
   else notify('Протокол прочитано — перевірте поля й натисніть «Додати дослідження».');
 }
