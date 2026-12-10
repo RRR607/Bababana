@@ -701,3 +701,13 @@ hr.sep { border:none; border-top:1px solid var(--border); margin:4px 0; }
 .h-concl { font-size:12.5px; color:var(--muted); margin-top:3px; font-style:italic; }
 .mod-auto { grid-column:1 / -1; margin-top:-6px; font-size:12.5px; color:#3b6d11; }
 #studiesTable th.c-mod, #studiesTable td.c-mod { width:1%; white-space:nowrap; } #studiesTable td.c-age { white-space:nowrap; }
+.mod-tabs { display:inline-flex; border:1px solid var(--border,#cfd8df); border-radius:999px; padding:3px; background:#f4f7f9; gap:2px; margin-left:14px; }
+.mod-tabs button { border:0; background:transparent; border-radius:999px; padding:5px 14px; font-size:13.5px; font-weight:500; color:var(--muted); min-height:30px; }
+.mod-tabs button.on { background:#fff; color:var(--text); box-shadow:0 1px 3px rgba(0,0,0,.12); }
+.mod-tabs button[data-mt="xray"].on { color:#854f0b; }
+.mt-n { display:inline-block; min-width:18px; padding:0 6px; margin-left:4px; border-radius:999px; background:#e6ebef; font-size:11.5px; font-weight:600; color:var(--muted); }
+.mod-tabs button.on .mt-n { background:#e6f1fb; color:#0c447c; }
+.mod-tabs button[data-mt="xray"].on .mt-n { background:#faeeda; color:#854f0b; }
+.mod-tabs { margin-right:auto; }
+#study-list-section[data-mt="ct"] .c-mod, #study-list-section[data-mt="xray"] .c-mod, #study-list-section[data-mt="xray"] .c-contrast { display:none; }
+#study-list-section[data-mt="xray"] #contrastFilter { display:none; }

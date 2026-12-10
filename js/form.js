@@ -3,6 +3,7 @@
 
 function selectStudy(id) {
   selectedStudyId = id;
+  if (typeof ensureModVisible === 'function') ensureModVisible(studies.filter(function(s) { return s.id === id; })[0]);
   renderStudiesTable();
   renderDetail();
 }
@@ -117,6 +118,7 @@ function addStudy(e) {
     renderBodyPartChips();
     populateBreedFilter();
     selectedStudyId = savedId;
+    if (typeof ensureModVisible === 'function') ensureModVisible(st);
     renderStudiesTable();
     renderDetail();
     notify('Зміни в ' + savedId + ' збережено. Щоб відправити в Google — «💾 Зберегти».');
@@ -149,6 +151,7 @@ function addStudy(e) {
   clearStudyDraft();
   populateBreedFilter();
   selectedStudyId = newStudy.id;
+  if (typeof ensureModVisible === 'function') ensureModVisible(newStudy);
   lastIdGap = checkIdGaps(newStudy.id);
   renderStudiesTable();
   renderDetail();

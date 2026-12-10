@@ -3,7 +3,7 @@
    conclusion — спільне поле з КТ (з нього Gemini пропонує діагнози). */
 'use strict';
 
-var filterModality = '';           // '' | 'ct' | 'xray'
+var filterModality = '';           // '' | 'ct' | 'xray' — перемикач над таблицею (запам'ятовується)
 var formModality = 'ct';
 var xrayProjBuf = [];
 var XRAY_PROJ = ['Права бічна', 'Ліва бічна', 'Вентродорсальна', 'Дорсовентральна', 'Краніокаудальна', 'Медіолатеральна', 'Коса'];
@@ -180,7 +180,6 @@ document.addEventListener('change', function(e) {
     insertXrayTemplate(e.target.value);
     e.target.value = '';
   }
-  if (e.target.id === 'modalityFilter') { filterModality = e.target.value; renderStudiesTable(); }
 });
 document.addEventListener('input', function(e) { if (e.target.id === 'xrDescription') updateXrayCounter(); });
 
@@ -263,4 +262,39 @@ function applyImportedModality(lines, fileName, conclusion) {
   if (c) c.value = NO_CONTRAST;
   updateXrayCounter();
   return d;
+}
+
+/* ── Перемикач над таблицею: КТ / Рентген / Усі (з кількістю) ── */
+function renderModTabs() {
+  var box = document.getElementById('modTabs');
+  if (!box) return;
+  var sec = document.getElementById('study-list-section');
+  if (sec) sec.dataset.mt = filterModality;   // у режимі одного типу зайві колонки ховаються (CSS)
+  var n = { ct: 0, xray: 0, '': studies.length };
+  studies.forEach(function(s) { n[modalityOf(s)]++; });
+  box.querySelectorAll('[data-mt]').forEach(function(b) {
+    var on = b.dataset.mt === filterModality;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+    b.querySelector('.mt-n').textContent = n[b.dataset.mt];
+  });
+}
+document.addEventListener('click', function(e) {
+  var b = e.target.closest && e.target.closest('#modTabs [data-mt]');
+  if (!b) return;
+  filterModality = b.dataset.mt;
+  try { localStorage.setItem(CT_KEYS.tableModality, filterModality); } catch (x) {}
+  renderStudiesTable();
+});
+(function() {
+  try { var v = localStorage.getItem(CT_KEYS.tableModality); if (v === 'ct' || v === 'xray' || v === '') filterModality = v; } catch (x) {}
+  var orig = window.renderStudiesTable;
+  if (typeof orig !== 'function') return;
+  window.renderStudiesTable = function() { var r = orig.apply(this, arguments); renderModTabs(); return r; };
+})();
+/* Якщо щойно додане чи відкрите дослідження іншого типу, ніж показує перемикач, — перемикаємось на його тип, щоб воно не «зникло». */
+function ensureModVisible(st) {
+  if (!st || !filterModality || modalityOf(st) === filterModality) return;
+  filterModality = modalityOf(st);
+  try { localStorage.setItem(CT_KEYS.tableModality, filterModality); } catch (x) {}
 }

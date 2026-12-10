@@ -1,16 +1,16 @@
 {
- "version": "2026-12-10a",
+ "version": "2026-12-10b",
  "files": {
-  "index.html": "dc944fbd31a9065643bbad61d72843ef72f8903db90b2fbd92c0374adc07b51c",
+  "index.html": "a4469d0734ab55432e78641f6f03ed434378daaa2e8bcb4c59d37278c7ad0258",
   "manifest.webmanifest": "77911b1ad4262dedbb253b5cc84118ffd0fd4ad4c70e6ad609d7a9ff143c8a53",
-  "css/app.css": "923996d53cd52a4ca881fedf6e114b360fde2b8b594dfd3576f6b4299cfe9c52",
-  "js/app.js": "650d3f98eda7ebbaa6d27f433d0d4594d904f292208703034b1789b5a92c26a7",
+  "css/app.css": "1acca4647f3c34d1888cf4bc095b6e72858bfa4daf71e8047ade872796ce7efa",
+  "js/app.js": "73594f228bf92aed09119774c1f8d5bb9329d7d1d210039caaea20cf52811a49",
   "js/bodyparts.js": "82506c6a088d0ab3f7d02a723dc6276c435a793bb860db25a912668e348927c6",
   "js/core.js": "c5181e6fd05836d1884692683851c15951177e25f784beccd81ea5b6c5a15f46",
   "js/diagnoses.js": "291dac06e6f61af45c5d6cbb4617f4e983e59cee09a341f696e0aa5e4b2e5a3e",
   "js/dictionary.js": "09a2ba827833387441fc5553fbf472b6ab70c2501409c5c7fb9e3bdcc67eb30a",
   "js/dropzone.js": "d3ea90b3705300432baf21895c75fcfb18a62e4f5df79a74ef6963ffc2f13782",
-  "js/form.js": "e36f75f92fd5644f266e48f484424ccf4c8fd3adefca020ca7b010776dceb75c",
+  "js/form.js": "43c89fda0221b9d5d133814433f382420cadf7c7f1d072cf8cfe00319e5bcf9b",
   "js/gemini/api.js": "ddb818fd360dded0f5c56800a36440ca543bee94ca84c33c41cb6f25eee2c6ac",
   "js/gemini/config.js": "bb13f455702ec5277e40d30283f0175604734e78264593f622ad0af796be5432",
   "js/gemini/flow.js": "4ac65a2a50f82bd62476435557fd46cae55b7ed3d6af1fc12a3345451b0f3de9",
@@ -24,7 +24,7 @@
   "js/protocol-import.js": "9e4df64ec9430d64ff0d85481079ab97851b6eb9eddd740f4a72fff308f323bf",
   "js/schedule/data.js": "53f452c5be1453d37af2366ed6d69a2c8a6af6cf6a65de839b8ccdbec1fab7a1",
   "js/schedule/panel.js": "373aa0308d3a492cab29608c6f79ea53720c7cb870f3f77dc1f249d11fb675e9",
-  "js/settings.js": "8e3a46058a13ca97a18297967c2f615396fc218db58cc476308c63effc261ede",
+  "js/settings.js": "0ebf5d2504875186bbfee332d56bf9890f453b2d2cd1714be31f93a3ee08c531",
   "js/stats.js": "96816082f5f91f0dfc06e9594d0458c787fae00e2b220e91a55d6bcdf58c45ed",
   "js/store.js": "39fb0b17a077756733ff8563106c9f6756951479b8cdd64d3e6f30c02657ab75",
   "js/studies-view.js": "21942187034254c209c3bf7870daa6570ebe184ff336e9c3807fc550588f2aeb",
@@ -41,6 +41,6 @@
   "js/ui.js": "0959e60693ab54b2e8ff8df25bbc3589fda7c36572d0edbd270373e03d454d04",
   "js/util.js": "2c1fc3da4dcc80d90e8f3d06d2c8f92fc32e398a17696a00c3b7deeafa352a64",
   "js/version.js": "5bd04b1329c0977b7dec81f3be73a4746acb5790da98e382b7d3c6057beb8e09",
-  "js/xray.js": "8182aff3bb5b35ef53e13fcb98850e1a6b943496c7a41a9065a3ed85751cb3c4"
+  "js/xray.js": "7d0a3553d6cec6c6145c5e1f6e381c122ca726b6dee4490be0e41620c68285fa"
  }
 }

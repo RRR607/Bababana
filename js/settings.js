@@ -13,6 +13,7 @@ var CT_KEYS = {
   sort: 'ct.table.sort',                // сортування таблиці
   cols: 'ct.table.cols',                // приховані колонки
   idgapIgnore: 'ct.idgaps.ignore',      // «не пропуск»
+  tableModality: 'ct.table.modality',     // перемикач КТ / Рентген / Усі над таблицею
   versionOk: 'ct.version.ok',           // версія, для якої вже перевірено цілісність файлів
   seqMax: 'ct.seq.max',                 // найбільший порядковий номер (для Gemini)
   stats: 'ct.stats',                    // період і стан статистики
