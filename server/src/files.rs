@@ -88,6 +88,22 @@ pub async fn put_file(
         let _ = tokio::fs::remove_file(&tmp).await;
         return Err(e);
     }
+    // вміст має відповідати розширенню: DOCX — ZIP-архів (PK), PDF — «%PDF-»
+    let mut head = [0u8; 5];
+    let n = {
+        use tokio::io::AsyncReadExt;
+        let mut rf = tokio::fs::File::open(&tmp).await?;
+        rf.read(&mut head).await?
+    };
+    let looks_ok = match ext {
+        "docx" => n >= 4 && head[..4] == *b"PK\x03\x04",
+        "pdf" => n >= 5 && head == *b"%PDF-",
+        _ => false,
+    };
+    if !looks_ok {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        return Err(ApiError::bad(format!("Файл «{name}» — не справжній {}. Збережіть його у Word/PDF і спробуйте ще раз.", ext.to_uppercase())));
+    }
     let got = hex::encode(hasher.finalize());
     if got != sha {
         let _ = tokio::fs::remove_file(&tmp).await;
@@ -112,11 +128,14 @@ pub async fn put_file(
     .bind(pdf_status)
     .execute(&st.db.write)
     .await?;
+    if pdf_status.is_some() {
+        st.pdf_wake.notify_one();
+    }
     let m = meta(&st, &sha).await?.ok_or_else(ApiError::not_found)?;
     Ok((StatusCode::CREATED, Json(m)).into_response())
 }
 
-async fn meta(st: &AppState, sha: &str) -> Result<Option<FileMeta>, ApiError> {
+pub async fn meta(st: &AppState, sha: &str) -> Result<Option<FileMeta>, ApiError> {
     Ok(sqlx::query_as("SELECT sha256, name, mime, size, created_at, pdf_status, pdf_sha256 FROM files WHERE sha256 = ?")
         .bind(sha)
         .fetch_optional(&st.db.read)
@@ -162,6 +181,11 @@ pub async fn get_file(
         .fetch_optional(&st.db.read)
         .await?;
     let Some((name, mime, rel)) = row else { return Err(ApiError::not_found()) };
+    serve_stored(&st, &rel, &mime, &name, q.download, req).await
+}
+
+/// Віддає збережений файл потоком (з докачуванням) під іменем `name`.
+pub async fn serve_stored(st: &AppState, rel: &str, mime: &str, name: &str, download: bool, req: Request) -> Result<Response, ApiError> {
     let path = st.cfg.data.join(rel);
     let mut resp = ServeFile::new_with_mime(&path, &mime.parse().unwrap_or(mime_guess::mime::APPLICATION_OCTET_STREAM))
         .oneshot(req)
@@ -170,9 +194,10 @@ pub async fn get_file(
         .map(Body::new);
     if resp.status().is_success() || resp.status() == StatusCode::PARTIAL_CONTENT {
         let h = resp.headers_mut();
-        h.insert(header::CONTENT_DISPOSITION, disposition(&name, q.download));
+        h.insert(header::CONTENT_DISPOSITION, disposition(name, download));
         // Вміст за цією адресою ніколи не змінюється (адреса = хеш), тож кешуємо назавжди, але лише в браузері.
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=31536000, immutable"));
+        h.insert(header::CONTENT_SECURITY_POLICY, crate::pdf::file_csp());
     }
     Ok(resp)
 }

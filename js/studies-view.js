@@ -31,6 +31,7 @@ function renderStudiesTable() {
   if (tb) { tb.textContent = '🗑 Кошик' + (trash.length ? ' · ' + trash.length : ''); tb.classList.toggle('has-trash', trash.length > 0); }
   if (typeof renderStats === 'function') renderStats();
   renderIdGapBanner();
+  renderIdClashBanner();
   renderModTabs();
   var dl = document.getElementById('doctorList');
   if (dl) {
@@ -93,6 +94,26 @@ document.addEventListener('click', function(e) {
   tableLimit = b.dataset.more === 'all' ? Infinity : tableLimit + TABLE_PAGE;
   renderStudiesTable();
 });
+/* ── ⚠ Однакові ID з різних комп'ютерів: друге дослідження перейменовано на «…-дубль» (js/model/ids.js) ── */
+function renderIdClashBanner() {
+  var gap = document.getElementById('idGapBanner');
+  if (!gap) return;
+  var b = document.getElementById('idClashBanner');
+  if (!b) { b = document.createElement('div'); b.id = 'idClashBanner'; b.className = 'idgap idclash'; gap.parentNode.insertBefore(b, gap); }
+  var list = studies.filter(function(s) { return s.idClash; });
+  b.hidden = !list.length;
+  setHtml(b, list.length ? html`<span>⚠ Однаковий ID у різних досліджень (внесені на різних комп'ютерах). Нічого не втрачено — друге перейменовано, виправте його ID: ${htmlJoin(list.map(function(s) {
+      return html`<button type="button" class="small idclash-fix" data-id="${s.id}" title="Відкрити для виправлення ID">${s.idClash.was} → ${s.id}</button>`;
+    }), ' ')}</span>` : '');
+}
+document.addEventListener('click', function(e) {
+  var b = e.target.closest && e.target.closest('#idClashBanner .idclash-fix');
+  if (!b) return;
+  selectStudy(b.dataset.id);
+  startEditStudy(b.dataset.id);
+  setTimeout(function() { var i = document.getElementById('studyIdInput'); if (i) { i.focus(); i.select(); } }, 300);
+});
+
 /* ── ⚠ Пропущені ID після додавання дослідження ── */
 function renderIdGapBanner() {
   var b = document.getElementById('idGapBanner');

@@ -73,9 +73,9 @@
 
   // ── файли заключень для сторінки ──────────────────────────────────────
   function downloadBlob(study) {
-    var f = CT_.S.files[study.id], pf = study.protocolFile || {};
+    var f = CT_.S.files[CT_.keyOf(study)], pf = study.protocolFile || {};
     if (f && f.pending) {
-      return CT_.blobGet(study.id).then(function (b) {
+      return CT_.blobGet(f.blobKey || CT_.keyOf(study)).then(function (b) {
         if (!b) throw new Error('Файл не знайдено в цьому браузері.');
         return { blob: b, name: f.name || pf.name };
       });
@@ -91,7 +91,7 @@
      тимчасово кладемо на Диск як Google Doc, експортуємо PDF і одразу видаляємо тимчасовий файл.
      Без входу в Google — помилка з retry=true (Telegram поставить у чергу й спробує пізніше). */
   async function toPdf(study, localBlob) {
-    var pf = study.protocolFile || {}, f = CT_.S.files[study.id];
+    var pf = study.protocolFile || {}, f = CT_.S.files[CT_.keyOf(study)];
     var tok;
     try { tok = await CT_.getToken(false); }
     catch (e) {

@@ -204,6 +204,13 @@ function studySearchText(s) {
   return m.text;
 }
 
+/* Однакові ID у різних досліджень (з двох комп'ютерів) — друге отримує «-дубль» і позначку idClash (js/model/ids.js). */
+function resolveStudyIdClashes() {
+  var r = CTModel.resolveIdClashes(studies.concat(trash));
+  if (r.length) { dataChanged(); console.warn('[id] однакові ID — перейменовано:', r.map(function(x) { return x.was + ' → ' + x.study.id; }).join(', ')); }
+  return r.length;
+}
+window.resolveStudyIdClashes = resolveStudyIdClashes;
 function loadStudies() {
   var all = CTStore.get('studies');
   if (!Array.isArray(all)) all = [];
@@ -215,7 +222,8 @@ function loadStudies() {
   if (window.ctRememberLegacy) window.ctRememberLegacy(studies.concat(trash));   // відбитки до нормалізації — для синхронізації
   var norm = normalizeStudies(studies.concat(trash));
   if (norm.changed) console.info('[schema] записів приведено до формату v' + STUDY_SCHEMA + ': ' + norm.changed, norm.notes);
-  if (ensureStudySeq() || purged) CTStore.set('studies', studies.concat(trash));   // піде в Google як зміна при «Зберегти»
+  var clashes = resolveStudyIdClashes();
+  if (ensureStudySeq() || purged || clashes) CTStore.set('studies', studies.concat(trash));   // піде в Google як зміна при «Зберегти»
 }
 /* ── Порядковий № дослідження ─────────────────────────────────────────────
    Замість ID для всього, що стосується Gemini (кеш протоколів, звіти, текст висновку).

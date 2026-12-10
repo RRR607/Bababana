@@ -58,7 +58,7 @@ async function attachProtocolFile(file) {
   try {
     var type = file.type || (ext === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
     var blob = file.type ? file : new File([file], file.name, { type: type });
-    var meta = await CTServices.files.store(st.id, blob);
+    var meta = await CTServices.files.store(st.uid, blob);
     var prev = st.protocolFile;
     st.protocolFile = meta;
     if ((ext === 'docx' || ext === 'pdf') && (!st.doctor || !st.protocolCreated)) {

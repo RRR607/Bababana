@@ -37,6 +37,19 @@ function resetStudyForm(form) {
   modalityFormReset();
   renderBodyPartChips();
 }
+/* Новий ID для наявного дослідження: старий запам'ятовується в prevIds (пошук його знаходить), позначка «дубль» знімається;
+   усе, що в браузері прив'язане до ID (обране, черга Telegram), переходить на новий. */
+function renameStudyId(st, id) {
+  var old = st.id;
+  if (!old || old === id) return;
+  st.prevIds = (st.prevIds || []).filter(function(x) { return x !== id; }).concat(old).slice(-10);
+  delete st.idClash;
+  st.id = id;
+  if (selectedStudyId === old) selectedStudyId = id;
+  if (editingId === old) editingId = id;
+  if (typeof tgQueue === 'function') setTgQueue(tgQueue().map(function(x) { if (x.id === old) x.id = id; return x; }));
+  if (pendingAi && pendingAi.targetId === old) pendingAi.targetId = id;
+}
 function setEditMode(id) {
   editingId = id;
   var sec = document.getElementById('study-form-section');
@@ -45,7 +58,7 @@ function setEditMode(id) {
   document.getElementById('studySubmitBtn').textContent = id ? 'Зберегти зміни' : 'Додати дослідження';
   document.getElementById('cancelEditBtn').classList.toggle('hidden', !id);
   if (sec) sec.classList.toggle('editing', !!id);
-  if (idInput) { idInput.readOnly = !!id; idInput.title = id ? 'ID не змінюється' : ''; }
+  if (idInput) { idInput.readOnly = false; idInput.title = id ? 'ID можна виправити — дослідження лишиться тим самим (його історія, файл і синхронізація не губляться)' : ''; }
 }
 function startEditStudy(id) {
   var st = null;
@@ -107,9 +120,18 @@ function addStudy(e) {
     var st = null;
     for (var i = 0; i < studies.length; i++) if (studies[i].id === editingId) { st = studies[i]; break; }
     if (!st) { uiAlert('Дослідження ' + editingId + ' більше не існує.'); cancelEditStudy(); return; }
+    // виправлення ID: запис той самий (uid не змінюється), старий ID лишається для пошуку
+    if (id && id !== st.id) {
+      if (idTaken(id)) {
+        form.elements.studyId.classList.add('invalid');
+        uiAlert(idTaken(id) === 'trash' ? 'ID "' + id + '" має дослідження в кошику.' : 'ID "' + id + '" вже є в журналі.');
+        return;
+      }
+      renameStudyId(st, id);
+    }
     Object.assign(st, data);
     saveStudies();
-    var savedId = editingId;
+    var savedId = st.id;
     setEditMode(null);
     resetStudyForm(form);
     clearStudyDraft();
@@ -128,7 +150,7 @@ function addStudy(e) {
     uiAlert(idTaken(id) === 'trash' ? 'Дослідження з ID "' + id + '" лежить у кошику. Відновіть його або видаліть назавжди в «🗑 Кошик».' : 'ID "' + id + '" вже існує.');
     return;
   }
-  var newStudy = Object.assign({ id: id, conclusion: '' }, data, { pathologies: [], protocolFile: null });
+  var newStudy = Object.assign({ uid: newStudyUid(), id: id, conclusion: '' }, data, { pathologies: [], protocolFile: null });
   studies.push(newStudy);
   saveStudies();
   var protoFile = pendingProtocolFile;

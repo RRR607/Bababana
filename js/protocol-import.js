@@ -21,7 +21,7 @@ function setPendingProtocol(file) {
 }
 async function attachImportedProtocol(st, file) {
   try {
-    st.protocolFile = await CTServices.files.store(st.id, file);
+    st.protocolFile = await CTServices.files.store(st.uid, file);
     saveStudies();
     renderStudiesTable();
     renderDetail();

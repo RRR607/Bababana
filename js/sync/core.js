@@ -50,6 +50,23 @@
     s.meta = s.meta || {}; s.rec = s.rec || {}; s.tomb = s.tomb || {}; s.files = s.files || {}; s.snap = s.snap || {};
     // старі знімки були повним JSON дослідження — стискаємо до хешу (порівняння «змінилось чи ні»)
     Object.keys(s.snap).forEach(function (id) { var v = s.snap[id]; if (typeof v === 'string' && v.charAt(0) !== '#') s.snap[id] = hashStr(v); });
+    // до появи uid записи ключувались ID: «CT-0101» → «id:CT-0101» (саме такий uid отримують старі записи);
+    // файли, що ще чекають вивантаження, лежать у сховищі під старим ключем — запам'ятовуємо його
+    if (s.meta.keyV !== 2) {
+      ['rec', 'snap', 'tomb', 'files'].forEach(function (part) {
+        var o = {};
+        Object.keys(s[part]).forEach(function (id) {
+          var v = s[part][id], k = id.indexOf('id:') === 0 || id.indexOf('u-') === 0 ? id : 'id:' + id;
+          if (v && typeof v === 'object') {
+            if (part === 'rec' || part === 'tomb') v.id = v.id || id;
+            if (part === 'files' && v.pending && !v.blobKey) v.blobKey = id;
+          }
+          o[k] = v;
+        });
+        s[part] = o;
+      });
+      s.meta.keyV = 2;
+    }
     return s;
   }
   function loadState() { CT_.S = normState(window.CTStore.get('syncState')); CT_.stateLoaded = true; }
@@ -74,7 +91,11 @@
   // ── сторінка журналу ──────────────────────────────────────────────────
   // Усі записи журналу: активні + у кошику (deletedAt) — для синхронізації. Огляд у таблиці — лише активні.
   function studiesArr() { return (window.studies || []).concat(window.trash || []); }
-  function findStudy(id) { return studiesArr().filter(function (s) { return s.id === id; })[0] || null; }
+  /* Записи синхронізації ключуються постійним uid (js/model/schema.js), а не ID, який вводить лікар:
+     ID можна виправити, а два різні дослідження з однаковим ID не перезаписують одне одне. */
+  function keyOf(s) { return s ? (s.uid || (typeof legacyStudyUid === 'function' ? legacyStudyUid(s.id) : 'id:' + s.id)) : ''; }
+  function findStudy(key) { return studiesArr().filter(function (s) { return keyOf(s) === key; })[0] || null; }
+  function findByHumanId(id) { return studiesArr().filter(function (s) { return s.id === id; })[0] || null; }
   function sorted(v) {
     if (Array.isArray(v)) return v.map(sorted);
     if (v && typeof v === 'object') { var o = {}; Object.keys(v).sort().forEach(function (k) { o[k] = sorted(v[k]); }); return o; }
@@ -88,10 +109,12 @@
   /* Відбиток запису рахується за НОРМАЛІЗОВАНОЮ копією (js/model/schema.js): записи, що відрізняються лише форматом
      (старий формат у Google, новий — у пам'яті), вважаються однаковими й не вивантажуються заново. */
   var CANON_V = 2;
-  function canonRaw(study) { return JSON.stringify(sorted(clean(study))); }
+  // uid не входить у відбиток: він незмінний, а в старих записах його ще не було — відбитки лишаються ті самі
+  function canonRaw(study) { var c = clean(study); delete c.uid; return JSON.stringify(sorted(c)); }
   function canon(study) {
     var c = clean(study);
     if (typeof normalizeStudy === 'function') normalizeStudy(c);
+    delete c.uid;
     return JSON.stringify(sorted(c));
   }
   function canonHash(study) { return hashStr(canon(study)); }
@@ -103,7 +126,7 @@
   function rememberLegacy(list) {
     var st0 = window.CTStore && window.CTStore.get('syncState');
     if (st0 && st0.meta && st0.meta.canonV === CANON_V) return;
-    (list || []).forEach(function (st) { if (st && st.id != null && !legacyHash[st.id]) legacyHash[st.id] = hashStr(canonRaw(st)); });
+    (list || []).forEach(function (st) { var k = keyOf(st); if (st && st.id != null && !legacyHash[k]) legacyHash[k] = hashStr(canonRaw(st)); });
   }
   function migrateSnaps() {
     if (!CT_.S || !CT_.S.meta || CT_.S.meta.canonV === CANON_V) return;
@@ -111,8 +134,8 @@
     if (!list.length && Object.keys(CT_.S.snap || {}).length) return;   // журнал ще не завантажено — пізніше
     var fixed = 0;
     list.forEach(function (st) {
-      var old = CT_.S.snap[st.id];
-      if (old && (old === legacyHash[st.id] || old === hashStr(canonRaw(st)))) { CT_.S.snap[st.id] = canonHash(st); fixed++; }
+      var k = keyOf(st), old = CT_.S.snap[k];
+      if (old && (old === legacyHash[k] || old === hashStr(canonRaw(st)))) { CT_.S.snap[k] = canonHash(st); fixed++; }
     });
     legacyHash = {};
     CT_.S.meta.canonV = CANON_V;
@@ -123,6 +146,7 @@
     if (window.ctDataChanged) window.ctDataChanged();
     var renum = false;
     try { renum = !!(window.ensureStudySeq && window.ensureStudySeq()); } catch (e) { console.error(e); }
+    try { if (window.resolveStudyIdClashes && window.resolveStudyIdClashes()) renum = true; } catch (e) { console.error(e); }   // однакові ID з різних ПК
     window.CTStore.set('studies', studiesArr());
     if (renum) noteLocal();   // дубль № після синхронізації — виправлений номер піде в Google
     try {
@@ -144,40 +168,41 @@
     var seen = {};
     studiesArr().forEach(function (st) {
       if (!st || !st.id) return;
-      seen[st.id] = true;
+      var k = keyOf(st);
+      seen[k] = true;
       var c = canonHash(st);
-      if (CT_.S.snap[st.id] !== c) {
-        var r = CT_.S.rec[st.id] || { ver: 0, row: 0 };
-        CT_.S.rec[st.id] = { dirty: true, ver: r.ver + 1, row: r.row || 0 };
-        CT_.S.snap[st.id] = c;
-        if (CT_.S.tomb[st.id]) delete CT_.S.tomb[st.id];
-      }
-      var f = CT_.S.files[st.id];
-      if (!st.protocolFile && f && !f.deleted) dropFile(st.id);
+      if (CT_.S.snap[k] !== c) {
+        var r = CT_.S.rec[k] || { ver: 0, row: 0 };
+        CT_.S.rec[k] = { dirty: true, ver: r.ver + 1, row: r.row || 0, id: st.id };
+        CT_.S.snap[k] = c;
+        if (CT_.S.tomb[k]) delete CT_.S.tomb[k];
+      } else if (CT_.S.rec[k] && CT_.S.rec[k].id !== st.id) CT_.S.rec[k].id = st.id;   // ID для рядка видалення
+      var f = CT_.S.files[k];
+      if (!st.protocolFile && f && !f.deleted) dropFile(k);
     });
-    Object.keys(CT_.S.snap).forEach(function (id) {
-      if (seen[id]) return;
-      var r = CT_.S.rec[id] || {};
-      delete CT_.S.snap[id]; delete CT_.S.rec[id];
-      CT_.S.tomb[id] = { dirty: true, row: r.row || 0 };
-      if (CT_.S.files[id]) dropFile(id);
+    Object.keys(CT_.S.snap).forEach(function (k) {
+      if (seen[k]) return;
+      var r = CT_.S.rec[k] || {};
+      delete CT_.S.snap[k]; delete CT_.S.rec[k];
+      CT_.S.tomb[k] = { dirty: true, row: r.row || 0, id: r.id || (k.indexOf('id:') === 0 ? k.slice(3) : '') };
+      if (CT_.S.files[k]) dropFile(k);
     });
     saveState();
     CT_.render();
   }
-  function dropFile(id) {
-    var f = CT_.S.files[id];
-    blobDel(id).catch(function () {});
-    if (f && f.driveId) CT_.S.files[id] = { deleted: true, driveId: f.driveId };
-    else delete CT_.S.files[id];
+  function dropFile(k) {
+    var f = CT_.S.files[k];
+    blobDel((f && f.blobKey) || k).catch(function () {});
+    if (f && f.driveId) CT_.S.files[k] = { deleted: true, driveId: f.driveId };
+    else delete CT_.S.files[k];
   }
 
   /* Новий файл заключення: зберігаємо в IndexedDB до «Зберегти». */
-  function storeFile(studyId, file) {
-    var prev = CT_.S.files[studyId];
-    return blobPut(studyId, file).then(function () {
-      CT_.S.files[studyId] = {
-        pending: true, name: file.name, type: file.type, size: file.size,
+  function storeFile(key, file) {   // key — uid дослідження
+    var prev = CT_.S.files[key];
+    return blobPut(key, file).then(function () {
+      CT_.S.files[key] = {
+        pending: true, blobKey: key, name: file.name, type: file.type, size: file.size,
         driveId: prev && prev.driveId, oldDriveId: prev && prev.driveId // замінений файл піде в кошик
       };
       saveState();
@@ -494,6 +519,8 @@
   CT_.clean = clean;
   CT_.client = client;
   CT_.findStudy = findStudy;
+  CT_.findByHumanId = findByHumanId;
+  CT_.keyOf = keyOf;
   CT_.gapi = gapi;
   CT_.getToken = getToken;
   CT_.hashStr = hashStr;

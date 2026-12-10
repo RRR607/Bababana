@@ -5,5 +5,6 @@ pub mod auth;
 pub mod db;
 pub mod error;
 pub mod files;
+pub mod pdf;
 pub mod sync;
 pub mod util;

@@ -1,6 +1,6 @@
 //! Збирає сервер: стан, маршрути, захисні заголовки.
 
-use crate::{assets::Assets, auth, db::Db, error::ApiError, files, sync, util};
+use crate::{assets::Assets, auth, db::Db, error::ApiError, files, pdf, sync, util};
 use axum::{
     extract::{DefaultBodyLimit, Request, State},
     http::{header, HeaderName, HeaderValue, Method},
@@ -22,12 +22,18 @@ use tower_http::{
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Config {
     /// Тека даних: база, файли протоколів, тимчасові файли, копії.
     pub data: PathBuf,
     /// Для перевірки локально по http (без HTTPS): cookie без прапорця Secure.
     pub insecure_cookie: bool,
+    /// Дозволити запити не з мережі Tailscale (Funnel, інший тунель). Типово — ні: лише пристрої з Tailscale.
+    pub allow_public: bool,
+    /// Якщо не порожньо — пускати лише ці облікові записи Tailscale (заголовок Tailscale-User-Login від `tailscale serve`).
+    pub allow_ts_users: Vec<String>,
+    /// Програма LibreOffice для DOCX→PDF (зазвичай «soffice»). None — перетворення вимкнено.
+    pub soffice: Option<String>,
 }
 
 #[derive(Clone)]
@@ -35,9 +41,13 @@ pub struct AppState {
     pub cfg: Arc<Config>,
     pub db: Db,
     pub throttle: Arc<auth::Throttle>,
+    /// Скільки паролів перевіряється одночасно (Argon2 вимогливий до пам'яті).
+    pub pw_checks: Arc<tokio::sync::Semaphore>,
     /// Хеш «пустушки» для однакового часу відповіді на неіснуючий логін.
     pub dummy_hash: String,
     pub rev_tx: Arc<watch::Sender<i64>>,
+    /// Будить робітника черги PDF, коли з'явився новий DOCX.
+    pub pdf_wake: Arc<tokio::sync::Notify>,
     pub assets: Assets,
     pub started: Instant,
 }
@@ -51,8 +61,10 @@ impl AppState {
             cfg: Arc::new(cfg),
             db,
             throttle: Arc::new(auth::Throttle::default()),
+            pw_checks: Arc::new(tokio::sync::Semaphore::new(auth::PASSWORD_CHECKS_AT_ONCE)),
             dummy_hash: tokio::task::spawn_blocking(|| auth::hash_password(&util::random_hex::<16>())).await?,
             rev_tx: Arc::new(watch::channel(rev).0),
+            pdf_wake: Arc::new(tokio::sync::Notify::new()),
             assets: Assets::load(),
             started: Instant::now(),
         })
@@ -69,6 +81,35 @@ async fn csrf_guard(req: Request, next: Next) -> Response {
     }
     next.run(req).await
 }
+
+/// Лише мережа Tailscale: запит, що прийшов не з адреси Tailscale (напр. через увімкнений помилково Funnel),
+/// отримує 403 — ще до сторінки входу. Додатково — список дозволених облікових записів Tailscale.
+async fn tailnet_guard(State(st): State<AppState>, req: Request, next: Next) -> Response {
+    if !st.cfg.allow_public {
+        let ip = auth::client_ip(req.headers());
+        let funnel = req.headers().contains_key("tailscale-funnel-request");
+        if funnel || !auth::is_tailnet_ip(&ip) {
+            tracing::warn!("відхилено запит не з мережі Tailscale: {ip}{}", if funnel { " (Funnel)" } else { "" });
+            return ApiError::new(axum::http::StatusCode::FORBIDDEN, "Доступ лише з пристроїв у мережі Tailscale.").into_response();
+        }
+        if !st.cfg.allow_ts_users.is_empty() && ip != "local" {
+            let who = auth::tailscale_login(req.headers());
+            if !st.cfg.allow_ts_users.contains(&who) {
+                tracing::warn!("відхилено обліковий запис Tailscale «{who}» ({ip})");
+                return ApiError::new(axum::http::StatusCode::FORBIDDEN, "Цей обліковий запис Tailscale не має доступу до журналу.").into_response();
+            }
+        }
+    }
+    next.run(req).await
+}
+
+/// Політика вмісту: скрипти лише з самого сервера (і бібліотеки з cdnjs), без вбудованих скриптів у сторінці;
+/// запити — лише до сервера й потрібних сервісів (Gemini, Telegram, графік). Доповнює екранування html`…` на сайті.
+const CSP: &str = "default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com https://accounts.google.com; \
+    style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; \
+    connect-src 'self' https://generativelanguage.googleapis.com https://api.telegram.org https://gbal7848.github.io https://cdnjs.cloudflare.com \
+    https://www.googleapis.com https://sheets.googleapis.com https://oauth2.googleapis.com; worker-src 'self' blob: https://cdnjs.cloudflare.com; \
+    frame-src https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
 async fn site(State(st): State<AppState>, req: Request) -> Response {
     if req.uri().path().starts_with("/api/") {
@@ -155,6 +196,7 @@ pub fn router(st: AppState) -> Router {
         .route("/api/changes", get(sync::get_changes).post(sync::post_changes))
         .route("/api/events", get(sync::events))
         .route("/api/files/{sha}/meta", get(files::file_meta))
+        .route("/api/files/{sha}/pdf", get(pdf::get_pdf).post(pdf::retry_pdf))
         .route(
             "/api/files/{sha}",
             get(files::get_file).put(files::put_file).layer(DefaultBodyLimit::max(files::MAX_FILE + 1024)),
@@ -162,6 +204,7 @@ pub fn router(st: AppState) -> Router {
         .route("/api/admin/status", get(admin_status))
         .route("/api/admin/users", get(auth::list_users).post(auth::create_user))
         .route("/api/admin/users/{id}", patch(auth::patch_user))
+        .route("/api/admin/logins", get(auth::list_logins))
         .route("/healthz", get(healthz))
         .layer(DefaultBodyLimit::max(8 * 1024 * 1024))
         // Стиснення відповідей API (JSON синхронізації). Файли сайту вже стиснуті заздалегідь,
@@ -180,6 +223,11 @@ pub fn router(st: AppState) -> Router {
     let h = |name: &'static str, v: &'static str| SetResponseHeaderLayer::if_not_present(HeaderName::from_static(name), HeaderValue::from_static(v));
     api.fallback(site)
         .layer(middleware::from_fn(csrf_guard))
+        .layer(middleware::from_fn_with_state(st.clone(), tailnet_guard))
+        .layer(h("strict-transport-security", "max-age=31536000"))
+        .layer(h("content-security-policy", CSP))
+        .layer(h("permissions-policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()"))
+        .layer(h("cross-origin-opener-policy", "same-origin"))
         .layer(h("x-content-type-options", "nosniff"))
         .layer(h("referrer-policy", "same-origin"))
         .layer(h("x-frame-options", "DENY"))

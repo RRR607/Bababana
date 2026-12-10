@@ -343,7 +343,7 @@
   function idToSeq(v) {
     v = String(v || '').trim();
     if (!v) return '';
-    var st = CT_.findStudy(v);
+    var st = CT_.findByHumanId(v);
     return st && st.seq ? String(st.seq) : '';
   }
   async function pcIdsToSeq(tok, force) {
@@ -359,7 +359,7 @@
     var fixed = col.map(function (v, i) { return [i === 0 ? '№' : idToSeq(v)]; });
     await CT_.G.write(tok, CT_.S.meta.ss, "'" + CT_.TAB_PCACHE + "'!B1:B" + fixed.length, fixed);
     var m = pcState().map;
-    Object.keys(m).forEach(function (k) { if (m[k].num && CT_.findStudy(m[k].num)) m[k].num = idToSeq(m[k].num); });
+    Object.keys(m).forEach(function (k) { if (m[k].num && CT_.findByHumanId(m[k].num)) m[k].num = idToSeq(m[k].num); });
     return true;
   }
   async function pcPull(tok) {

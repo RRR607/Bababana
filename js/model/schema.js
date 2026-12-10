@@ -56,6 +56,21 @@ var STUDY_MIGRATIONS = [
   }
 ];
 
+/* 🔑 Постійний внутрішній ключ запису (uid) — не змінюється ніколи, на відміну від ID, який вводить лікар.
+   За ним синхронізація розрізняє записи (два різні дослідження з однаковим ID більше не перезаписують одне одне),
+   і він же — первинний ключ на власному сервері.
+     • нові дослідження: 'u-' + випадковий UUID;
+     • записи, створені до появи uid: 'id:' + ID — однаково на всіх комп'ютерах без жодного узгодження.
+   'id:…' < 'u-…' за абеткою — тож у разі однакових ID старий запис завжди лишає свій ID (див. resolveIdClashes). */
+function newStudyUid() {
+  var c = typeof crypto !== 'undefined' ? crypto : null, u;
+  if (c && c.randomUUID) u = c.randomUUID();
+  else if (c && c.getRandomValues) { var b = new Uint8Array(16); c.getRandomValues(b); u = Array.prototype.map.call(b, function (x) { return (x + 256).toString(16).slice(1); }).join(''); }
+  else u = Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+  return 'u-' + u;
+}
+function legacyStudyUid(id) { return 'id:' + String(id == null ? '' : id).trim(); }
+
 /* Приводить запис до поточного формату (змінює його на місці). Повертає список змін (порожній — нічого не змінено).
    Після загальних міграцій тип дослідження нормалізує свої дані (хук normalize у реєстрі типів, js/modalities.js). */
 function normalizeStudy(s) {
@@ -67,6 +82,7 @@ function normalizeStudy(s) {
   for (var i = Math.max(0, v); i < STUDY_SCHEMA; i++) STUDY_MIGRATIONS[i](s, note);
   // поточна версія теж проходить останню міграцію: вона ідемпотентна і ловить зламані записи (напр. з ручних правок у Google)
   if (v === STUDY_SCHEMA) STUDY_MIGRATIONS[STUDY_SCHEMA - 1](s, note);
+  if (!s.uid || typeof s.uid !== 'string') { s.uid = legacyStudyUid(s.id); note('uid'); }   // ключ не змінює номер версії формату
   if (typeof modalityCall === 'function') {
     var t = modalityCall(s, 'normalize', s, note);
     if (t) note(t);
@@ -88,8 +104,8 @@ function normalizeStudies(list) {
 
 (function (root) {   // і в спільному об'єкті шару model/
   var M = root.CTModel || (root.CTModel = {});
-  M.STUDY_SCHEMA = STUDY_SCHEMA; M.normalizeStudy = normalizeStudy; M.normalizeStudies = normalizeStudies; M.normStudyDate = normStudyDate;
+  M.STUDY_SCHEMA = STUDY_SCHEMA; M.normalizeStudy = normalizeStudy; M.newStudyUid = newStudyUid; M.legacyStudyUid = legacyStudyUid; M.normalizeStudies = normalizeStudies; M.normStudyDate = normStudyDate;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { STUDY_SCHEMA: STUDY_SCHEMA, STUDY_MIGRATIONS: STUDY_MIGRATIONS, normalizeStudy: normalizeStudy, normalizeStudies: normalizeStudies, normStudyDate: normStudyDate };
+  module.exports = { newStudyUid: newStudyUid, legacyStudyUid: legacyStudyUid, STUDY_SCHEMA: STUDY_SCHEMA, STUDY_MIGRATIONS: STUDY_MIGRATIONS, normalizeStudy: normalizeStudy, normalizeStudies: normalizeStudies, normStudyDate: normStudyDate };
 }

@@ -10,6 +10,10 @@ User=ct
 Group=ct
 Environment=CT_DATA=/var/lib/ct-server
 Environment=CT_LISTEN=127.0.0.1:8080
+# Лише ці облікові записи Tailscale (через кому). Порожньо — усі пристрої вашої мережі Tailscale.
+#Environment=CT_ALLOW_TS_USERS=likar1@gmail.com,likar2@gmail.com
+# LibreOffice для протоколів у PDF. Порожньо — вимкнути перетворення.
+#Environment=CT_SOFFICE=
 ExecStart=/usr/local/bin/ct-server serve
 Restart=always
 RestartSec=3
@@ -27,7 +31,8 @@ ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
 ReadWritePaths=/var/lib/ct-server
-MemoryMax=512M
+# сервер ~50 МБ + LibreOffice під час перетворення ~300–400 МБ
+MemoryMax=1G
 
 [Install]
 WantedBy=multi-user.target

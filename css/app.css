@@ -758,3 +758,6 @@ hr.sep { border:none; border-top:1px solid var(--border); margin:4px 0; }
 .mod-tabs button[data-mt="dysplasia"].on { color:#3c3489; }
 .mod-tabs button[data-mt="dysplasia"].on .mt-n { background:#eeedfe; color:#3c3489; }
 .dys-joints input[type=checkbox] { width:18px; height:18px; min-height:0; margin:0; flex:none; }
+.idgap.idclash { background:#fcebeb; border-color:#e24b4a; color:#791f1f; }
+.idgap.idclash .idclash-fix { margin:2px 4px 2px 0; }
+#idClashBanner[hidden] { display:none; }

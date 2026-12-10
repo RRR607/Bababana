@@ -7,7 +7,7 @@
      діагнози окремими частинами (\u0001 — щоб запит не «склеював» кінець одного поля з початком іншого діагнозу). */
   M.searchText = function (s) {
     var E = M.env;
-    return [s.id, E.idLabel(s), E.uaDate(s.date), s.seq ? '№' + s.seq + ' № ' + s.seq : '', s.date, s.patientName, s.species, s.breed, s.age, s.weight, s.sex, s.owner, s.doctor,
+    return [s.id, E.idLabel(s), (s.prevIds || []).join(' '), s.idClash ? s.idClash.was : '', E.uaDate(s.date), s.seq ? '№' + s.seq + ' № ' + s.seq : '', s.date, s.patientName, s.species, s.breed, s.age, s.weight, s.sex, s.owner, s.doctor,
       (s.bodyParts || []).map(function (b) { var c = E.canonBodyPart(b); return c !== b ? b + ' ' + c : b; }).join(' '),
       s.contrastType || '', s.conclusion || '', E.typeSearch(s) || ''].filter(Boolean).join(' ').toLowerCase() +
       (Array.isArray(s.pathologies) ? s.pathologies.map(function (p) {

@@ -1,6 +1,11 @@
 //! Вхід, сесії, ролі.
 //! Паролі — Argon2id; сесійний токен лише в cookie (HttpOnly), у базі — його SHA-256.
-//! Захист від підбору: 5 невдалих спроб для логіна або адреси → пауза 15 хвилин.
+//! Захист від підбору:
+//!  • з однієї адреси — 10 невдалих спроб → пауза 15 хвилин;
+//!  • для одного логіна — після 5 невдалих спроб кожна наступна чекає 1, 2, 4… до 30 с (без повного блокування,
+//!    щоб бот не міг навмисно заблокувати лікаря);
+//!  • одночасно перевіряється не більше 2 паролів (Argon2 вимогливий до пам'яті — Pi не «ляже» від перебору);
+//!  • кожна спроба — у журналі входів (адмін бачить, хто, коли й звідки).
 
 use crate::{app::AppState, error::ApiError, util};
 use argon2::{Algorithm, Argon2, Params, Version};
@@ -19,9 +24,23 @@ use std::{
 
 pub const COOKIE: &str = "ct_session";
 pub const SESSION_DAYS: i64 = 30;
-const MAX_FAILS: u32 = 5;
+const IP_MAX_FAILS: u32 = 10;
+const LOGIN_SLOW_AFTER: u32 = 5;
+const LOGIN_MAX_DELAY: Duration = Duration::from_secs(30);
 const LOCK_FOR: Duration = Duration::from_secs(15 * 60);
 pub const MIN_PASSWORD: usize = 8;
+/// Скільки паролів перевіряється одночасно.
+pub const PASSWORD_CHECKS_AT_ONCE: usize = 2;
+
+/// Найпоширеніші паролі — їх підбирають першими. Порівняння без регістру.
+const COMMON_PASSWORDS: &[&str] = &[
+    "12345678", "123456789", "1234567890", "12341234", "11111111", "00000000", "87654321", "123123123", "qwertyui", "qwerty123",
+    "qwertyuiop", "password", "password1", "password123", "passw0rd", "iloveyou", "sunshine", "princess", "football", "baseball",
+    "welcome1", "admin123", "administrator", "letmein1", "abc12345", "abcd1234", "1q2w3e4r", "1q2w3e4r5t", "zaq12wsx", "asdfghjk",
+    "asdfghjkl", "zxcvbnm1", "superman", "michael1", "monkey123", "dragon123", "trustno1", "1qaz2wsx", "q1w2e3r4", "qazwsxedc",
+    "йцукенгш", "пароль123", "паролі12", "україна1", "ukraine1", "kyiv2024", "kyiv2025", "kyiv2026", "vetclinic", "ветклініка",
+    "ветеринар", "veterinar", "клініка1", "doctor123", "likar123", "лікар123", "genesis1", "genesis123", "journal1", "ctjournal",
+];
 
 // Параметри Argon2id за рекомендацією OWASP: 19 МиБ пам'яті, 2 проходи. На Pi 5 — десятки мілісекунд.
 const M_COST: u32 = 19 * 1024;
@@ -58,6 +77,22 @@ pub fn check_new_password(pw: &str) -> Result<(), ApiError> {
     if pw.chars().count() < MIN_PASSWORD {
         return Err(ApiError::bad(format!("Пароль має бути щонайменше {MIN_PASSWORD} символів.")));
     }
+    let low = pw.to_lowercase();
+    let first = low.chars().next();
+    if COMMON_PASSWORDS.contains(&low.as_str()) || low.chars().all(|c| Some(c) == first) {
+        return Err(ApiError::bad("Цей пароль надто поширений — його підбирають першим. Оберіть інший (наприклад, кілька слів)."));
+    }
+    Ok(())
+}
+
+/// Пароль не повинен бути логіном із цифрами («ivanenko2026»).
+pub fn check_password_for(login: &str, pw: &str) -> Result<(), ApiError> {
+    check_new_password(pw)?;
+    let letters = |s: &str| s.to_lowercase().chars().filter(|c| c.is_alphabetic()).collect::<String>();
+    let l = letters(login);
+    if !l.is_empty() && letters(pw) == l {
+        return Err(ApiError::bad("Пароль не повинен бути логіном із цифрами."));
+    }
     Ok(())
 }
 
@@ -85,13 +120,23 @@ pub struct Throttle {
 }
 
 impl Throttle {
-    fn locked(&self, keys: &[String]) -> Option<Duration> {
+    fn count(&self, key: &str) -> u32 {
         let m = self.fails.lock().unwrap();
-        keys.iter()
-            .filter_map(|k| m.get(k))
-            .filter(|(n, at)| *n >= MAX_FAILS && at.elapsed() < LOCK_FOR)
-            .map(|(_, at)| LOCK_FOR - at.elapsed())
-            .max()
+        m.get(key).filter(|(_, at)| at.elapsed() < LOCK_FOR).map(|(n, _)| *n).unwrap_or(0)
+    }
+    /// Адреса заблокована на 15 хв після 10 невдалих спроб.
+    fn ip_locked(&self, key: &str) -> Option<Duration> {
+        let m = self.fails.lock().unwrap();
+        m.get(key).filter(|(n, at)| *n >= IP_MAX_FAILS && at.elapsed() < LOCK_FOR).map(|(_, at)| LOCK_FOR - at.elapsed())
+    }
+    /// Затримка для логіна: після 5 невдалих — 1, 2, 4… до 30 с. Вхід не блокується.
+    pub fn login_delay(&self, key: &str) -> Duration {
+        let n = self.count(key);
+        if n < LOGIN_SLOW_AFTER {
+            return Duration::ZERO;
+        }
+        let secs = 1u64 << (n - LOGIN_SLOW_AFTER).min(5);
+        Duration::from_secs(secs).min(LOGIN_MAX_DELAY)
     }
     fn fail(&self, keys: &[String]) {
         let mut m = self.fails.lock().unwrap();
@@ -115,15 +160,35 @@ impl Throttle {
     }
 }
 
-/// Адреса клієнта: за Tailscale Funnel / Cloudflare вона приходить у заголовку від тунелю.
+/// Адреса клієнта. Сервер слухає лише 127.0.0.1, тож запити приходять тільки через `tailscale serve`,
+/// який дописує справжню адресу в КІНЕЦЬ X-Forwarded-For. Перші значення клієнт може підставити сам — їм не віримо.
+/// Без заголовка — запит із самого Pi («local»).
 pub fn client_ip(h: &HeaderMap) -> String {
-    for name in ["cf-connecting-ip", "x-forwarded-for", "x-real-ip"] {
-        let ip = h.get(name).and_then(|v| v.to_str().ok()).and_then(|v| v.split(',').next()).map(str::trim).unwrap_or("");
-        if !ip.is_empty() {
-            return ip.to_string();
-        }
+    let ip = h.get("x-forwarded-for").and_then(|v| v.to_str().ok()).and_then(|v| v.rsplit(',').next()).map(str::trim).unwrap_or("");
+    if ip.is_empty() { "local".into() } else { ip.to_string() }
+}
+
+/// Адреса з приватної мережі Tailscale (100.64.0.0/10, fd7a:115c:a1e0::/48) або з самого Pi.
+pub fn is_tailnet_ip(ip: &str) -> bool {
+    if ip == "local" {
+        return true;
     }
-    "local".into()
+    match ip.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(v)) => {
+            let o = v.octets();
+            v.is_loopback() || (o[0] == 100 && (o[1] & 0xC0) == 64)
+        }
+        Ok(std::net::IpAddr::V6(v)) => {
+            let s = v.segments();
+            v.is_loopback() || (s[0] == 0xfd7a && s[1] == 0x115c && s[2] == 0xa1e0)
+        }
+        Err(_) => false,
+    }
+}
+
+/// Обліковий запис Tailscale, з якого прийшов запит (заголовок від `tailscale serve`).
+pub fn tailscale_login(h: &HeaderMap) -> String {
+    h.get("tailscale-user-login").and_then(|v| v.to_str().ok()).unwrap_or("").trim().to_lowercase()
 }
 
 fn session_token(h: &HeaderMap) -> Option<String> {
@@ -193,11 +258,19 @@ pub struct LoginReq {
 }
 
 pub async fn login(State(st): State<AppState>, headers: HeaderMap, Json(req): Json<LoginReq>) -> Result<Response, ApiError> {
-    let login = req.login.trim().to_lowercase();
-    let keys = [format!("u:{login}"), format!("ip:{}", client_ip(&headers))];
-    if let Some(left) = st.throttle.locked(&keys) {
+    let login: String = req.login.trim().to_lowercase().chars().take(64).collect();
+    let ip = client_ip(&headers);
+    let ua: String = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or("").chars().take(200).collect();
+    let ts = tailscale_login(&headers);
+    let (ukey, ikey) = (format!("u:{login}"), format!("ip:{ip}"));
+    if let Some(left) = st.throttle.ip_locked(&ikey) {
+        log_login(&st, &login, &ip, false, "throttled", &ua, &ts).await;
         let min = left.as_secs().div_ceil(60);
         return Err(ApiError::too_many(format!("Забагато невдалих спроб. Спробуйте через {min} хв.")));
+    }
+    let delay = st.throttle.login_delay(&ukey);
+    if !delay.is_zero() {
+        tokio::time::sleep(delay).await;
     }
     let row: Option<(i64, String, String, String, String)> =
         sqlx::query_as("SELECT id, login, name, role, pw_hash FROM users WHERE login = ? AND disabled = 0")
@@ -206,17 +279,18 @@ pub async fn login(State(st): State<AppState>, headers: HeaderMap, Json(req): Js
             .await?;
     // Перевіряємо хеш і для неіснуючого логіна, щоб за часом відповіді не можна було вгадати логіни.
     let stored = row.as_ref().map(|r| r.4.clone()).unwrap_or_else(|| st.dummy_hash.clone());
-    let pw = req.password.clone();
-    let ok = tokio::task::spawn_blocking(move || verify_password(&pw, &stored)).await.unwrap_or(false);
+    let pw: String = req.password.chars().take(256).collect();
+    let ok = check_password_limited(&st, pw, stored).await;
     let Some((id, login, name, role, _)) = row.filter(|_| ok) else {
-        st.throttle.fail(&keys);
+        st.throttle.fail(&[ukey, ikey]);
+        log_login(&st, &login, &ip, false, "bad-password", &ua, &ts).await;
         return Err(ApiError::unauthorized_msg("Невірний логін або пароль."));
     };
-    st.throttle.ok(&keys);
+    st.throttle.ok(&[ukey, ikey]);
+    log_login(&st, &login, &ip, true, "", &ua, &ts).await;
 
     let token = util::random_hex::<32>();
     let now = util::now();
-    let ua: String = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or("").chars().take(200).collect();
     sqlx::query("INSERT INTO sessions(token_hash, user_id, created_at, expires_at, last_seen_at, user_agent) VALUES (?,?,?,?,?,?)")
         .bind(util::sha256_hex(token.as_bytes()))
         .bind(id)
@@ -233,6 +307,52 @@ pub async fn login(State(st): State<AppState>, headers: HeaderMap, Json(req): Js
     let mut resp = Json(user).into_response();
     resp.headers_mut().insert(header::SET_COOKIE, session_cookie(&st, &token, SESSION_DAYS * 86400));
     Ok(resp)
+}
+
+/// Перевірка пароля з обмеженням одночасних перевірок (захист Pi від перевантаження перебором).
+pub async fn check_password_limited(st: &AppState, pw: String, stored: String) -> bool {
+    let Ok(_permit) = st.pw_checks.clone().acquire_owned().await else { return false };
+    tokio::task::spawn_blocking(move || verify_password(&pw, &stored)).await.unwrap_or(false)
+}
+
+async fn log_login(st: &AppState, login: &str, ip: &str, ok: bool, reason: &str, ua: &str, ts: &str) {
+    let now = util::now();
+    let r = sqlx::query("INSERT INTO login_events(at, login, ip, ok, reason, user_agent, ts_login) VALUES (?,?,?,?,?,?,?)")
+        .bind(&now)
+        .bind(login)
+        .bind(ip)
+        .bind(ok)
+        .bind(reason)
+        .bind(ua)
+        .bind(ts)
+        .execute(&st.db.write)
+        .await;
+    if let Err(e) = r {
+        tracing::warn!("журнал входів: {e}");
+    }
+    if !ok {
+        tracing::warn!("невдалий вхід: логін «{login}», адреса {ip}{}", if ts.is_empty() { String::new() } else { format!(", Tailscale {ts}") });
+    }
+    let _ = sqlx::query("DELETE FROM login_events WHERE at < ?").bind(util::now_plus(time::Duration::days(-180))).execute(&st.db.write).await;
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct LoginEvent {
+    at: String,
+    login: String,
+    ip: String,
+    ok: bool,
+    reason: String,
+    user_agent: String,
+    ts_login: String,
+}
+
+/// Адмін: останні спроби входу.
+pub async fn list_logins(State(st): State<AppState>, _a: Admin) -> Result<Json<Vec<LoginEvent>>, ApiError> {
+    let rows = sqlx::query_as("SELECT at, login, ip, ok, reason, user_agent, ts_login FROM login_events ORDER BY id DESC LIMIT 300")
+        .fetch_all(&st.db.read)
+        .await?;
+    Ok(Json(rows))
 }
 
 pub async fn logout(State(st): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
@@ -263,10 +383,9 @@ pub struct ChangePw {
 }
 
 pub async fn change_password(State(st): State<AppState>, headers: HeaderMap, user: User, Json(req): Json<ChangePw>) -> Result<Json<serde_json::Value>, ApiError> {
-    check_new_password(&req.new)?;
+    check_password_for(&user.login, &req.new)?;
     let stored: String = sqlx::query_scalar("SELECT pw_hash FROM users WHERE id = ?").bind(user.id).fetch_one(&st.db.read).await?;
-    let old = req.old.clone();
-    if !tokio::task::spawn_blocking(move || verify_password(&old, &stored)).await.unwrap_or(false) {
+    if !check_password_limited(&st, req.old.clone(), stored).await {
         return Err(ApiError::bad("Поточний пароль невірний."));
     }
     let new = req.new.clone();
@@ -326,7 +445,7 @@ pub async fn create_user_db(db: &crate::db::Db, login: &str, name: &str, role: &
     let login = login.trim().to_lowercase();
     check_login(&login)?;
     check_role(role)?;
-    check_new_password(password)?;
+    check_password_for(&login, password)?;
     if name.trim().is_empty() {
         return Err(ApiError::bad("Вкажіть ім'я."));
     }
@@ -386,7 +505,8 @@ pub async fn patch_user(
         kick |= d;
     }
     if let Some(pw) = &req.password {
-        check_new_password(pw)?;
+        let login: String = sqlx::query_scalar("SELECT login FROM users WHERE id = ?").bind(id).fetch_one(&st.db.read).await?;
+        check_password_for(&login, pw)?;
         let pw = pw.clone();
         let h = tokio::task::spawn_blocking(move || hash_password(&pw)).await.map_err(anyhow::Error::from)?;
         sqlx::query("UPDATE users SET pw_hash = ? WHERE id = ?").bind(h).bind(id).execute(&st.db.write).await?;
@@ -410,5 +530,51 @@ mod tests {
         assert!(!verify_password("неправильний", &h));
         assert!(!verify_password("x", "сміття"));
         assert_ne!(hash_password("a"), hash_password("a"), "сіль різна");
+    }
+
+    #[test]
+    fn weak_passwords_rejected() {
+        assert!(check_new_password("password123").is_err());
+        assert!(check_new_password("QWERTY123").is_err());
+        assert!(check_new_password("aaaaaaaaaa").is_err());
+        assert!(check_new_password("короткий").is_ok());
+        assert!(check_password_for("ivanenko", "ivanenko2026").is_err());
+        assert!(check_password_for("ivanenko", "зелений кіт стрибає").is_ok());
+    }
+
+    #[test]
+    fn client_ip_trusts_only_last_hop() {
+        let mut h = HeaderMap::new();
+        assert_eq!(client_ip(&h), "local");
+        h.insert("x-forwarded-for", HeaderValue::from_static("1.2.3.4, 100.101.102.103"));
+        assert_eq!(client_ip(&h), "100.101.102.103", "підставлене клієнтом перше значення ігнорується");
+        h.insert("cf-connecting-ip", HeaderValue::from_static("9.9.9.9"));
+        assert_eq!(client_ip(&h), "100.101.102.103");
+    }
+
+    #[test]
+    fn tailnet_addresses() {
+        for ip in ["100.64.0.1", "100.127.255.254", "fd7a:115c:a1e0::1", "127.0.0.1", "::1", "local"] {
+            assert!(is_tailnet_ip(ip), "{ip}");
+        }
+        for ip in ["100.63.0.1", "100.128.0.1", "8.8.8.8", "192.168.1.5", "2001:db8::1", "сміття", ""] {
+            assert!(!is_tailnet_ip(ip), "{ip}");
+        }
+    }
+
+    #[test]
+    fn login_delay_grows_without_lock() {
+        let t = Throttle::default();
+        let k = "u:doc".to_string();
+        for _ in 0..5 {
+            t.fail(std::slice::from_ref(&k));
+        }
+        assert_eq!(t.login_delay(&k), Duration::from_secs(1));
+        for _ in 0..10 {
+            t.fail(std::slice::from_ref(&k));
+        }
+        assert_eq!(t.login_delay(&k), Duration::from_secs(30), "не більше 30 с");
+        t.ok(std::slice::from_ref(&k));
+        assert_eq!(t.login_delay(&k), Duration::ZERO);
     }
 }

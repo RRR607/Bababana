@@ -15,7 +15,7 @@ struct Srv {
 
 async fn start() -> Srv {
     let dir = tempfile::tempdir().unwrap();
-    let st = app::AppState::new(app::Config { data: dir.path().to_path_buf(), insecure_cookie: true }).await.unwrap();
+    let st = app::AppState::new(app::Config { data: dir.path().to_path_buf(), insecure_cookie: true, ..Default::default() }).await.unwrap();
     auth::create_user_db(&st.db, "admin", "Адмін Тестовий", "admin", "admin-pass-1").await.unwrap();
     auth::create_user_db(&st.db, "doc", "Лікар Тестовий", "doctor", "doctor-pass-1").await.unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -83,12 +83,90 @@ async fn login_logout_and_session() {
 async fn brute_force_is_throttled() {
     let s = start().await;
     let c = client();
+    // логін: після 5 невдалих — затримка, але правильний пароль усе одно пускає (бот не може заблокувати лікаря)
     for _ in 0..5 {
         assert_eq!(s.post(&c, "/api/login", json!({"login": "doc", "password": "bad"})).await.0, StatusCode::UNAUTHORIZED);
     }
-    let (st, body) = s.post(&c, "/api/login", json!({"login": "doc", "password": "doctor-pass-1"})).await;
-    assert_eq!(st, StatusCode::TOO_MANY_REQUESTS, "навіть правильний пароль чекає паузу");
+    let t = std::time::Instant::now();
+    assert_eq!(s.post(&c, "/api/login", json!({"login": "doc", "password": "doctor-pass-1"})).await.0, StatusCode::OK, "лікар входить");
+    assert!(t.elapsed() >= Duration::from_millis(900), "але з паузою");
+    // адреса: 10 невдалих (різні логіни) → пауза 15 хв навіть для правильного пароля з цієї адреси
+    let bot = client();
+    for i in 0..10 {
+        let r = bot.post(s.url("/api/login")).header("x-ct", "1").header("x-forwarded-for", "100.100.1.2")
+            .json(&json!({"login": format!("u{i}"), "password": "bad"})).send().await.unwrap();
+        assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+    }
+    let r = bot.post(s.url("/api/login")).header("x-ct", "1").header("x-forwarded-for", "100.100.1.2")
+        .json(&json!({"login": "doc", "password": "doctor-pass-1"})).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::TOO_MANY_REQUESTS, "адресу бота заблоковано");
+    let body: Value = r.json().await.unwrap();
     assert!(body["error"].as_str().unwrap().contains("хв"));
+    // з іншої адреси лікар входить без проблем; бот не може підставити адресу першим значенням заголовка
+    let r = client().post(s.url("/api/login")).header("x-ct", "1").header("x-forwarded-for", "100.100.1.2, 100.100.9.9")
+        .json(&json!({"login": "doc", "password": "doctor-pass-1"})).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    // журнал входів бачить адмін
+    let adm = s.login("admin", "admin-pass-1").await;
+    let (st, log) = s.get(&adm, "/api/admin/logins").await;
+    assert_eq!(st, StatusCode::OK);
+    let l = log.as_array().unwrap();
+    assert!(l.iter().any(|e| e["ip"] == "100.100.1.2" && e["reason"] == "throttled"));
+    assert!(l.iter().filter(|e| e["ok"] == false && e["reason"] == "bad-password").count() >= 15);
+    assert_eq!(s.get(&s.login("doc", "doctor-pass-1").await, "/api/admin/logins").await.0, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn only_tailnet_and_allowed_accounts() {
+    let s = start().await;
+    let get = |xff: Option<&'static str>, extra: Option<(&'static str, &'static str)>| {
+        let mut r = client().get(s.url("/"));
+        if let Some(x) = xff { r = r.header("x-forwarded-for", x); }
+        if let Some((k, v)) = extra { r = r.header(k, v); }
+        r.send()
+    };
+    assert_eq!(get(None, None).await.unwrap().status(), StatusCode::OK, "з самого Pi");
+    assert_eq!(get(Some("100.101.102.103"), None).await.unwrap().status(), StatusCode::OK, "з Tailscale");
+    assert_eq!(get(Some("fd7a:115c:a1e0::5"), None).await.unwrap().status(), StatusCode::OK, "з Tailscale (IPv6)");
+    assert_eq!(get(Some("8.8.8.8"), None).await.unwrap().status(), StatusCode::FORBIDDEN, "з інтернету — ні");
+    assert_eq!(get(Some("100.101.102.103, 8.8.8.8"), None).await.unwrap().status(), StatusCode::FORBIDDEN, "підставлена перша адреса не допомагає");
+    assert_eq!(get(Some("100.101.102.103"), Some(("tailscale-funnel-request", "?1"))).await.unwrap().status(), StatusCode::FORBIDDEN, "Funnel — ні");
+    let r = get(Some("8.8.8.8"), None).await.unwrap();
+    assert!(r.text().await.unwrap().contains("Tailscale"));
+    // список дозволених облікових записів Tailscale
+    let dir = tempfile::tempdir().unwrap();
+    let st = app::AppState::new(app::Config { data: dir.path().to_path_buf(), insecure_cookie: true, allow_ts_users: vec!["likar@gmail.com".into()], ..Default::default() }).await.unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app::router(st)).await.unwrap() });
+    let g = |who: &'static str| client().get(format!("{base}/")).header("x-forwarded-for", "100.64.0.9").header("tailscale-user-login", who).send();
+    assert_eq!(g("Likar@Gmail.com").await.unwrap().status(), StatusCode::OK);
+    assert_eq!(g("chuzhyi@gmail.com").await.unwrap().status(), StatusCode::FORBIDDEN);
+    // режим --allow-public
+    let dir2 = tempfile::tempdir().unwrap();
+    let st2 = app::AppState::new(app::Config { data: dir2.path().to_path_buf(), insecure_cookie: true, allow_public: true, ..Default::default() }).await.unwrap();
+    let l2 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let b2 = format!("http://{}", l2.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l2, app::router(st2)).await.unwrap() });
+    assert_eq!(client().get(format!("{b2}/")).header("x-forwarded-for", "8.8.8.8").send().await.unwrap().status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn security_headers_and_weak_passwords() {
+    let s = start().await;
+    let r = client().get(s.url("/")).send().await.unwrap();
+    let h = r.headers();
+    let csp = h.get("content-security-policy").unwrap().to_str().unwrap();
+    assert!(csp.contains("default-src 'self'") && csp.contains("frame-ancestors 'none'") && !csp.contains("script-src 'self' 'unsafe-inline'"), "{csp}");
+    assert!(h.get("strict-transport-security").is_some());
+    let adm = s.login("admin", "admin-pass-1").await;
+    for (pw, why) in [("password123", "поширений"), ("qwertyuiop", "поширений"), ("ivanenko2026", "логін із цифрами")] {
+        let (st, b) = s.post(&adm, "/api/admin/users", json!({"login": "ivanenko", "name": "Іваненко", "role": "doctor", "password": pw})).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{why}: {b}");
+    }
+    let doc = s.login("doc", "doctor-pass-1").await;
+    let (st, _) = s.post(&doc, "/api/me/password", json!({"old": "doctor-pass-1", "new": "12345678"})).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "зміна на слабкий пароль");
 }
 
 #[tokio::test]
@@ -285,6 +363,14 @@ async fn files_upload_download_range() {
     // чужі формати і шляхи
     let exe = b"MZ".to_vec();
     assert_eq!(put(util::sha256_hex(&exe), "virus.exe", exe).await.unwrap().status(), StatusCode::BAD_REQUEST);
+    let fake = b"MZ\x90\x00 not a document".to_vec();
+    let r = put(util::sha256_hex(&fake), "protocol.docx", fake.clone()).await.unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST, "програма з розширенням .docx не приймається");
+    assert!(r.text().await.unwrap().contains("не справжній DOCX"));
+    let fake_pdf = b"PK\x03\x04 zip".to_vec();
+    assert_eq!(put(util::sha256_hex(&fake_pdf), "scan.pdf", fake_pdf).await.unwrap().status(), StatusCode::BAD_REQUEST);
+    let pdf = b"%PDF-1.4 synthetic".to_vec();
+    assert_eq!(put(util::sha256_hex(&pdf), "scan.pdf", pdf).await.unwrap().status(), StatusCode::CREATED);
     assert_eq!(c.get(s.url("/api/files/..%2F..%2Fjournal.db")).send().await.unwrap().status(), StatusCode::BAD_REQUEST);
 
     // завантаження цілим і частинами
@@ -299,7 +385,7 @@ async fn files_upload_download_range() {
     assert_eq!(client().get(s.url(&format!("/api/files/{sha}"))).send().await.unwrap().status(), StatusCode::UNAUTHORIZED);
 
     // на диску ім'я — лише хеш
-    let path: String = sqlx::query_scalar("SELECT path FROM files").fetch_one(&s.st.db.read).await.unwrap();
+    let path: String = sqlx::query_scalar("SELECT path FROM files WHERE sha256 = ?").bind(&sha).fetch_one(&s.st.db.read).await.unwrap();
     assert_eq!(path, format!("files/{}/{sha}.docx", &sha[..2]));
 }
 
@@ -346,4 +432,152 @@ async fn identical_patch_creates_no_new_change() {
     assert!(r3["rev"].as_i64() > r1["rev"].as_i64());
     let log: (String, String) = sqlx::query_as("SELECT before, after FROM changes ORDER BY rev DESC LIMIT 1").fetch_one(&s.st.db.read).await.unwrap();
     assert_eq!(log, (r#"{"species":"Кіт"}"#.to_string(), r#"{"species":"Собака"}"#.to_string()), "у журналі лише змінене поле");
+}
+
+/// Сервер з робітником PDF; `soffice` — шлях до програми-перетворювача.
+async fn start_pdf(soffice: &str) -> Srv {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = app::Config { data: dir.path().to_path_buf(), insecure_cookie: true, soffice: Some(soffice.into()), ..Default::default() };
+    let st = app::AppState::new(cfg).await.unwrap();
+    auth::create_user_db(&st.db, "doc", "Лікар Тестовий", "doctor", "doctor-pass-1").await.unwrap();
+    ct_server::pdf::spawn_worker(st.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let router = app::router(st.clone());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    Srv { base: format!("http://{addr}"), st, _dir: dir }
+}
+
+/// Підставний «LibreOffice»: пише PDF у --outdir; файл з «FAIL» усередині — помилка.
+fn fake_soffice(dir: &std::path::Path) -> String {
+    let p = dir.join("fake-soffice.sh");
+    std::fs::write(
+        &p,
+        "#!/bin/sh\nout=''\nprev=''\nfor a in \"$@\"; do [ \"$prev\" = --outdir ] && out=\"$a\"; prev=\"$a\"; src=\"$a\"; done\n\
+         if grep -q FAIL \"$src\"; then echo 'зламаний документ' >&2; exit 1; fi\n\
+         b=$(basename \"$src\" .docx)\nprintf '%%PDF-1.4\\n1 0 obj << /Type /Pages >> endobj 2 0 obj << /Type /Page >> endobj 3 0 obj << /Type /Page >> endobj\\n' > \"$out/$b.pdf\"\n",
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    p.display().to_string()
+}
+
+async fn wait_pdf(s: &Srv, c: &Client, sha: &str, want: &str) -> Value {
+    for _ in 0..200 {
+        let (_, m) = s.get(c, &format!("/api/files/{sha}/meta")).await;
+        if m["pdf_status"] == want {
+            return m;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("PDF не дійшов до стану {want}");
+}
+
+#[tokio::test]
+async fn docx_to_pdf_queue() {
+    let tools = tempfile::tempdir().unwrap();
+    let s = start_pdf(&fake_soffice(tools.path())).await;
+    let c = s.login("doc", "doctor-pass-1").await;
+    let put = |b: Vec<u8>, name: &str| c.put(s.url(&format!("/api/files/{}?name={}", util::sha256_hex(&b), urlencode(name)))).header("x-ct", "1").body(b).send();
+
+    let body = fake_docx(5000);
+    let sha = util::sha256_hex(&body);
+    assert_eq!(put(body, "Протокол Барсік.docx").await.unwrap().status(), StatusCode::CREATED);
+    let m = wait_pdf(&s, &c, &sha, "ready").await;
+    let pdf_sha = m["pdf_sha256"].as_str().unwrap().to_string();
+    let pages: Option<i64> = sqlx::query_scalar("SELECT pdf_pages FROM files WHERE sha256 = ?").bind(&sha).fetch_one(&s.st.db.read).await.unwrap();
+    assert_eq!(pages, Some(2), "сторінки без /Pages");
+
+    // перегляд: PDF у вкладці, ім'я як у протоколу, без загальної CSP сайту
+    let r = c.get(s.url(&format!("/api/files/{sha}/pdf"))).header(header::ACCEPT, "text/html").send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.headers()[header::CONTENT_TYPE], "application/pdf");
+    let disp = r.headers()[header::CONTENT_DISPOSITION].to_str().unwrap().to_string();
+    assert!(disp.starts_with("inline") && disp.contains(".pdf"), "{disp}");
+    assert!(!r.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap().contains("object-src"));
+    assert!(r.bytes().await.unwrap().starts_with(b"%PDF-"));
+    // PDF — окремий файл, оригінал DOCX не змінився
+    let (st, pm) = s.get(&c, &format!("/api/files/{pdf_sha}/meta")).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(pm["name"], "Протокол Барсік.pdf");
+    assert!(c.get(s.url(&format!("/api/files/{sha}"))).send().await.unwrap().bytes().await.unwrap().starts_with(b"PK"));
+    // без входу — ні
+    assert_eq!(client().get(s.url(&format!("/api/files/{sha}/pdf"))).send().await.unwrap().status(), StatusCode::UNAUTHORIZED);
+
+    // зламаний документ: зрозуміла сторінка з посиланням на DOCX, потім повтор
+    let mut bad = b"PK\x03\x04 FAIL ".to_vec();
+    bad.extend(fake_docx(100));
+    let bad_sha = util::sha256_hex(&bad);
+    put(bad.clone(), "<script>x</script>.docx").await.unwrap();
+    let m = wait_pdf(&s, &c, &bad_sha, "failed").await;
+    assert!(m["pdf_status"] == "failed");
+    let r = c.get(s.url(&format!("/api/files/{bad_sha}/pdf"))).header(header::ACCEPT, "text/html").send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let t = r.text().await.unwrap();
+    assert!(t.contains("зламаний документ") && t.contains("?download=1"), "{t}");
+    assert!(!t.contains("<script>x"), "ім'я файлу екрановано");
+    let r = c.get(s.url(&format!("/api/files/{bad_sha}/pdf"))).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(r.text().await.unwrap().contains("зламаний документ"));
+    assert_eq!(c.post(s.url(&format!("/api/files/{bad_sha}/pdf"))).send().await.unwrap().status(), StatusCode::FORBIDDEN, "без X-CT");
+    let (st, m) = s.post(&c, &format!("/api/files/{bad_sha}/pdf"), json!({})).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(m["pdf_status"] == "queued" || m["pdf_status"] == "processing");
+    wait_pdf(&s, &c, &bad_sha, "failed").await;
+
+    // PDF-файл відкривається сам собою
+    let pdf = b"%PDF-1.4 scan".to_vec();
+    let psha = util::sha256_hex(&pdf);
+    put(pdf, "скан.pdf").await.unwrap();
+    let r = c.get(s.url(&format!("/api/files/{psha}/pdf"))).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert!(r.headers()[header::CONTENT_DISPOSITION].to_str().unwrap().starts_with("inline"));
+    assert_eq!(std::fs::read_dir(s.st.cfg.data.join("tmp")).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with("pdf-")).count(), 0, "тимчасові теки прибрано");
+}
+
+#[tokio::test]
+async fn pdf_waiting_page_and_restart() {
+    // без робітника: файл чекає, вкладка показує сторінку, що оновлюється сама
+    let s = start().await;
+    let c = s.login("doc", "doctor-pass-1").await;
+    let body = fake_docx(1000);
+    let sha = util::sha256_hex(&body);
+    c.put(s.url(&format!("/api/files/{sha}?name=a.docx"))).header("x-ct", "1").body(body).send().await.unwrap();
+    let r = c.get(s.url(&format!("/api/files/{sha}/pdf"))).header(header::ACCEPT, "text/html,*/*").send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::ACCEPTED);
+    let t = r.text().await.unwrap();
+    assert!(t.contains("http-equiv=\"refresh\"") && t.contains("Готую PDF"), "{t}");
+    let (st, j) = s.get(&c, &format!("/api/files/{sha}/pdf")).await;
+    assert_eq!(st, StatusCode::ACCEPTED);
+    assert_eq!(j["status"], "queued");
+    // «завислий» після перезапуску повертається в чергу
+    sqlx::query("UPDATE files SET pdf_status = 'processing'").execute(&s.st.db.write).await.unwrap();
+    ct_server::pdf::reset_stuck(&s.st).await.unwrap();
+    assert_eq!(s.get(&c, &format!("/api/files/{sha}/meta")).await.1["pdf_status"], "queued");
+}
+
+/// Справжній LibreOffice, якщо встановлений (на Pi і в CI з LibreOffice). Документ — синтетичний.
+#[tokio::test]
+async fn real_libreoffice_if_installed() {
+    let Ok(docx) = std::env::var("CT_TEST_DOCX") else {
+        eprintln!("пропущено: задайте CT_TEST_DOCX=<синтетичний.docx>");
+        return;
+    };
+    let s = start_pdf("soffice").await;
+    let c = s.login("doc", "doctor-pass-1").await;
+    let body = std::fs::read(docx).unwrap();
+    let sha = util::sha256_hex(&body);
+    c.put(s.url(&format!("/api/files/{sha}?name=test.docx"))).header("x-ct", "1").body(body).send().await.unwrap();
+    for _ in 0..1200 {
+        let (_, m) = s.get(&c, &format!("/api/files/{sha}/meta")).await;
+        if m["pdf_status"] == "ready" {
+            let r = c.get(s.url(&format!("/api/files/{sha}/pdf"))).send().await.unwrap();
+            assert!(r.bytes().await.unwrap().starts_with(b"%PDF-"));
+            return;
+        }
+        assert_ne!(m["pdf_status"], "failed", "{m}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("LibreOffice не встиг");
 }

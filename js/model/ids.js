@@ -67,6 +67,30 @@
     return res;
   };
 
+  /* Однакові ID у різних досліджень (різні uid) — так буває, коли на двох комп'ютерах до «Зберегти» внесли різні
+     дослідження з тим самим номером. Нічого не перезаписуємо: ID лишає запис із найменшим uid (старі записи
+     'id:…' завжди раніше нових 'u-…'), інші отримують «<ID>-дубль» («-дубль2»…) і позначку idClash для лікаря.
+     Правило однакове на всіх комп'ютерах — тож після обміну змінами всі приходять до того самого результату.
+     Змінює записи; повертає перейменовані [{ study, was }]. */
+  M.resolveIdClashes = function (list) {
+    var byId = {}, taken = {}, out = [];
+    list.forEach(function (s) { if (!s || s.id == null) return; taken[s.id] = 1; (byId[s.id] || (byId[s.id] = [])).push(s); });
+    Object.keys(byId).forEach(function (id) {
+      var g = byId[id];
+      if (g.length < 2) return;
+      g.sort(function (a, b) { return String(a.uid) < String(b.uid) ? -1 : String(a.uid) > String(b.uid) ? 1 : 0; });
+      g.slice(1).forEach(function (s, i) {
+        var n = i + 1, cand;
+        do { cand = id + '-дубль' + (n > 1 ? n : ''); n++; } while (taken[cand]);
+        taken[cand] = 1;
+        s.idClash = { was: id, at: new Date().toISOString() };
+        s.id = cand;
+        out.push({ study: s, was: id });
+      });
+    });
+    return out;
+  };
+
   /* Порядковий № (замість ID для Gemini). Номер не змінюється й не повторюється. Без номера — за датою, потім за ID;
      якщо два комп'ютери дали той самий номер — старіше лишає, інше отримує наступний вільний.
      list — активні дослідження; max — найбільший уже виданий номер. Змінює записи; повертає { changed, max }. */

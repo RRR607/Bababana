@@ -124,3 +124,16 @@ window.openContrastPicker = function() {
     }
   });
 };
+
+/* Поля-вибирачі (порода, ділянка, контраст, діагнози): клік, Enter або пробіл відкривають список.
+   Обробник тут, а не в атрибутах onclick у розмітці — щоб сторінка працювала із суворою CSP (без вбудованих скриптів). */
+document.addEventListener('click', function(e) {
+  var el = e.target.closest && e.target.closest('[data-pick]');
+  if (el && typeof window[el.dataset.pick] === 'function') window[el.dataset.pick]();
+});
+document.addEventListener('keydown', function(e) {
+  var el = e.target.closest && e.target.closest('[data-pick]');
+  if (!el || (e.key !== 'Enter' && e.key !== ' ')) return;
+  e.preventDefault();
+  if (typeof window[el.dataset.pick] === 'function') window[el.dataset.pick]();
+});

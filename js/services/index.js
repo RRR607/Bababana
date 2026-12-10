@@ -8,7 +8,7 @@
               save()                синхронізувати зараз
               unsaved()             скільки змін ще не збережено
               account()             { email } — хто увійшов (або null)
-     files:   store(id, blob)       зберегти файл протоколу → метадані для study.protocolFile
+     files:   store(uid, blob)      зберегти файл протоколу дослідження (за його uid) → метадані для study.protocolFile
               download(study)       → { blob, name } — оригінал (Google Документ — як DOCX)
               toPdf(study, blob?)   → Blob PDF
      auth:    signIn()              увійти (може відкрити вікно входу)

@@ -8,6 +8,14 @@ BIN=${1:-./ct-server}
 [ -f "$BIN" ] || { echo "Не знайдено $BIN — покладіть файл ct-server поруч зі скриптом"; exit 1; }
 [ "$(uname -m)" = "aarch64" ] || echo "Увага: система $(uname -m), а збірка для aarch64 (Raspberry Pi 5)"
 
+# LibreOffice (без графічної частини) для перетворення протоколів DOCX → PDF і шрифти, метрично сумісні з Word
+if ! command -v soffice >/dev/null 2>&1; then
+  echo "Встановлюю LibreOffice для PDF (кілька хвилин)…"
+  apt-get update -qq
+  apt-get install -y -qq --no-install-recommends libreoffice-writer-nogui \
+    fonts-liberation2 fonts-crosextra-carlito fonts-crosextra-caladea fonts-dejavu-core >/dev/null
+fi
+
 id ct >/dev/null 2>&1 || useradd --system --home-dir /var/lib/ct-server --shell /usr/sbin/nologin ct
 install -d -o ct -g ct -m 750 /var/lib/ct-server /var/lib/ct-server/backups
 
@@ -43,6 +51,12 @@ until curl -fsS http://127.0.0.1:8080/healthz >/dev/null 2>&1; do
   sleep 1
 done
 echo "Готово: $(/usr/local/bin/ct-server --version) працює."
+if command -v tailscale >/dev/null 2>&1; then
+  tailscale serve status 2>/dev/null | grep -q 8080 || echo "Увімкніть доступ для пристроїв Tailscale:  sudo tailscale serve --bg 8080"
+  if tailscale funnel status 2>/dev/null | grep -qi "funnel on"; then echo "УВАГА: увімкнено Tailscale Funnel (доступ з інтернету). Сервер усе одно відхиляє такі запити; вимкнути: sudo tailscale funnel reset"; fi
+else
+  echo "Tailscale не встановлено: curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up && sudo tailscale serve --bg 8080"
+fi
 if [ "$(sudo -u ct CT_DATA=/var/lib/ct-server /usr/local/bin/ct-server user list | wc -l)" -eq 0 ]; then
   echo "Створіть адміна:  sudo -u ct CT_DATA=/var/lib/ct-server ct-server user add <логін> --name \"Ім'я\" --role admin"
 fi

@@ -26,6 +26,15 @@ enum Cmd {
         /// Лише для перевірки по http без HTTPS
         #[arg(long)]
         insecure_cookie: bool,
+        /// Пускати й не з мережі Tailscale (Funnel тощо). Типово вимкнено: доступ лише з пристроїв у Tailscale.
+        #[arg(long, env = "CT_ALLOW_PUBLIC")]
+        allow_public: bool,
+        /// Лише ці облікові записи Tailscale, через кому: a@gmail.com,b@gmail.com
+        #[arg(long, env = "CT_ALLOW_TS_USERS", value_delimiter = ',')]
+        allow_ts_users: Vec<String>,
+        /// LibreOffice для перетворення протоколів DOCX на PDF. Порожньо — вимкнути.
+        #[arg(long, env = "CT_SOFFICE", default_value = "soffice")]
+        soffice: String,
     },
     /// Користувачі
     #[command(subcommand)]
@@ -64,8 +73,8 @@ fn ask_password() -> anyhow::Result<String> {
     Ok(a)
 }
 
-async fn state(data: PathBuf, insecure_cookie: bool) -> anyhow::Result<app::AppState> {
-    app::AppState::new(app::Config { data, insecure_cookie }).await
+async fn state(cfg: app::Config) -> anyhow::Result<app::AppState> {
+    app::AppState::new(cfg).await
 }
 
 /// Для команд, яким потрібна лише база (без вбудованого сайту) — швидший старт.
@@ -78,9 +87,18 @@ async fn db_only(data: &std::path::Path) -> anyhow::Result<db::Db> {
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).with_target(false).init();
     let cli = Cli::parse();
-    match cli.cmd.unwrap_or(Cmd::Serve { listen: "127.0.0.1:8080".parse()?, insecure_cookie: false }) {
-        Cmd::Serve { listen, insecure_cookie } => {
-            let st = state(cli.data, insecure_cookie).await?;
+    let default = Cmd::Serve { listen: "127.0.0.1:8080".parse()?, insecure_cookie: false, allow_public: false, allow_ts_users: vec![], soffice: "soffice".into() };
+    match cli.cmd.unwrap_or(default) {
+        Cmd::Serve { listen, insecure_cookie, allow_public, allow_ts_users, soffice } => {
+            let allow_ts_users: Vec<String> = allow_ts_users.iter().map(|u| u.trim().to_lowercase()).filter(|u| !u.is_empty()).collect();
+            if allow_public {
+                tracing::warn!("увімкнено доступ не лише з мережі Tailscale (--allow-public)");
+            } else {
+                tracing::info!("доступ лише з мережі Tailscale{}", if allow_ts_users.is_empty() { String::new() } else { format!(" для: {}", allow_ts_users.join(", ")) });
+            }
+            let soffice = Some(soffice.trim().to_string()).filter(|s| !s.is_empty());
+            let st = state(app::Config { data: cli.data, insecure_cookie, allow_public, allow_ts_users, soffice }).await?;
+            ct_server::pdf::spawn_worker(st.clone());
             let users: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users").fetch_one(&st.db.read).await?;
             if users == 0 {
                 tracing::warn!("користувачів ще немає — створіть адміна: ct-server user add <логін> --name \"Ім'я\" --role admin");
@@ -129,7 +147,7 @@ async fn main() -> anyhow::Result<()> {
             }
         }
         Cmd::Status => {
-            let st = state(cli.data, false).await?;
+            let st = state(app::Config { data: cli.data, ..Default::default() }).await?;
             let s = app::status_of(&st).await?;
             println!("{}", serde_json::to_string_pretty(&s)?);
         }
