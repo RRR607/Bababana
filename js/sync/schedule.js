@@ -20,11 +20,7 @@
     if (added.length) await CT_.G.write(tok, ss, "'" + TAB + "'!A1:C1", [HEADERS]);
     tabReady = ss;
   }
-  function stamp(iso) {
-    var d = new Date(iso || Date.now()); if (isNaN(d)) return String(iso || '');
-    var p = function (n) { return (n < 10 ? '0' : '') + n; };
-    return p(d.getDate()) + '.' + p(d.getMonth() + 1) + '.' + d.getFullYear() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
-  }
+  function stamp(iso) { return window.uaDateTime(iso ? iso : new Date()) || String(iso || ''); }
   async function readRemote(tok, ss) {
     var rows = await CT_.G.rows(tok, ss, TAB, 2, 1000, 'C');
     return rows.filter(function (r) { return r[1] && String(r[1]).trim(); })

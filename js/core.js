@@ -8,11 +8,10 @@ var searchQuery = '', filterSpecies = '', filterBreed = '', filterAge = '', filt
 var bodyPartsBuffer = [];
 var selectedDiagnoses = new Set();
 
-var DEFAULT_PASSWORD = '2508';
-var PASSWORD_KEY = 'vetCTJournalPassword';
+var PASSWORD_KEY = CT_KEYS.password;
 var NO_CONTRAST = 'Без контрастування';
 var CONTRAST_TYPES = ["Внутрішньовенно","Орального","Фістулографія","Сіалографія","Ретроградна цистографія","Дакріоцистографія","Мієлографія","Лімфографія","Інше"];
-var CUSTOM_KEY = 'vetCTJournalCustomOptions';
+var CUSTOM_KEY = CT_KEYS.dicts;
 /* Перейменування в довідниках (стара → нова). Статистика, фільтри й огляди рахують за актуальною назвою,
    навіть якщо в старих дослідженнях лишилась стара. Ланцюжки (А→Б→В) розгортаються. */
 var canonCache = { v: '', bodyPart: {}, diagnosis: {} };
@@ -26,69 +25,41 @@ function canonName(kind, name) {
 }
 function canonBodyPart(n) { return canonName('bodyPart', n); }
 function canonDx(n) { return canonName('diagnosis', n); }
-var STUDY_DRAFT_KEY = 'vetCTJournalStudyDraft';
-var DX_DRAFT_KEY = 'vetCTJournalDraftDiagnoses';
+var STUDY_DRAFT_KEY = CT_KEYS.draftStudy;
+var DX_DRAFT_KEY = CT_KEYS.draftDx;
 
-function getPassword() { return localStorage.getItem(PASSWORD_KEY) || DEFAULT_PASSWORD; }
-function setPassword(p) { localStorage.setItem(PASSWORD_KEY, p); }
-
-/* Вікна підтвердження всередині сторінки (однаково працюють у Windows, macOS і браузері). */
-function uiDialog(o) {
-  return new Promise(function(resolve) {
-    var ov = document.createElement('div');
-    ov.className = 'dx-overlay ui-dialog';
-    var fields = (o.fields || []).map(function(f, i) {
-      if (f.type === 'checkbox') return '<label class="field field-check"><input type="checkbox" data-i="' + i + '"' + (f.checked ? ' checked' : '') + '> <span>' + escapeHtml(f.label) + '</span></label>';
-      return '<label class="field"><span>' + escapeHtml(f.label) + '</span><input type="' + (f.type || 'text') + '" data-i="' + i + '" autocomplete="off"></label>';
-    }).join('');
-    ov.innerHTML = '<div class="dx-modal" role="dialog" aria-modal="true">' +
-      '<div class="dx-head"><h3></h3></div>' +
-      '<div class="ui-body"><p class="ui-msg"></p>' + fields + (o.hint ? '<p class="ui-hint"></p>' : '') + '<p class="ui-err" hidden></p></div>' +
-      '<div class="ms-footer"><span></span><span>' +
-      (o.cancelText === null ? '' : '<button type="button" class="ui-cancel">' + escapeHtml(o.cancelText || 'Скасувати') + '</button>') +
-      '<button type="button" class="ui-ok ' + (o.danger ? 'danger' : '') + '">' + escapeHtml(o.okText || 'OK') + '</button></span></div></div>';
-    ov.querySelector('h3').textContent = o.title || 'Журнал КТ';
-    ov.querySelector('.ui-msg').textContent = o.message || '';
-    if (o.hint) ov.querySelector('.ui-hint').textContent = o.hint;
-    var okBtn = ov.querySelector('.ui-ok');
-    if (!o.danger) { okBtn.style.background = 'var(--accent)'; okBtn.style.borderColor = 'var(--accent)'; okBtn.style.color = '#fff'; }
-    document.body.appendChild(ov);
-    var inputs = ov.querySelectorAll('input');
-    function values() { return Array.prototype.map.call(inputs, function(x) { return x.type === 'checkbox' ? x.checked : x.value; }); }
-    function done(ok) {
-      if (ok && o.validate) {
-        var err = o.validate(values());
-        if (err) { var e = ov.querySelector('.ui-err'); e.textContent = err; e.hidden = false; return; }
-      }
-      document.removeEventListener('keydown', onKey, true);
-      if (ov.parentNode) ov.parentNode.removeChild(ov);
-      resolve({ ok: ok, values: values() });
-    }
-    function onKey(e) {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(o.cancelText === null); }
-      else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); done(true); }
-    }
-    document.addEventListener('keydown', onKey, true);
-    okBtn.addEventListener('click', function() { done(true); });
-    var c = ov.querySelector('.ui-cancel'); if (c) c.addEventListener('click', function() { done(false); });
-    (inputs[0] || okBtn).focus();
-  });
+/* ── Пароль на видалення ──
+   Зберігається не сам пароль, а його хеш із «сіллю» ({h, s, at} у CT_KEYS.password) — у коді й браузері
+   відкритого пароля немає. Однаковий на всіх комп'ютерах: синхронізується через аркуш «Налаштування»
+   (js/sync/settings.js). Поки пароль не змінювали — діє стандартний (його хеш нижче).
+   Це захист від випадкового видалення, а не шифрування даних. */
+var DEFAULT_PASSWORD_HASH = '45bac195adbfd33baa5819506146dc5618ae28e858b0e41280176134967e7b70';   // sha256('ct-journal|' + стандартний)
+function passwordRecord() {
+  var raw = CTSettings.get('password');
+  if (!raw) return null;
+  try { var r = JSON.parse(raw); if (r && r.h && r.s) return r; } catch (e) {}
+  // старий формат — пароль відкритим текстом: одразу переводимо в хеш
+  var rec = makePasswordRecord(raw, '1970-01-01T00:00:00.000Z');
+  CTSettings.setJson('password', rec);
+  return rec;
 }
-function uiAlert(message, title) { return uiDialog({ title: title || 'Журнал КТ', message: String(message), cancelText: null }); }
-function uiConfirm(message, okText, danger, title) {
-  return uiDialog({ title: title || 'Підтвердження', message: message, okText: okText || 'OK', danger: !!danger }).then(function(r) { return r.ok; });
+function makePasswordRecord(p, at) {
+  var salt = Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(12)), function(x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+  return { h: sha256(salt + '|' + p), s: salt, at: at || new Date().toISOString() };
 }
-/* Коротке повідомлення про успіх (не блокує роботу). */
-function notify(message) {
-  if (typeof window.ctToast === 'function') window.ctToast(message, 'ok'); else uiAlert(message);
+function checkPassword(p) {
+  var r = passwordRecord();
+  return r ? sha256(r.s + '|' + p) === r.h : sha256('ct-journal|' + p) === DEFAULT_PASSWORD_HASH;
 }
-function passwordHint() {
-  return localStorage.getItem(PASSWORD_KEY) ? '' : 'Якщо пароль ще не змінювали, він: ' + DEFAULT_PASSWORD + '. Змінити — кнопка «Змінити пароль» угорі.';
+function setPassword(p) {
+  CTSettings.setJson('password', makePasswordRecord(p));
+  if (window.CTSyncSettings) CTSyncSettings.touch('password');
 }
+function passwordHint() { return ''; }
 async function requirePassword(a) {
   var r = await uiDialog({ title: 'Потрібен пароль', message: 'Введіть пароль для дії: ' + a + '.', fields: [{ label: 'Пароль', type: 'password' }],
-    okText: 'Підтвердити', hint: passwordHint(),
-    validate: function(v) { return v[0] === getPassword() ? '' : 'Невірний пароль.'; } });
+    okText: 'Підтвердити',
+    validate: function(v) { return checkPassword(v[0]) ? '' : 'Невірний пароль.'; } });
   return r.ok;
 }
 
@@ -96,6 +67,19 @@ function getCustomOptions() {
   try { return Object.assign({ breed: [], bodyPart: [], contrast: [], diagnosis: [], diagnosisHidden: [], bodyPartHidden: [], bodyPartRename: {}, diagnosisRename: {} }, JSON.parse(localStorage.getItem(CUSTOM_KEY) || '{}')); }
   catch (e) { return { breed: [], bodyPart: [], contrast: [], diagnosis: [] }; }
 }
+/* Журнал перейменувань: усі, що вели до старої назви, тепер ведуть до нової; повернення до вихідної — скасування. */
+function renameInMap(ren, oldName, newName) {
+  Object.keys(ren).forEach(function(k) { if (ren[k] === oldName) ren[k] = newName; });
+  ren[oldName] = newName;
+  delete ren[newName];
+  Object.keys(ren).forEach(function(k) { if (ren[k] === k) delete ren[k]; });
+}
+function dictChanged() {
+  if (window.CTDicts) CTDicts.touch();
+  dataChanged();   // пошук і фільтри — за новими назвами
+  if (typeof renderStats === 'function') renderStats();
+}
+function saveCustomOptions(all) { try { localStorage.setItem(CUSTOM_KEY, JSON.stringify(all)); } catch (e) {} dictChanged(); }
 function withCustom(kind, base) {
   return base.concat((getCustomOptions()[kind] || []).filter(function(x) { return base.indexOf(x) === -1; }));
 }
@@ -239,7 +223,7 @@ function seqOrder(a, b) {
 function maxStudySeq() {
   var m = 0;
   studies.concat(trash).forEach(function(s) { var n = +s.seq; if (n > m) m = n; });
-  return Math.max(m, +(localStorage.getItem('ctjournal_seq_max') || 0) || 0);
+  return Math.max(m, +(localStorage.getItem(CT_KEYS.seqMax) || 0) || 0);
 }
 function ensureStudySeq() {
   var changed = false, byNum = {}, need = [];
@@ -251,7 +235,7 @@ function ensureStudySeq() {
   });
   var next = maxStudySeq();
   need.forEach(function(s) { s.seq = ++next; changed = true; });
-  try { if (next > +(localStorage.getItem('ctjournal_seq_max') || 0)) localStorage.setItem('ctjournal_seq_max', String(next)); } catch (e) {}
+  try { if (next > +(localStorage.getItem(CT_KEYS.seqMax) || 0)) localStorage.setItem(CT_KEYS.seqMax, String(next)); } catch (e) {}
   return changed;
 }
 window.ensureStudySeq = ensureStudySeq;
@@ -300,7 +284,7 @@ function populateBreedFilter() {
   }).join('');
   if (cur && list.indexOf(cur) !== -1) sel.value = cur;
 }
-var SORT_KEY = 'vetCTJournalSort';
+var SORT_KEY = CT_KEYS.sort;
 var studySort = (function() { try { return JSON.parse(localStorage.getItem(SORT_KEY)) || { key: '', dir: 1 }; } catch (e) { return { key: '', dir: 1 }; } })();
 function toggleStudySort(key) {
   if (studySort.key !== key) studySort = { key: key, dir: key === 'date' ? -1 : 1 };
@@ -431,7 +415,7 @@ function dateGap(from, to) {
    префіксом (і в кошику теж) беремо 10 найближчих за номером; номери між ними, яких немає в журналі, — можливі
    пропуски. Якщо таких понад 10 — нумерація, мабуть, не суцільна, і нічого не показуємо. Якщо найближчий
    номер далі, ніж за 50, — можлива помилка в ID. Номери, про які сказали «не нагадувати», — в localStorage. */
-var IDGAP_IGNORE_KEY = 'ctjournal_idgap_ignore';
+var IDGAP_IGNORE_KEY = CT_KEYS.idgapIgnore;
 var lastIdGap = null;
 function idParts(id) { var m = /^(.*?)(\d+)$/.exec(String(id || '').trim()); return m ? { pre: m[1], n: parseInt(m[2], 10), w: m[2].length } : null; }
 function idGapIgnored() { try { return JSON.parse(localStorage.getItem(IDGAP_IGNORE_KEY) || '[]') || []; } catch (e) { return []; } }
@@ -504,18 +488,14 @@ function unignoreIdGaps(ids) {
   try { localStorage.setItem(IDGAP_IGNORE_KEY, JSON.stringify(cur)); } catch (e) {}
 }
 
-/* Дата для показу: «2026-11-27» → «27.11.2026» (зберігається як і раніше — РРРР-ММ-ДД). */
-function uaDate(d) {
-  var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || ''));
-  return m ? m[3] + '.' + m[2] + '.' + m[1] : String(d || '');
-}
+/* uaDate, uaDateTime, localDay… — у js/util.js. */
 
 /* ── ⚙ Колонки таблиці досліджень ─────────────────────────────────────────
    Які колонки показувати — запам'ятовується в цьому браузері. ID завжди видно. */
 var TABLE_COLS = [['date', 'Дата'], ['name', 'Кличка'], ['species', 'Вид'], ['breed', 'Порода'], ['age', 'Вік'], ['weight', 'Вага, кг'],
                   ['sex', 'Стать'], ['owner', 'Власник'], ['doctor', 'Лікар'], ['parts', 'Ділянки тіла'], ['contrast', 'Контраст'],
                   ['dx', 'Діагнози'], ['actions', 'Дії (Редагувати / Видалити)']];
-var COLS_KEY = 'ctjournal_cols';
+var COLS_KEY = CT_KEYS.cols;
 var COLS_DEFAULT_HIDDEN = ['sex', 'doctor'];
 function hiddenCols() {
   try { var v = JSON.parse(localStorage.getItem(COLS_KEY) || 'null'); if (Array.isArray(v)) return v; } catch (e) {}

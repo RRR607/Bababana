@@ -6,7 +6,7 @@
    Якщо зв'язку немає — дослідження стає в чергу й надсилається, щойно з'явиться інтернет. */
 'use strict';
 
-var TG_KEY = 'ctTelegram', TG_QUEUE_KEY = 'ctTelegramQueue';
+var TG_KEY = CT_KEYS.telegram, TG_QUEUE_KEY = CT_KEYS.telegramQueue;
 var TG_BASE = window.CT_TG_BASE || 'https://api.telegram.org';
 function tgCfg() {
   try { return Object.assign({ token: '', chatId: '', chatTitle: '', auto: true }, JSON.parse(localStorage.getItem(TG_KEY) || '{}')); }
@@ -74,7 +74,7 @@ async function tgSendStudy(st, file, opts) {
 }
 /* Скільки разів протокол надіслано в Telegram (старі записи без лічильника — 1). */
 function tgCount(st) { return st && st.tgSent ? (+st.tgSent.n || 1) : 0; }
-function tgTimes(n) { return n + ' ' + (n % 10 === 1 && n % 100 !== 11 ? 'раз' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'рази' : 'разів'); }
+function tgTimes(n) { return pluralN(n, 'раз', 'рази', 'разів'); }
 /* Автоматично після прикріплення файлу. Помилка зв'язку → у чергу; інша помилка → повідомлення. */
 /* Немає входу в Google, а PDF потрібен: повідомлення з кнопкою «🔑 Увійти в Google».
    Повертає true, якщо вхід виконано (тоді можна одразу повторити дію). */
@@ -178,9 +178,8 @@ async function tgSendCurrent() {
 /* ── Налаштування ── */
 function openTelegramSettings() {
   var c = tgCfg();
-  var ov = document.createElement('div');
-  ov.className = 'dx-overlay ui-dialog tg-dialog';
-  ov.innerHTML = '<div class="dx-modal" role="dialog" aria-modal="true"><div class="dx-head"><h3>📨 Telegram</h3></div><div class="ui-body">' +
+  var m = uiModal({ title: '📨 Telegram', cls: 'tg-dialog', backdrop: false,
+    body: 
     '<p class="ui-msg">Після натискання «Додати дослідження» з прикріпленим протоколом сайт запитує, чи надіслати протокол <b>у форматі PDF</b> в один заданий чат Telegram (DOCX перетворюється на PDF через ваш Google Диск, тож потрібен вхід у Google). Файли, прикріплені чи замінені пізніше в деталях, автоматично не надсилаються — для них є кнопка «📨 Надіслати в Telegram» у деталях.</p>' +
     '<ol class="tg-steps"><li>У Telegram відкрийте <b>@BotFather</b> → <code>/newbot</code> → скопіюйте ключ (токен) бота.</li>' +
     '<li>Додайте бота в потрібний чат і надішліть там <code>/start</code> (у групах бот бачить лише команди) — або напишіть боту в особисті.</li>' +
@@ -191,11 +190,11 @@ function openTelegramSettings() {
     '<div id="tgMsg" class="ui-hint"></div><div id="tgChats" class="tg-chats"></div>' +
     '<label class="tg-check"><input type="checkbox" id="tgAuto"' + (c.auto ? ' checked' : '') + '> Після «Додати дослідження» питати, чи надіслати протокол</label>' +
     '<p class="ui-hint">Ключ і чат зберігаються лише в цьому браузері. На іншому комп\'ютері введіть їх так само — тоді й звідти протоколи надсилатимуться.</p>' +
-    '</div>' +
-    '<div class="ms-footer" style="gap:8px;justify-content:flex-end">' + (c.token ? '<button type="button" id="tgDel" class="danger" style="margin-right:auto">Вимкнути</button>' : '') +
-    '<button type="button" id="tgTest">✉️ Надіслати тест</button><button type="button" class="ui-cancel">Скасувати</button>' +
-    '<button type="button" class="ui-ok" id="tgSave" style="background:var(--accent);border-color:var(--accent);color:#fff">Зберегти</button></div></div>';
-  document.body.appendChild(ov);
+    '',
+    footer: (c.token ? '<button type="button" id="tgDel" class="danger push-left">Вимкнути</button>' : '<span></span>') +
+      '<span class="btn-row"><button type="button" id="tgTest">✉️ Надіслати тест</button><button type="button" class="ui-cancel">Скасувати</button>' +
+      '<button type="button" class="ui-ok" id="tgSave">Зберегти</button></span>' });
+  var ov = m.root;
   var $ = function(id) { return ov.querySelector('#' + id); };
   var msg = function(t, bad) { $('tgMsg').innerHTML = t; $('tgMsg').className = bad ? 'ui-err' : 'ui-hint'; };
   var read = function() {
@@ -203,8 +202,7 @@ function openTelegramSettings() {
     return { token: $('tgToken').value.trim(), chatId: $('tgChat').value, chatTitle: $('tgChat').dataset.title || (c.chatId === $('tgChat').value.trim() ? c.chatTitle : ''),
              auto: $('tgAuto').checked };
   };
-  var close = function() { if (ov.parentNode) ov.parentNode.removeChild(ov); };
-  ov.querySelector('.ui-cancel').onclick = close;
+  var close = function() { m.close(); };
   $('tgFind').onclick = async function() {
     var tok = $('tgToken').value.trim();
     if (!tok) { msg('Спершу вставте ключ бота.', true); return; }

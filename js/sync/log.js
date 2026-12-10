@@ -137,7 +137,7 @@
     var ua = navigator.userAgent;
     var os = /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : 'Linux';
     var br = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'браузер';
-    return localStorage.getItem('ctDeviceName') || (os + ' · ' + br);
+    return localStorage.getItem(window.CT_KEYS.device) || (os + ' · ' + br);
   }
 
   async function push(tok) {

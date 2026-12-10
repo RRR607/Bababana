@@ -104,26 +104,21 @@ function promptHistoryHtml() {
 function openPromptTest() {
   if (!geminiReady()) { openGeminiSettings(); return; }
   var all = promptTestCandidates();
-  var ov = document.createElement('div');
-  ov.className = 'dx-overlay ui-dialog pt-dialog';
-  ov.innerHTML = '<div class="dx-modal" role="dialog" aria-modal="true"><div class="dx-head"><h3>🧪 Тест промту Gemini</h3></div><div class="ui-body">' +
-    '<p class="ui-msg">Висновки останніх досліджень заново надсилаються в Gemini з поточним промтом (минаючи кеш), а відповідь порівнюється з діагнозами, які зберіг лікар. Дані в журналі й кеші не змінюються.</p>' +
-    (all.length
-      ? '<label class="field"><span>Скільки досліджень перевірити (є ' + all.length + ')</span><input type="number" id="ptN" min="1" max="' + Math.min(20, all.length) + '" value="' + Math.min(5, all.length) + '"></label>' +
-        '<p class="ui-hint">Кожне дослідження — один запит до Gemini з денного ліміту.</p>'
-      : '<p class="ui-err">Немає досліджень із протоколом DOCX і збереженими діагнозами — тестувати нема на чому.</p>') +
-    '<div id="ptSummary" class="pt-summary" hidden></div><div id="ptOut" class="pt-out"></div>' +
-    '<details class="pt-hist-box" open><summary>📈 Історія тестів</summary><div id="ptHist">' + promptHistoryHtml() + '</div></details></div>' +
-    '<div class="ms-footer" style="gap:8px;justify-content:flex-end">' +
-    (all.length ? '<button type="button" id="ptSave" disabled title="Звіт у файлі .md — без кличок, власників і ID">💾 Зберегти звіт</button>' : '') +
-    '<button type="button" class="ui-cancel">Закрити</button>' +
-    (all.length ? '<button type="button" class="ui-ok" id="ptRun" style="background:var(--accent);border-color:var(--accent);color:#fff">Запустити</button>' : '') + '</div></div>';
-  document.body.appendChild(ov);
-  var $ = function(id) { return ov.querySelector('#' + id); };
   var stop = false, running = false;
-  var close = function() { stop = true; if (ov.parentNode) ov.parentNode.removeChild(ov); };
-  ov.querySelector('.ui-cancel').onclick = close;
-  ov.addEventListener('click', function(e) { if (e.target === ov && !running) close(); });
+  var m = uiModal({ title: '🧪 Тест промту Gemini', cls: 'pt-dialog', backdrop: false,
+    body: '<p class="ui-msg">Висновки останніх досліджень заново надсилаються в Gemini з поточним промтом (минаючи кеш), а відповідь порівнюється з діагнозами, які зберіг лікар. Дані в журналі й кеші не змінюються.</p>' +
+      (all.length
+        ? '<label class="field"><span>Скільки досліджень перевірити (є ' + all.length + ')</span><input type="number" id="ptN" min="1" max="' + Math.min(20, all.length) + '" value="' + Math.min(5, all.length) + '"></label>' +
+          '<p class="ui-hint">Кожне дослідження — один запит до Gemini з денного ліміту.</p>'
+        : '<p class="ui-err">Немає досліджень із протоколом і збереженими діагнозами — тестувати нема на чому.</p>') +
+      '<div id="ptSummary" class="pt-summary" hidden></div><div id="ptOut" class="pt-out"></div>' +
+      '<details class="pt-hist-box" open><summary>📈 Історія тестів</summary><div id="ptHist">' + promptHistoryHtml() + '</div></details>',
+    footer: '<span></span><span class="btn-row">' + (all.length ? '<button type="button" id="ptSave" disabled title="Звіт у файлі .md — без кличок, власників і ID">💾 Зберегти звіт</button>' : '') +
+      '<button type="button" class="ui-cancel">Закрити</button>' +
+      (all.length ? '<button type="button" class="ui-ok" id="ptRun">Запустити</button>' : '') + '</span>',
+    onClose: function() { stop = true; } });
+  var ov = m.root;
+  var $ = function(id) { return ov.querySelector('#' + id); };
   if (!all.length) return;
   var report = null;
   $('ptSave').onclick = function() {

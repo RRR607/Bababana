@@ -17,7 +17,7 @@ function addPathologiesToStudy(st, items, model, key) {
 }
 function aiBannerHtml() {
   if (!pendingAi) return '';
-  var h = '<div style="flex-basis:100%">';
+  var h = '<div class="full-row">';
   if (pendingAi.status === 'loading') h += '<span class="ai-status">✨ ' + escapeHtml(pendingAi.note || 'Gemini аналізує висновок…') + '</span>';
   else if (pendingAi.status === 'skip') h += '<span class="ai-status">✨ У протоколі немає розділу «Висновок» — у Gemini нічого не надсилалось, діагнози додайте вручну.</span>';
   else if (pendingAi.status === 'error') h += '<span class="ai-status err">✨ Gemini: ' + escapeHtml(pendingAi.error) + '</span> <button type="button" class="small" id="aiRetry">Повторити</button>';
@@ -186,10 +186,9 @@ async function reanalyzeProtocol() {
 function reviewAiDiagnoses(items, sid, text, existing, meta, r) {
   var cached = r && r.cached;
   return new Promise(function(resolve) {
-    var ov = document.createElement('div');
-    ov.className = 'dx-overlay ui-dialog';
-    ov.innerHTML = '<div class="dx-modal" role="dialog" aria-modal="true"><div class="dx-head"><h3>✨ Діагнози з заключення · ' + escapeHtml(sid) + '</h3></div>' +
-      '<div class="ui-body"><p class="ui-msg" style="margin-bottom:8px">' + (cached
+    var result = null;
+    var m = uiModal({ title: '✨ Діагнози з заключення · ' + sid, backdrop: false,
+      body: '<p class="ui-msg">' + (cached
         ? '♻️ З кешу протоколів (' + escapeHtml(cacheSourceText(cached)) + ') — без запиту до Gemini. Зніміть позначки з зайвого:'
         : 'Gemini (' + escapeHtml((r && r.model) || geminiLastModel || '') + ') знайшов у протоколі. Зніміть позначки з зайвого:') + '</p><div class="ai-review">' +
       items.map(function(it, i) {
@@ -197,11 +196,11 @@ function reviewAiDiagnoses(items, sid, text, existing, meta, r) {
         return '<label' + (dup ? ' class="dup"' : '') + '><input type="checkbox"' + (dup ? '' : ' checked') + ' data-i="' + i + '"><span><strong>' + escapeHtml(it.diagnosis) + '</strong>' +
           (dup ? ' <em class="dup-tag">уже є в дослідженні</em>' : '') +
           '<small>' + escapeHtml([it.location, it.notes].filter(Boolean).join(' · ') || '—') + '</small></span></label>';
-      }).join('') + '</div>' + sentDetailsHtml(text, meta, cached) + '</div>' +
-      '<div class="ms-footer"><span>' + (cached ? '<button type="button" class="ai-fresh">Запитати Gemini заново</button>' : '') + '</span><span><button type="button" class="ui-cancel">Скасувати</button><button type="button" class="ui-ok" style="background:var(--accent);border-color:var(--accent);color:#fff">Додати обрані</button></span></div></div>';
-    document.body.appendChild(ov);
-    var close = function(v) { if (ov.parentNode) ov.parentNode.removeChild(ov); resolve(v); };
-    ov.querySelector('.ui-cancel').onclick = function() { close(null); };
+      }).join('') + '</div>' + sentDetailsHtml(text, meta, cached),
+      footer: '<span>' + (cached ? '<button type="button" class="ai-fresh">Запитати Gemini заново</button>' : '') + '</span><span class="btn-row"><button type="button" class="ui-cancel">Скасувати</button><button type="button" class="ui-ok">Додати обрані</button></span>',
+      onClose: function() { resolve(result); } });
+    var ov = m.root;
+    var close = function(v) { result = v; m.close(); };
     var fresh = ov.querySelector('.ai-fresh');
     if (fresh) fresh.onclick = function() { close('fresh'); };
     ov.querySelector('.ui-ok').onclick = function() {
@@ -214,6 +213,5 @@ function reviewAiDiagnoses(items, sid, text, existing, meta, r) {
       });
       close({ chosen: chosen, kept: kept });
     };
-    ov.addEventListener('click', function(e) { if (e.target === ov) close(null); });
   });
 }

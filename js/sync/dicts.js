@@ -11,10 +11,10 @@
   var KINDS = { bodyPart: 'Ділянка тіла', diagnosis: 'Діагноз' };
   var KIND_BY_LABEL = { 'ділянка тіла': 'bodyPart', 'ділянка': 'bodyPart', 'діагноз': 'diagnosis' };
   var ST = { add: 'додана', hide: 'прибрана', none: 'активна', ren: 'перейменовано', unren: 'скасовано' };
-  var SNAP_KEY = 'ctDictSync';
+  var SNAP_KEY = window.CT_KEYS.dictSync, DICTS_KEY = window.CT_KEYS.dicts;
   var tabReady = '';
 
-  function custom() { try { return JSON.parse(localStorage.getItem('vetCTJournalCustomOptions') || '{}') || {}; } catch (e) { return {}; } }
+  function custom() { try { return JSON.parse(localStorage.getItem(DICTS_KEY) || '{}') || {}; } catch (e) { return {}; } }
   function low(s) { return String(s || '').trim().toLowerCase(); }
   function snap() { try { var s = JSON.parse(localStorage.getItem(SNAP_KEY) || '{}'); return s && s.e ? s : { e: {} }; } catch (e) { return { e: {} }; } }
   function setSnap(s) { try { localStorage.setItem(SNAP_KEY, JSON.stringify(s)); } catch (e) {} }
@@ -46,7 +46,7 @@
     });
     var after = JSON.stringify(c);
     if (after === before) return false;
-    try { localStorage.setItem('vetCTJournalCustomOptions', after); } catch (e) {}
+    try { localStorage.setItem(DICTS_KEY, after); } catch (e) {}
     return true;
   }
 

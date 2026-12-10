@@ -8,7 +8,7 @@
     var g = el('ctGoogleBtn'), s = g && g.querySelector('.am-s');
     if (s) {
       var st = window.CTSync && CTSync.state ? CTSync.state() : null, email = st && st.meta && st.meta.email;
-      var has = false; try { has = !!localStorage.getItem('ctGoogleClient'); } catch (e) {}
+      var has = false; try { has = !!localStorage.getItem(CT_KEYS.googleClient); } catch (e) {}
       s.textContent = !has ? 'не налаштовано' : (email || 'підключено');
       s.classList.toggle('ok', has);
     }

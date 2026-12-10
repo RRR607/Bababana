@@ -8,9 +8,10 @@
 
 var SCHED_DEFAULT_URL = 'https://gbal7848.github.io/schedule/schedule.enc';
 var SCHED_XLSX_URL = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+var SCHED_XLSX_SRI = '';   // SRI-хеш (необов'язково)
 var SCHED_PBKDF2_ITER = 600000;
-var SCHED_CFG_KEY = 'ctSchedule';           // {url}
-var SCHED_PASS_KEY = 'ctSchedulePass';      // пароль графіка (лише в цьому браузері)
+var SCHED_CFG_KEY = CT_KEYS.schedule;           // {url}
+var SCHED_PASS_KEY = CT_KEYS.schedulePass;      // пароль графіка (лише в цьому браузері)
 var SCHED_SITE_PASS_KEY = 'scheduleApp:pass'; // пароль, збережений сайтом графіка (той самий домен)
 var SCHED_MONTHS = ['січень', 'лютий', 'березень', 'квітень', 'травень', 'червень', 'липень', 'серпень', 'вересень', 'жовтень', 'листопад', 'грудень'];
 var SCHED_WD = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'нд'];
@@ -185,19 +186,7 @@ function schedVacationFrom(days) {
 }
 
 /* ── завантаження ── */
-var schedXlsxPromise = null;
-function schedLoadXlsx() {
-  if (window.XLSX) return Promise.resolve(window.XLSX);
-  if (schedXlsxPromise) return schedXlsxPromise;
-  schedXlsxPromise = new Promise(function(resolve, reject) {
-    var s = document.createElement('script');
-    s.src = SCHED_XLSX_URL; s.async = true;
-    s.onload = function() { window.XLSX ? resolve(window.XLSX) : reject(new Error('Бібліотека Excel не завантажилась')); };
-    s.onerror = function() { schedXlsxPromise = null; reject(new Error('Не вдалося завантажити бібліотеку Excel — перевірте інтернет')); };
-    document.head.appendChild(s);
-  });
-  return schedXlsxPromise;
-}
+function schedLoadXlsx() { return loadScript(SCHED_XLSX_URL, 'XLSX', { name: 'бібліотеку Excel', integrity: SCHED_XLSX_SRI }); }
 async function schedDecrypt(buf, password) {
   var b = new Uint8Array(buf);
   if (b.length < 33 || String.fromCharCode(b[0], b[1], b[2], b[3]) !== 'SCH1') throw new Error('Невірний формат файлу графіка');
@@ -226,7 +215,7 @@ function schedRefresh(askPass) {
     var lm = res.headers.get('Last-Modified'), fileAt = lm && !isNaN(new Date(lm)) ? new Date(lm).toISOString() : '';
     try {   // правила розпізнавання з сайту графіка (необов'язково)
       var rr = await fetch(schedBase(cfg.url) + 'rules.json', { cache: 'no-cache' });
-      if (rr.ok) { var nr = schedNormRules(await rr.json()); if (nr) { schedRules = nr; try { localStorage.setItem('ctScheduleRules', JSON.stringify({ rules: nr })); } catch (e) {} } }
+      if (rr.ok) { var nr = schedNormRules(await rr.json()); if (nr) { schedRules = nr; try { localStorage.setItem(CT_KEYS.scheduleRules, JSON.stringify({ rules: nr })); } catch (e) {} } }
     } catch (e) {}
     if (old && old.hash === hash && old.months) { old.checkedAt = new Date().toISOString(); if (fileAt) old.fileAt = fileAt; CTStore.set('scheduleData', old); return { changed: false, data: old }; }
     var pass = schedPass(), plain = null, wrong = false;
@@ -247,4 +236,4 @@ function schedRefresh(askPass) {
   })();
   return schedBusy.finally(function() { schedBusy = null; });
 }
-(function() { try { var r = schedNormRules(JSON.parse(localStorage.getItem('ctScheduleRules') || 'null')); if (r) schedRules = r; } catch (e) {} })();
+(function() { try { var r = schedNormRules(JSON.parse(localStorage.getItem(CT_KEYS.scheduleRules) || 'null')); if (r) schedRules = r; } catch (e) {} })();

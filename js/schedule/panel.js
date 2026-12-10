@@ -4,7 +4,7 @@
    Вигляд: 1 або 2 календарі в рядку (за замовчуванням 1; запам'ятовується в браузері). */
 'use strict';
 
-var SCHED_COLS_KEY = 'ctScheduleCols';
+var SCHED_COLS_KEY = CT_KEYS.scheduleCols;
 var SCHED_MONTHS_UA = ['Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень', 'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень'];
 var SCHED_MONTHS_GEN = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня', 'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
 var schedView = { y: 0, m: 0, open: false, timer: null, status: '', err: '', pinsMsg: '', syncTimer: null };
@@ -16,7 +16,7 @@ function schedReadable(hex) {
   return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 < 0.5 ? '#fff' : '#1b1b1b';
 }
 function schedYm(y, m) { return y + '-' + (m < 9 ? '0' : '') + (m + 1); }
-function schedTime(iso) { var d = new Date(iso); if (isNaN(d)) return ''; var p = function(n) { return (n < 10 ? '0' : '') + n; }; var t = new Date(); return (d.toDateString() === t.toDateString() ? '' : p(d.getDate()) + '.' + p(d.getMonth() + 1) + ' ') + p(d.getHours()) + ':' + p(d.getMinutes()); }
+function schedTime(iso) { return shortWhen(iso); }
 
 function schedEnsureDom() {
   var el = document.getElementById('schedDrawer');
@@ -124,11 +124,7 @@ function schedPinsSync(interactive) {
 }
 
 /* ── малювання ── */
-function schedFull(iso) {
-  var d = new Date(iso); if (isNaN(d)) return '';
-  var p = function(n) { return (n < 10 ? '0' : '') + n; };
-  return p(d.getDate()) + '.' + p(d.getMonth() + 1) + '.' + d.getFullYear() + ' о ' + p(d.getHours()) + ':' + p(d.getMinutes());
-}
+function schedFull(iso) { return uaDateTime(iso).replace(' ', ' о '); }
 function schedAgo(iso) {
   var m = Math.round((Date.now() - new Date(iso)) / 60000);
   if (isNaN(m)) return '';

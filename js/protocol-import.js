@@ -61,22 +61,12 @@ async function readZipEntry(buf, wanted) {
    Рядки збираються за положенням на сторінці: усе, що на одній висоті, — один рядок (як рядок таблиці в DOCX). */
 var PDFJS_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
 var PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-var pdfjsPromise = null;
+var PDFJS_SRI = '';   // SRI-хеш (необов'язково)
 function loadPdfJs() {
-  if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
-  if (pdfjsPromise) return pdfjsPromise;
-  pdfjsPromise = new Promise(function(resolve, reject) {
-    var sc = document.createElement('script');
-    sc.src = PDFJS_URL; sc.async = true;
-    sc.onload = function() {
-      if (!window.pdfjsLib) { reject(new Error('бібліотека PDF не завантажилась')); return; }
-      window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
-      resolve(window.pdfjsLib);
-    };
-    sc.onerror = function() { pdfjsPromise = null; reject(new Error('не вдалося завантажити бібліотеку для PDF — перевірте інтернет')); };
-    document.head.appendChild(sc);
+  return loadScript(PDFJS_URL, 'pdfjsLib', { name: 'бібліотеку для PDF', integrity: PDFJS_SRI }).then(function(lib) {
+    lib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+    return lib;
   });
-  return pdfjsPromise;
 }
 function bufIsPdf(buf) { var b = new Uint8Array(buf, 0, Math.min(5, buf.byteLength)); return String.fromCharCode.apply(null, b) === '%PDF-'; }
 function pdfDate(v) {   // «D:20261128143000+02'00'» → «2026-11-28»
@@ -210,12 +200,6 @@ function xmlText(xml, tag) {
   var m = new RegExp('<' + tag + '(?:\\s[^>]*)?>([^<]*)</' + tag + '>').exec(xml || '');
   return m ? m[1].replace(/&amp;/g, '&').replace(/&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim() : '';
 }
-function localDateTime(iso) {
-  var d = new Date(iso);
-  if (!iso || isNaN(d)) return '';
-  var p = function(n) { return (n < 10 ? '0' : '') + n; };
-  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
-}
 async function docxMeta(buf) {
   var xml = '';
   try { xml = await readZipEntry(buf, 'docProps/core.xml'); } catch (e) { return {}; }
@@ -293,12 +277,7 @@ function parseSignature(lines) {
   }
   return out;
 }
-function fmtDateTimeUa(v) {
-  var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(v || '');
-  if (m) return m[3] + '.' + m[2] + '.' + m[1] + ' ' + m[4] + ':' + m[5];
-  m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v || '');
-  return m ? m[3] + '.' + m[2] + '.' + m[1] : (v || '');
-}
+function fmtDateTimeUa(v) { return uaDateTime(v) || (v || ''); }
 function isPlaceholder(v) { return /^(Виберіть елемент|Клацніть або торкніться|Click or tap|Choose an item)/i.test(v || ''); }
 function parseProtocolLines(lines) {
   lines = (lines || []).map(function(l) { return String(l).replace(/\n/g, ' '); });

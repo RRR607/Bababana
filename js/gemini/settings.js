@@ -3,22 +3,20 @@
 
 function openGeminiSettings() {
   var c = geminiCfg();
-  var ov = document.createElement('div');
-  ov.className = 'dx-overlay ui-dialog';
-  ov.innerHTML = '<div class="dx-modal" role="dialog" aria-modal="true"><div class="dx-head"><h3>✨ Gemini — діагнози з протоколу</h3></div><div class="ui-body">' +
-    '<p class="ui-msg">Коли ви додаєте протокол DOCX, сайт бере з нього заключення (або опис знахідок), надсилає в Gemini і додає знайдені діагнози до дослідження. Дані власника в Gemini не надсилаються.</p>' +
-    '<label class="field"><span>API-ключ Gemini</span><input type="password" id="gmKey" autocomplete="off" placeholder="AIza…"></label>' +
-    '<p class="ui-hint">Ключ можна створити безкоштовно в Google AI Studio: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. Зберігається лише в цьому браузері.</p>' +
-    '<label class="field"><span>Модель</span><select id="gmModel"></select></label>' +
-    '<p class="ui-hint" id="gmChain"></p>' +
-    '<label style="display:flex;gap:8px;align-items:center;font-size:14px;margin-top:6px"><input type="checkbox" id="gmAuto" style="width:17px;height:17px;min-height:0"> Аналізувати заключення автоматично при додаванні протоколу</label>' +
-    '<p class="ui-err" hidden></p><p class="ui-hint" id="gmOk" hidden></p></div>' +
-    '<div class="ms-footer" style="flex-wrap:wrap;gap:8px"><span>' + (c.key ? '<button type="button" class="danger" id="gmDel">Видалити ключ</button>' : '') + '</span><span style="display:flex;flex-wrap:wrap;gap:8px;margin-left:auto">' +
-    '<button type="button" id="gmLearnExport" title="Рішення лікаря щодо пропозицій Gemini — у файл .md для аналізу">📄 Навчання в MD</button>' +
-    '<button type="button" id="gmPromptTest" title="Порівняти відповіді Gemini з діагнозами лікаря на останніх дослідженнях">🧪 Тест промту</button>' +
-    '<button type="button" id="gmTest">Перевірити</button><button type="button" class="ui-cancel">Скасувати</button>' +
-    '<button type="button" class="ui-ok" style="background:var(--accent);border-color:var(--accent);color:#fff">Зберегти</button></span></div></div>';
-  document.body.appendChild(ov);
+  var m = uiModal({ title: '✨ Gemini — діагнози з протоколу', backdrop: true,
+    body: '<p class="ui-msg">Коли ви додаєте протокол (DOCX або PDF), сайт бере з нього висновок, надсилає в Gemini і додає знайдені діагнози до дослідження. Дані власника в Gemini не надсилаються.</p>' +
+      '<label class="field"><span>API-ключ Gemini</span><input type="password" id="gmKey" autocomplete="off" placeholder="AIza…"></label>' +
+      '<p class="ui-hint">Ключ можна створити безкоштовно в Google AI Studio: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. Зберігається лише в цьому браузері.</p>' +
+      '<label class="field"><span>Модель</span><select id="gmModel"></select></label>' +
+      '<p class="ui-hint" id="gmChain"></p>' +
+      '<label class="check-line"><input type="checkbox" id="gmAuto"> Аналізувати висновок автоматично при додаванні протоколу</label>' +
+      '<p class="ui-err" hidden></p><p class="ui-hint" id="gmOk" hidden></p>',
+    footer: '<span>' + (c.key ? '<button type="button" class="danger" id="gmDel">Видалити ключ</button>' : '') + '</span><span class="btn-row">' +
+      '<button type="button" id="gmLearnExport" title="Рішення лікаря щодо пропозицій Gemini — у файл .md для аналізу">📄 Навчання в MD</button>' +
+      '<button type="button" id="gmPromptTest" title="Порівняти відповіді Gemini з діагнозами лікаря на останніх дослідженнях">🧪 Тест промту</button>' +
+      '<button type="button" id="gmTest">Перевірити</button><button type="button" class="ui-cancel">Скасувати</button>' +
+      '<button type="button" class="ui-ok">Зберегти</button></span>' });
+  var ov = m.root;
   var $ = function(id) { return ov.querySelector('#' + id); };
   $('gmKey').value = c.key; $('gmAuto').checked = c.auto !== false;
   var fillModels = function(sel) {
@@ -38,8 +36,7 @@ function openGeminiSettings() {
   var err = ov.querySelector('.ui-err'), ok = $('gmOk');
   var show = function(e, m) { err.hidden = !e; err.textContent = e || ''; ok.hidden = !m; ok.textContent = m || ''; };
   var read = function() { return { key: $('gmKey').value.trim(), model: $('gmModel').value || 'auto', auto: $('gmAuto').checked }; };
-  var close = function() { if (ov.parentNode) ov.parentNode.removeChild(ov); };
-  ov.querySelector('.ui-cancel').onclick = close;
+  var close = function() { m.close(); };
   $('gmLearnExport').onclick = function() { exportLearningMd(); };
   $('gmPromptTest').onclick = function() {
     var n = read();
@@ -65,5 +62,4 @@ function openGeminiSettings() {
     if (n.key !== geminiCfg().key) saveGeminiState({});
     setGeminiCfg(n); close(); notify('Gemini налаштовано');
   };
-  ov.addEventListener('click', function(e) { if (e.target === ov) close(); });
 }

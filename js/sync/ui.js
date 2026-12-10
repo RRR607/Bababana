@@ -116,20 +116,20 @@
 
   // ── інтерфейс: кнопка «Зберегти», індикатор, повідомлення, налаштування ─
   CT_.btn, CT_.badge, CT_.pill, CT_.chip, CT_.toastEl, CT_.toastTimer;
-  var COLORS = { ok: ['#e6f4ec', '#146c43', '#b7dfc7'], busy: ['#e7f2f6', '#0b566e', '#c4dfe8'], warn: ['#fff6d6', '#7a5800', '#efd88a'], err: ['#fdecea', '#b42318', '#efc2bd'] };
+  var KINDS = ['ok', 'busy', 'warn', 'err'];   // кольори — у css/app.css (.ct-k-ok …)
+  function setKind(el, kind) { KINDS.forEach(function (k) { el.classList.toggle('ct-k-' + k, k === kind); }); }
 
   function toast(text, kind, withLink) {
     if (!CT_.toastEl) return;
-    var c = COLORS[kind] || COLORS.ok;
     CT_.toastEl.textContent = text;
     if (withLink) {
       var a = document.createElement('a');
       a.href = '#'; a.textContent = ' Налаштування Google →';
-      a.style.cssText = 'color:inherit;font-weight:600;margin-left:6px;';
+      a.className = 'ct-toast-link';
       a.onclick = function (e) { e.preventDefault(); openSetup(); };
       CT_.toastEl.appendChild(a);
     }
-    CT_.toastEl.style.background = c[0]; CT_.toastEl.style.color = c[1]; CT_.toastEl.style.borderColor = c[2];
+    setKind(CT_.toastEl, KINDS.indexOf(kind) === -1 ? 'ok' : kind);
     CT_.toastEl.style.display = 'block';
     clearTimeout(CT_.toastTimer);
     CT_.toastTimer = setTimeout(function () { CT_.toastEl.style.display = 'none'; }, kind === 'ok' ? 4000 : 10000);
@@ -144,9 +144,8 @@
     else if (n > 0) { kind = 'warn'; text = '● Не збережено в Google: ' + n; }
     else if (!CT_.cachedToken() && !CT_.S.meta.lastSync) { kind = 'warn'; text = '● Увійдіть у Google («Зберегти»)'; }
     else { kind = 'ok'; text = '✓ Збережено в Google' + (CT_.S.meta.lastSync ? ' · ' + new Date(CT_.S.meta.lastSync).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }) : ''); }
-    var c = COLORS[kind];
     CT_.pill.textContent = text;
-    CT_.pill.style.background = c[0]; CT_.pill.style.color = c[1]; CT_.pill.style.borderColor = c[2];
+    setKind(CT_.pill, kind);
     CT_.pill.title = (CT_.lastError ? CT_.lastError + '\n' : '') + 'Налаштування Google';
     // Коли є індикатор біля «Зберегти», плашка внизу потрібна лише як заклик налаштувати Google
     CT_.pill.style.display = CT_.chip && CT_.client() ? 'none' : '';
@@ -200,7 +199,7 @@
   }
 
   function el(html) { var d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstChild; }
-  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  var esc = window.escapeHtml;
 
   /* Вікно налаштування Google: файл ключа → Client ID у localStorage. */
   function fillStoreInfo() {
@@ -213,40 +212,35 @@
     setTimeout(fillStoreInfo, 0);
     var old = document.getElementById('ctSetup'); if (old) old.remove();
     var c = CT_.client();
-    var ov = el('<div class="dx-overlay" id="ctSetup"><div class="dx-modal" role="dialog" aria-modal="true" style="width:600px">' +
-      '<div class="dx-head"><h3>' + (c ? 'Google: синхронізація' : 'Підключення Google') + '</h3><button type="button" class="dx-close" aria-label="Закрити">&times;</button></div>' +
-      '<div class="ct-setup-body" style="padding:16px 18px;overflow:auto;display:flex;flex-direction:column;gap:12px"></div></div></div>');
-    var body = ov.querySelector('.ct-setup-body');
+    var m = window.uiModal({ id: 'ctSetup', cls: 'setup-dialog', closeBtn: true, title: c ? 'Google: синхронізація' : 'Підключення Google' });
+    var body = m.body; body.classList.add('ct-setup-body');
     if (c) {
       var n = CT_.unsavedCount();
       body.innerHTML =
-        '<dl style="display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:0;font-size:14px">' +
-        '<dt style="color:var(--muted)">Акаунт</dt><dd style="margin:0">' + esc(CT_.S.meta.email || (CT_.cachedToken() ? 'вхід виконано' : 'ще не входили в цій вкладці')) + '</dd>' +
-        '<dt style="color:var(--muted)">Остання синхронізація</dt><dd style="margin:0">' + (CT_.S.meta.lastSync ? new Date(CT_.S.meta.lastSync).toLocaleString('uk-UA') : '—') + '</dd>' +
-        '<dt style="color:var(--muted)">Не збережено в Google</dt><dd style="margin:0">' + n + (n ? ' — натисніть «Зберегти», інакше інші комп\'ютери їх не побачать' : '') + '</dd>' +
-        '<dt style="color:var(--muted)">Спільна таблиця</dt><dd style="margin:0">' + (CT_.S.meta.ss ? 'змін у черзі: ' + Math.max((CT_.S.meta.pulled || 1) - 1, 0) + ' · …' + esc(String(CT_.S.meta.ss).slice(-6)) : 'ще не підключено') + '</dd>' +
-        (CT_.S.meta.overviewError ? '<dt style="color:var(--muted)">Аркуші огляду</dt><dd style="margin:0;color:#b42318">не оновлено: ' + esc(CT_.S.meta.overviewError) + ' (дані збережено, спробуйте «Зберегти» ще раз)</dd>' : '') +
-        '<dt style="color:var(--muted)">Знімок черги</dt><dd style="margin:0">' + (CT_.S.meta.snapUpTo > 1 ? 'до рядка ' + CT_.S.meta.snapUpTo + ' (новий комп\'ютер дочитує лише нові зміни)' : 'ще не створено — з\'явиться після ' + CT_.SNAPSHOT_EVERY + ' змін') + '</dd>' +
-        '<dt style="color:var(--muted)">Сховище браузера</dt><dd style="margin:0" id="ctStoreInfo">' + (window.CTStore.mode() === 'idb' ? 'IndexedDB' : 'localStorage (обмежено)') + '</dd>' +
-        '<dt style="color:var(--muted)">Досліджень у браузері</dt><dd style="margin:0">' + CT_.studiesArr().length + '</dd>' +
-        '<dt style="color:var(--muted)">Постійний вхід</dt><dd style="margin:0">' + (CT_.remembering() && CT_.refreshToken() ? 'увімкнено' : CT_.remembering() ? 'увімкнеться після «Зберегти»' : 'вимкнено — «Змінити ключ», щоб увімкнути') + '</dd>' +
-        '<dt style="color:var(--muted)">Client ID</dt><dd style="margin:0;word-break:break-all;font-size:12.5px">' + esc(c.client_id) + '</dd>' +
-        (CT_.lastError ? '<dt style="color:var(--danger)">Помилка</dt><dd style="margin:0;color:var(--danger)">' + esc(CT_.lastError) + '</dd>' : '') +
+        '<dl class="setup-dl">' +
+        '<dt>Акаунт</dt><dd>' + esc(CT_.S.meta.email || (CT_.cachedToken() ? 'вхід виконано' : 'ще не входили в цій вкладці')) + '</dd>' +
+        '<dt>Остання синхронізація</dt><dd>' + (CT_.S.meta.lastSync ? new Date(CT_.S.meta.lastSync).toLocaleString('uk-UA') : '—') + '</dd>' +
+        '<dt>Не збережено в Google</dt><dd>' + n + (n ? ' — натисніть «Зберегти», інакше інші комп\'ютери їх не побачать' : '') + '</dd>' +
+        '<dt>Спільна таблиця</dt><dd>' + (CT_.S.meta.ss ? 'змін у черзі: ' + Math.max((CT_.S.meta.pulled || 1) - 1, 0) + ' · …' + esc(String(CT_.S.meta.ss).slice(-6)) : 'ще не підключено') + '</dd>' +
+        (CT_.S.meta.overviewError ? '<dt>Аркуші огляду</dt><dd class="bad">не оновлено: ' + esc(CT_.S.meta.overviewError) + ' (дані збережено, спробуйте «Зберегти» ще раз)</dd>' : '') +
+        '<dt>Знімок черги</dt><dd>' + (CT_.S.meta.snapUpTo > 1 ? 'до рядка ' + CT_.S.meta.snapUpTo + ' (новий комп\'ютер дочитує лише нові зміни)' : 'ще не створено — з\'явиться після ' + CT_.SNAPSHOT_EVERY + ' змін') + '</dd>' +
+        '<dt>Сховище браузера</dt><dd id="ctStoreInfo">' + (window.CTStore.mode() === 'idb' ? 'IndexedDB' : 'localStorage (обмежено)') + '</dd>' +
+        '<dt>Досліджень у браузері</dt><dd>' + CT_.studiesArr().length + '</dd>' +
+        '<dt>Постійний вхід</dt><dd>' + (CT_.remembering() && CT_.refreshToken() ? 'увімкнено' : CT_.remembering() ? 'увімкнеться після «Зберегти»' : 'вимкнено — «Змінити ключ», щоб увімкнути') + '</dd>' +
+        '<dt>Client ID</dt><dd class="mono-sm">' + esc(c.client_id) + '</dd>' +
+        (CT_.lastError ? '<dt class="bad">Помилка</dt><dd class="bad">' + esc(CT_.lastError) + '</dd>' : '') +
         '</dl>' +
         '<div class="form-buttons"><button type="button" data-a="save" class="primary-ct">💾 Зберегти зараз</button>' +
         (CT_.S.meta.ss ? '<button type="button" data-a="sheet">Відкрити таблицю</button><button type="button" data-a="folder">Тека на Диску</button>' : '') + '</div>' +
-        '<hr style="border:none;border-top:1px solid var(--border);margin:4px 0">' +
+        '<hr class="sep">' +
         '<div class="form-buttons"><button type="button" data-a="logout">Вийти з Google</button>' +
         '<button type="button" data-a="change">Змінити ключ</button>' +
         '<button type="button" data-a="forget" class="danger">Забути ключ у цьому браузері</button></div>' +
-        '<p class="hint" style="margin:0">Ключ і дані журналу зберігаються лише в цьому браузері. Щоб працювати на іншому комп\'ютері, відкрийте сайт там, оберіть той самий файл ключа й натисніть «Зберегти» — журнал завантажиться з Google.</p>';
+        '<p class="hint m0">Ключ і дані журналу зберігаються лише в цьому браузері. Щоб працювати на іншому комп\'ютері, відкрийте сайт там, оберіть той самий файл ключа й натисніть «Зберегти» — журнал завантажиться з Google.</p>';
     } else {
       body.innerHTML = setupFormHtml();
     }
-    document.body.appendChild(ov);
-    var close = function () { ov.remove(); };
-    ov.querySelector('.dx-close').onclick = close;
-    ov.addEventListener('mousedown', function (e) { if (e.target === ov) close(); });
+    var close = function () { m.close(); };
     body.addEventListener('click', function (e) {
       var a = e.target.closest('[data-a]'); if (!a) return;
       var act = a.dataset.a;
@@ -265,28 +259,28 @@
 
   function setupFormHtml() {
     var origin = location.origin;
-    return '<p style="margin:0">Журнал зберігає все в цьому браузері, а кнопка «💾 Зберегти» синхронізує його з вашою Google Таблицею й Диском. Підходить звичайний Gmail.</p>' +
-      '<p style="margin:0;font-size:13.5px">Адреса цього сайту для ключа Google («Authorized JavaScript origins»): <code style="user-select:all">' + esc(origin) + '</code></p>' +
-      '<details><summary style="cursor:pointer;font-weight:600">Як отримати файл ключа (одноразово)</summary><ol style="margin:8px 0 0;padding-left:20px;font-size:14px">' +
+    return '<p class="m0">Журнал зберігає все в цьому браузері, а кнопка «💾 Зберегти» синхронізує його з вашою Google Таблицею й Диском. Підходить звичайний Gmail.</p>' +
+      '<p class="m0 small">Адреса цього сайту для ключа Google («Authorized JavaScript origins»): <code class="sel-all">' + esc(origin) + '</code></p>' +
+      '<details><summary class="setup-sum">Як отримати файл ключа (одноразово)</summary><ol class="setup-steps">' +
       '<li><a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud Console</a> → створіть проєкт (або оберіть наявний).</li>' +
       '<li>Увімкніть <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener">Google Drive API</a> і <a href="https://console.cloud.google.com/apis/library/sheets.googleapis.com" target="_blank" rel="noopener">Google Sheets API</a>.</li>' +
       '<li><a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a>: назва застосунку, тип External; у «Audience» натисніть <b>Publish app</b>.</li>' +
-      '<li>«Clients» → <b>Create client</b> → тип <b>Web application</b>. У «Authorized JavaScript origins» додайте адресу цього сайту:<br><code style="user-select:all">' + esc(origin) + '</code></li>' +
+      '<li>«Clients» → <b>Create client</b> → тип <b>Web application</b>. У «Authorized JavaScript origins» додайте адресу цього сайту:<br><code class="sel-all">' + esc(origin) + '</code></li>' +
       '<li>Завантажте JSON-файл ключа й оберіть його нижче.</li></ol></details>' +
       '<label class="field"><span>Файл ключа (client_secret_….json)</span><input type="file" id="ctKeyFile" accept=".json,application/json"></label>' +
       '<label class="field"><span>…або Client ID вручну</span><input type="text" id="ctClientId" placeholder="….apps.googleusercontent.com" autocomplete="off"></label>' +
       '<label class="field"><span>Client secret (з того самого файлу)</span><input type="password" id="ctClientSecret" autocomplete="off"></label>' +
-      '<label style="display:flex;gap:8px;align-items:flex-start;font-size:14px;cursor:pointer"><input type="checkbox" id="ctRemember" checked style="width:auto;min-height:0;margin-top:3px">' +
+      '<label class="check-line top"><input type="checkbox" id="ctRemember" checked>' +
       '<span><b>Пам\'ятати вхід на цьому комп\'ютері</b> — Google більше не питатиме, сайт сам оновлює доступ і при відкритті отримує зміни. Не вмикайте на чужих і спільних комп\'ютерах.</span></label>' +
-      '<p class="ct-setup-msg" style="margin:0;font-size:13.5px"></p>' +
+      '<p class="ct-setup-msg m0 small"></p>' +
       '<div class="form-buttons"><button type="button" id="ctSetupGo" class="primary-ct">Зберегти ключ і увійти в Google</button>' +
       '<button type="button" id="ctSetupSkip">Поки що без Google</button></div>' +
-      '<p class="hint" style="margin:0">Ключ зберігається лише в цьому браузері (localStorage). Client secret потрібен тільки для постійного входу.</p>';
+      '<p class="hint m0">Ключ зберігається лише в цьому браузері (localStorage). Client secret потрібен тільки для постійного входу.</p>';
   }
 
   function bindForm(body, close) {
     var msg = body.querySelector('.ct-setup-msg');
-    function say(t, bad) { msg.textContent = t; msg.style.color = bad ? 'var(--danger)' : 'var(--ok)'; }
+    function say(t, bad) { msg.textContent = t; msg.classList.toggle('bad', !!bad); msg.classList.toggle('good', !bad); }
     body.querySelector('#ctKeyFile').addEventListener('change', function (e) {
       var f = e.target.files[0]; if (!f) return;
       f.text().then(function (t) {
@@ -338,25 +332,6 @@
   });
 
   document.addEventListener('DOMContentLoaded', function () {
-    var css = document.createElement('style');
-    css.textContent =
-      '#ctSaveBtn,.primary-ct{background:#0e6a87!important;border-color:#0e6a87!important;color:#fff!important}' +
-      '#ctSaveBtn{display:inline-flex;align-items:center;gap:6px}#ctSaveBtn:hover,.primary-ct:hover{background:#0b566e!important}' +
-      '#ctSaveBtn[disabled]{opacity:.7;cursor:progress}' +
-      '#ctSaveBtn .ct-badge{min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#ffb020;color:#3a2600;font-size:12px;font-weight:800;align-items:center;justify-content:center}' +
-      '#ctSaveBtn .ct-mark{width:20px;height:20px;border-radius:50%;align-items:center;justify-content:center;font-size:12px;font-weight:800;line-height:1}' +
-      '#ctSaveBtn .ct-mark.ok{background:#5ee08a;color:#0b3d1e}#ctSaveBtn .ct-mark.warn{background:#ffb020;color:#3a2600}#ctSaveBtn .ct-mark.bad{background:#ff6b6b;color:#fff}' +
-      '#ctToast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:20000;max-width:min(640px,90vw);display:none;padding:10px 16px;border:1px solid;border-radius:10px;font:500 14px system-ui,-apple-system,"Segoe UI",sans-serif;box-shadow:0 6px 20px rgba(16,24,40,.15)}' +
-      '.ct-chip{display:inline-flex;align-items:center;gap:7px;min-height:32px;padding:4px 11px;border-radius:999px;border:1px solid #d5dde3;background:#fff;color:#3d4650;font:500 12.5px system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer;white-space:nowrap}' +
-      '.ct-chip[hidden]{display:none}' +
-      '.ct-chip .d{width:8px;height:8px;border-radius:50%;background:#8a939c;flex-shrink:0}' +
-      '.ct-chip.ok .d{background:#3b6d11}.ct-chip.ok{color:#27500a;border-color:#c0dd97;background:#f4f9ee}' +
-      '.ct-chip.warn .d{background:#ba7517}.ct-chip.warn{color:#633806;border-color:#fac775;background:#fdf6e9}' +
-      '.ct-chip.err .d,.ct-chip.off .d{background:#e24b4a}.ct-chip.err,.ct-chip.off{color:#791f1f;border-color:#f7c1c1;background:#fcebeb}' +
-      '.ct-chip.busy .d{background:#185fa5;animation:ctPulse 1s ease-in-out infinite}.ct-chip.busy{color:#0c447c;border-color:#b5d4f4;background:#eef4fb}' +
-      '@keyframes ctPulse{50%{opacity:.25}}@media (prefers-reduced-motion:reduce){.ct-chip.busy .d{animation:none}}' +
-      '#ctPill{position:fixed;right:16px;bottom:16px;z-index:9000;font:500 13px system-ui,-apple-system,"Segoe UI",sans-serif;padding:7px 12px;min-height:32px;border-radius:999px;border:1px solid;cursor:pointer;box-shadow:0 2px 8px rgba(16,24,40,.12)}';
-    document.head.appendChild(css);
 
     var toolbar = document.querySelector('.toolbar');
     if (toolbar) {

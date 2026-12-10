@@ -6,7 +6,7 @@
    текстові Flash / Flash-Lite, сортуються від найновішої. Якщо модель не відповіла —
    сайт сам переходить до наступної. Модель, що вичерпала ліміт, «відпочиває»
    до скидання ліміту; зникла модель викидається зі списку. */
-var GEMINI_STATE_KEY = 'ctGeminiModels';
+var GEMINI_STATE_KEY = CT_KEYS.geminiModels;
 var GEMINI_AUTO = 'auto';
 var GEMINI_LIST_TTL = 24 * 3600 * 1000;
 var GEMINI_ALIASES = ['gemini-flash-latest', 'gemini-flash-lite-latest'];
@@ -113,7 +113,7 @@ function msUntilPacificMidnight() {
    Google не повідомляє залишок лімітів наперед, тому сайт сам рахує запити й токени
    за «Google-добу» (скидання опівночі за тихоокеанським часом) і за останню хвилину,
    а точні значення лімітів запам'ятовує з відповіді Google, коли ліміт досягнуто. */
-var GEMINI_USAGE_KEY = 'ctGeminiUsage';
+var GEMINI_USAGE_KEY = CT_KEYS.geminiUsage;
 function geminiDayKey(t) {
   try { return new Date(t || Date.now()).toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }); }
   catch (e) { return new Date(t || Date.now()).toISOString().slice(0, 10); }

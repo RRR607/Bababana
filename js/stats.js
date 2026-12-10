@@ -2,7 +2,7 @@
    Лише активні дослідження (кошик не враховується). Період і згортання запам'ятовуються в браузері. */
 'use strict';
 
-var STATS_KEY = 'ctjournal_stats';
+var STATS_KEY = CT_KEYS.stats;
 function statsState() {
   var s = {};
   try { s = JSON.parse(localStorage.getItem(STATS_KEY) || '{}') || {}; } catch (e) {}
@@ -10,7 +10,7 @@ function statsState() {
   return s;
 }
 function statsSave(s) { try { localStorage.setItem(STATS_KEY, JSON.stringify(s)); } catch (e) {} }
-function isoDay(d) { var z = new Date(d.getTime() - d.getTimezoneOffset() * 6e4); return z.toISOString().slice(0, 10); }
+function isoDay(d) { return localDay(d); }
 function addMonths(d, n) { var r = new Date(d); var day = r.getDate(); r.setDate(1); r.setMonth(r.getMonth() + n); r.setDate(Math.min(day, new Date(r.getFullYear(), r.getMonth() + 1, 0).getDate())); return r; }
 /* Межі періоду: [from, to] включно (рядки YYYY-MM-DD) і попередній такий самий період. */
 function statsRange(s, now) {
@@ -77,7 +77,7 @@ function statsCmp(v, p, covered) {
   var up = v > p, diff = Math.abs(v - p);
   return '<b class="' + (up ? 'up' : 'down') + '">' + (up ? '▲ +' : '▼ −') + diff + (p >= STAT_PCT_MIN ? ' (' + (up ? '+' : '−') + Math.round(diff / p * 100) + '%)' : '') + '</b>';
 }
-function fmtUa(iso) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); return m ? m[3] + '.' + m[2] + '.' + m[1] : ''; }
+function fmtUa(iso) { return uaDateOrEmpty(iso); }
 function renderStats() {
   var box = document.getElementById('statsTiles');
   if (!box) return;
@@ -147,7 +147,7 @@ document.addEventListener('DOMContentLoaded', function() {
 var WD_UA = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'нд'];
 var WD_FULL = ['Понеділок', 'Вівторок', 'Середа', 'Четвер', 'Пʼятниця', 'Субота', 'Неділя'];
 var WD_ACC = ['понеділок', 'вівторок', 'середу', 'четвер', 'пʼятницю', 'суботу', 'неділю'];
-var wdPl = function(one, few, many) { return function(n) { return n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many; }; };
+var wdPl = function(one, few, many) { return function(n) { return plural(n, one, few, many); }; };
 var WD_PL = [wdPl('понеділок', 'понеділки', 'понеділків'), wdPl('вівторок', 'вівторки', 'вівторків'), wdPl('середу', 'середи', 'серед'),
   wdPl('четвер', 'четверги', 'четвергів'), wdPl('пʼятницю', 'пʼятниці', 'пʼятниць'), wdPl('суботу', 'суботи', 'субот'), wdPl('неділю', 'неділі', 'неділь')];
 function statsWeekdayHtml(list, r) {

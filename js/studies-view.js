@@ -71,7 +71,7 @@ function renderStudiesTable() {
       '<td class="c-date">' + highlight(uaDate(study.date), searchQuery) + '</td>' +
       '<td class="c-name">' + highlight(study.patientName || '', searchQuery) +
         (pcount[patientKeyOf(study)] > 1 ? ' <span class="name-hist" title="Досліджень цього пацієнта: ' + pcount[patientKeyOf(study)] + '">🕘 ' + pcount[patientKeyOf(study)] + '</span>' : '') +
-        (study.tgSent ? ' <span class="name-tg" title="Протокол надіслано в Telegram: ' + (+study.tgSent.n || 1) + ' (останній раз ' + escapeHtml(uaDate(String(study.tgSent.at || '').slice(0, 10))) + ')">📨 ' + (+study.tgSent.n || 1) + '</span>' : '') + '</td>' +
+        (study.tgSent ? ' <span class="name-tg" title="Протокол надіслано в Telegram: ' + (+study.tgSent.n || 1) + ' (останній раз ' + escapeHtml(uaDate(study.tgSent.at)) + ')">📨 ' + (+study.tgSent.n || 1) + '</span>' : '') + '</td>' +
       '<td class="c-species">' + highlight(study.species || '', searchQuery) + '</td>' +
       '<td class="c-breed">' + highlight(study.breed || '', searchQuery) + '</td>' +
       '<td class="c-age">' + highlight(study.age || '', searchQuery) + '</td>' +
@@ -127,7 +127,7 @@ function renderDetailInner() {
     ? '<span class="tagc tag-yes">ТАК · ' + escapeHtml(study.contrastType || 'вид не вказано') + '</span>'
     : '<span class="tagc tag-no">НІ</span>';
   document.getElementById('studyDetails').innerHTML =
-    '<div class="grp grp-patient"><div class="grp-h">🐾 Пацієнт <span class="id-cell" style="margin-left:auto;text-transform:none;letter-spacing:0">' + escapeHtml(study.id) + '</span></div><div class="grp-kv">' +
+    '<div class="grp grp-patient"><div class="grp-h">🐾 Пацієнт <span class="id-cell grp-h-id">' + escapeHtml(study.id) + '</span></div><div class="grp-kv">' +
       kv('Кличка', e(study.patientName)) + kv('Вид / порода', e(study.species) + ' · ' + e(study.breed)) +
       kv('Вік', e(study.age)) + kv('Вага', study.weight ? escapeHtml(study.weight) + ' кг' : '—') + kv('Стать', e(study.sex)) + '</div></div>' +
     '<div class="grp grp-owner"><div class="grp-h">👤 Власник і дата</div><div class="grp-kv">' +
@@ -165,9 +165,6 @@ function formatFileSize(bytes) {
   if (bytes < 1024) return bytes + ' Б';
   if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' КБ';
   return (bytes / 1024 / 1024).toFixed(2) + ' МБ';
-}
-function escapeHtml(s) {
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 function currentStudy() {
   for (var i = 0; i < studies.length; i++) if (studies[i].id === selectedStudyId) return studies[i];
@@ -305,14 +302,7 @@ async function removeProtocolFile() {
 }
 
 /* ── 🕘 Історія пацієнта (у деталях) ─────────────────────────────────────── */
-function plural(n, one, few, many) {
-  var a = Math.abs(n) % 100, b = a % 10;
-  return a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many;
-}
-function fmtDateUa(d) {
-  var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || ''));
-  return m ? m[3] + '.' + m[2] + '.' + m[1] : escapeHtml(d || '—');
-}
+function fmtDateUa(d) { return escapeHtml(uaDate(d) || '—'); }
 function patientHistoryHtml(study) {
   var hist = patientHistory(study), maybe = patientMaybeSame(study);
   if (hist.length < 2 && !maybe.length) return '';

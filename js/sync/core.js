@@ -25,7 +25,7 @@
   EP.token = BASE ? BASE + '/token' : 'https://oauth2.googleapis.com/token';
   EP.revoke = BASE ? BASE + '/revoke' : 'https://oauth2.googleapis.com/revoke';
   var SCOPE = 'https://www.googleapis.com/auth/drive.file';
-  var KEY = { client: 'ctGoogleClient', token: 'ctGoogleToken', refresh: 'ctGoogleRefresh', skip: 'ctGoogleSkip' };
+  var K = window.CT_KEYS, KEY = { client: K.googleClient, token: K.googleToken, refresh: K.googleRefresh, skip: K.googleSkip };
   var ROOT_NAME = 'Журнал КТ', SHEET_TITLE = 'Журнал КТ-досліджень', PROTOCOLS = 'Протоколи';
   var TAB_STUDIES = 'Дослідження', TAB_DX = 'Діагнози', TAB_LOG = 'Журнал змін';
   var LOG_HEADERS = ['Збережено', "Комп'ютер", 'ID', 'Дія', 'Дані'];

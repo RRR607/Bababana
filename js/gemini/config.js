@@ -2,7 +2,7 @@
 'use strict';
 
 /* ── Gemini: діагнози з заключення протоколу ───────────────────────────────── */
-var GEMINI_KEY = 'ctGemini';
+var GEMINI_KEY = CT_KEYS.gemini;
 var GEMINI_DEFAULT_MODEL = 'auto';
 var GEMINI_BASE = window.CT_GEMINI_BASE || 'https://generativelanguage.googleapis.com/v1beta';
 var pendingAi = null; // { status: 'loading'|'done'|'error', items, text, error, targetId }

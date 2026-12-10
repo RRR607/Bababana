@@ -239,6 +239,8 @@
       await CT_.ptPull(tok);
       if (window.updateGeminiBtn) window.updateGeminiBtn();
     } catch (e) { console.warn('Лічильник Gemini не синхронізовано:', e); }
+    try { if (CT_.settingsSync) await CT_.settingsSync(tok); }
+    catch (e) { console.warn('Налаштування не синхронізовано:', e); }
     try { if (CT_.dictSync) await CT_.dictSync(tok); }
     catch (e) { console.warn('Довідники не синхронізовано:', e); }
     try { if (CT_.schedSync) { await CT_.schedSync(tok); if (window.schedRender) window.schedRender(); } }
