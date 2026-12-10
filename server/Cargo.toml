@@ -1,0 +1,43 @@
+[package]
+name = "ct-server"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+argon2 = "0.6.0"
+axum = { version = "0.8.9", features = ["macros"] }
+brotli = "9.1.5"
+clap = { version = "4.6.10", features = ["derive", "env"] }
+flate2 = "1.1.11"
+futures-util = "0.3.34"
+hex = "0.4.3"
+mime_guess = "2.0.5"
+rand = "0.10.5"
+rpassword = "7.5.5"
+rust-embed = { version = "8.14.0", features = ["include-exclude"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros", "json"] }
+time = { version = "0.3.55", features = ["formatting", "macros"] }
+tokio = { version = "1.54.1", features = ["full"] }
+tokio-stream = { version = "0.1.19", features = ["sync"] }
+tokio-util = { version = "0.7.20", features = ["io"] }
+tower = "0.5.3"
+tower-http = { version = "0.7.1", features = ["compression-br", "compression-gzip", "fs", "trace", "timeout", "limit", "set-header"] }
+tracing = "0.1.44"
+tracing-subscriber = "0.3.23"
+
+[dev-dependencies]
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "cookies", "stream"] }
+tempfile = "3.27.0"
+
+# Argon2 і стиснення у звичайній (debug) збірці дуже повільні — оптимізуємо залежності й там.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

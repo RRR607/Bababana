@@ -1,0 +1,33 @@
+# Служба сервера журналу КТ. Встановлюється скриптом deploy/install.sh.
+[Unit]
+Description=Журнал КТ — сервер
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ct
+Group=ct
+Environment=CT_DATA=/var/lib/ct-server
+Environment=CT_LISTEN=127.0.0.1:8080
+ExecStart=/usr/local/bin/ct-server serve
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+
+# Обмеження: служба бачить лише свою теку даних, без прав на решту системи.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ReadWritePaths=/var/lib/ct-server
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

@@ -44,9 +44,10 @@ function inRange(st, r) {
 }
 var STAT_CAT = /^(кіт|кішка|кот|кошка)$/i;
 function statsCount(list) {
-  var c = { all: list.length, contrast: 0, noContrast: 0, dogs: 0, cats: 0 };
+  var c = { all: list.length, ct: 0, xray: 0, contrast: 0, noContrast: 0, dogs: 0, cats: 0 };
   list.forEach(function(s) {
-    if (s.withContrast) c.contrast++; else c.noContrast++;
+    if (modalityOf(s) === 'xray') c.xray++;
+    else { c.ct++; if (s.withContrast) c.contrast++; else c.noContrast++; }   // контраст — лише для КТ
     var sp = String(s.species || '').trim();
     if (/^собака$/i.test(sp)) c.dogs++;
     else if (STAT_CAT.test(sp)) c.cats++;
@@ -95,17 +96,18 @@ function renderStats() {
   var r = res.range;
   document.getElementById('statsRange').textContent = s.p === 'all' ? 'увесь журнал' : (r.from && r.to ? fmtUa(r.from) + ' – ' + fmtUa(r.to) : 'оберіть дати');
   var start = journalStart(), covered = !!(r.prev && start && start <= r.prev.from);
-  var tile = function(key, label) {
-    var v = res.cur[key], sub;
+  var tile = function(key, label, baseKey) {
+    var v = res.cur[key], sub, base = res.cur[baseKey || 'all'];
     if (res.prev && !covered) {
       sub = '<span class="na" title="За ' + STAT_PREV[s.p] + ' (' + fmtUa(r.prev.from) + ' – ' + fmtUa(r.prev.to) + ') даних у журналі немає або вони неповні">немає даних для порівняння · журнал з ' + (fmtUa(start) || '—') + '</span>';
     } else if (res.prev) {
       var p = res.prev[key];
       sub = 'за ' + STAT_PREV[s.p] + ': ' + p + ' · ' + statsCmp(v, p, true);
-    } else sub = key === 'all' ? 'усього в журналі' : (res.cur.all ? Math.round(100 * v / res.cur.all) + '% від усіх' : '—');
+    } else sub = key === 'all' ? 'усього в журналі' : (base ? Math.round(100 * v / base) + (baseKey === 'ct' ? '% від КТ' : '% від усіх') : '—');
     return '<div class="st-kpi" data-k="' + key + '"><div class="k">' + label + '</div><div class="v">' + v + '</div><div class="s">' + sub + '</div></div>';
   };
-  box.innerHTML = tile('all', 'Досліджень') + tile('contrast', 'З контрастом') + tile('noContrast', 'Без контрасту') + tile('dogs', 'Собаки') + tile('cats', 'Коти');
+  var hasXray = studies.some(function(x) { return modalityOf(x) === 'xray'; });
+  box.innerHTML = tile('all', 'Досліджень') + (hasXray ? tile('ct', 'КТ') + tile('xray', 'Рентген') : '') + tile('contrast', hasXray ? 'КТ з контрастом' : 'З контрастом', hasXray ? 'ct' : 'all') + tile('noContrast', hasXray ? 'КТ без контрасту' : 'Без контрасту', hasXray ? 'ct' : 'all') + tile('dogs', 'Собаки') + tile('cats', 'Коти');
 }
 document.addEventListener('DOMContentLoaded', function() {
   var per = document.getElementById('statsPeriods');

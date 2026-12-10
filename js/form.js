@@ -25,7 +25,7 @@ function validateStudyForm(form) {
   if (pendingBp && bodyPartsBuffer.indexOf(pendingBp) === -1) bodyPartsBuffer.push(pendingBp);
   if (!bodyPartsBuffer.length) { missing.push('Ділянка тіла'); if (bpEl) bpEl.classList.add('invalid'); }
   var c = document.getElementById('contrastInput');
-  if (c && !c.value.trim()) { missing.push('Контраст'); c.classList.add('invalid'); }
+  if (c && formModality !== 'xray' && !c.value.trim()) { missing.push('Контраст'); c.classList.add('invalid'); }
   return missing;
 }
 function resetStudyForm(form) {
@@ -34,6 +34,7 @@ function resetStudyForm(form) {
   var cEl = document.getElementById('contrastInput');
   if (cEl) cEl.value = NO_CONTRAST;
   bodyPartsBuffer = [];
+  if (typeof xrayReset === 'function') xrayReset();
   renderBodyPartChips();
 }
 function setEditMode(id) {
@@ -61,6 +62,7 @@ function startEditStudy(id) {
   renderBodyPartChips();
   var cEl = document.getElementById('contrastInput');
   if (cEl) cEl.value = st.withContrast ? (st.contrastType || 'Так') : NO_CONTRAST;
+  if (typeof xrayFill === 'function') xrayFill(st);
   selectedStudyId = id;
   renderStudiesTable();
   renderDetail();
@@ -100,6 +102,7 @@ function addStudy(e) {
     withContrast: wc,
     contrastType: wc ? cv : ''
   };
+  if (typeof xrayFormData === 'function') Object.assign(data, xrayFormData());
   if (editingId) {
     var st = null;
     for (var i = 0; i < studies.length; i++) if (studies[i].id === editingId) { st = studies[i]; break; }
@@ -124,7 +127,7 @@ function addStudy(e) {
     uiAlert(idTaken(id) === 'trash' ? 'Дослідження з ID "' + id + '" лежить у кошику. Відновіть його або видаліть назавжди в «🗑 Кошик».' : 'ID "' + id + '" вже існує.');
     return;
   }
-  var newStudy = Object.assign({ id: id }, data, { pathologies: [], conclusion: '', protocolFile: null });
+  var newStudy = Object.assign({ id: id, conclusion: '' }, data, { pathologies: [], protocolFile: null });
   studies.push(newStudy);
   saveStudies();
   var protoFile = pendingProtocolFile;

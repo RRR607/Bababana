@@ -141,6 +141,10 @@ async function analyzeFileForStudy(file, studyId, manual, force) {
     else notify('У протоколі немає розділу «Висновок» — Gemini не викликався.');
     return;
   }
+  return analyzeTextForStudy(text, studyId, manual, force);
+}
+/* Те саме для готового тексту заключення (рентген: заключення набирається прямо в журналі). */
+async function analyzeTextForStudy(text, studyId, manual, force) {
   var st0 = studies.filter(function(x) { return x.id === studyId; })[0];
   var meta = geminiMeta(st0 && st0.species, st0 && st0.age, geminiHistory(st0));
   var num = st0 && st0.seq || '';
@@ -153,7 +157,7 @@ async function analyzeFileForStudy(file, studyId, manual, force) {
   if (!st) return;
   if (!items.length) { (manual ? uiAlert : notify)('Gemini не знайшов діагнозів у висновку.'); return; }
   var res = await reviewAiDiagnoses(items, st.id, text, st.pathologies || [], meta, r);
-  if (res === 'fresh') return analyzeFileForStudy(file, studyId, manual, true);
+  if (res === 'fresh') return analyzeTextForStudy(text, studyId, manual, true);
   if (!res) return;
   rememberDoctorChoice(r.key, num, r.model, items, res.kept);
   learnReview(st, r, text, meta, items, res.chosen, st.pathologies || []);

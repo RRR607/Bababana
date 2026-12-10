@@ -3,10 +3,10 @@
   var CT_ = window.__ctSync || (window.__ctSync = {});
 
   // ── Оглядові аркуші «Дослідження» (тварини з діагнозами в згорнутих групах) і «Діагнози» (плоский, для фільтрів) ──
-  var FMT_VERSION = 'v12';
+  var FMT_VERSION = 'v13';
   var OVERVIEW_CHUNK = window.CT_OVERVIEW_CHUNK || 1500;   // рядків в одному updateCells
-  var STUDY_COLS = ['ID', 'Дата', 'Кличка', 'Вид', 'Порода', 'Вік', 'Вага, кг', 'Стать', 'Власник', 'Ділянки тіла', 'Контраст', 'Діагнози', 'Локалізація', 'Примітки', 'Висновок', 'Протокол', 'Лікар', 'Дата заповнення'];
-  var STUDY_W = [80, 92, 110, 80, 150, 70, 70, 110, 150, 150, 130, 320, 200, 240, 260, 90, 170, 140];
+  var STUDY_COLS = ['ID', 'Дата', 'Кличка', 'Вид', 'Порода', 'Вік', 'Вага, кг', 'Стать', 'Власник', 'Ділянки тіла', 'Контраст', 'Діагнози', 'Локалізація', 'Примітки', 'Висновок', 'Протокол', 'Лікар', 'Дата заповнення', 'Тип', 'Опис рентгенограми'];
+  var STUDY_W = [80, 92, 110, 80, 150, 70, 70, 110, 150, 150, 130, 320, 200, 240, 260, 90, 170, 140, 80, 320];
   var DX_COLS = ['ID', 'Дата', 'Кличка', 'Вид', 'Порода', 'Власник', '№', 'Діагноз', 'Локалізація', 'Примітки', 'Джерело', 'Протокол'];
   var DX_W = [80, 92, 110, 80, 150, 150, 50, 300, 220, 260, 170, 90];
   function rgb(hex) { var n = parseInt(hex.slice(1), 16); return { red: (n >> 16 & 255) / 255, green: (n >> 8 & 255) / 255, blue: (n & 255) / 255 }; }
@@ -42,10 +42,11 @@
       var date = dateSerial(s.date);
       st.push([s.id, date !== null ? date : (s.date || ''), s.patientName || '', s.species || '', s.breed || '', s.age || '', isFinite(w) && w > 0 ? w : '',
                s.sex || '', s.owner || '', (s.bodyParts || []).join(', '), s.withContrast ? (s.contrastType || 'так') : '—',
-               p.length ? '▸ ' + plDx(p.length) + ': ' + p.map(function (x) { return x.diagnosis; }).join(', ') : 'без діагнозів', '', '', s.conclusion || '', link, s.doctor || '', s.protocolCreated ? String(s.protocolCreated).slice(0, 10) : '']);
+               p.length ? '▸ ' + plDx(p.length) + ': ' + p.map(function (x) { return x.diagnosis; }).join(', ') : 'без діагнозів', '', '', s.conclusion || '', link, s.doctor || '', s.protocolCreated ? String(s.protocolCreated).slice(0, 10) : '',
+               s.modality === 'xray' ? 'Рентген' : 'КТ', s.modality === 'xray' && s.xray ? (s.xray.description || '') : '']);
       if (p.length) {
         var start = st.length;
-        p.forEach(function (x) { st.push(['', '', '', '', '', '', '', '', '', '', '', (x.source === 'gemini' ? '• ✨ ' : '• ') + x.diagnosis, x.location || '', x.notes || '', '', '', '', '']); });
+        p.forEach(function (x) { st.push(['', '', '', '', '', '', '', '', '', '', '', (x.source === 'gemini' ? '• ✨ ' : '• ') + x.diagnosis, x.location || '', x.notes || '', '', '', '', '', '', '']); });
         groups.push([s.id, start, st.length]);
       }
       p.forEach(function (x, i) {

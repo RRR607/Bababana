@@ -109,7 +109,8 @@ function saveStudyDraft() {
       var el = form.elements[i];
       if (el.name) fields[el.name] = el.value;
     }
-    localStorage.setItem(STUDY_DRAFT_KEY, JSON.stringify({ fields: fields, bodyParts: bodyPartsBuffer }));
+    localStorage.setItem(STUDY_DRAFT_KEY, JSON.stringify({ fields: fields, bodyParts: bodyPartsBuffer,
+      modality: typeof formModality !== 'undefined' ? formModality : 'ct', proj: typeof xrayProjBuf !== 'undefined' ? xrayProjBuf : [] }));
   } catch (e) {}
 }
 function restoreStudyDraft() {
@@ -122,6 +123,11 @@ function restoreStudyDraft() {
       if (el.name && d.fields && d.fields[el.name] !== undefined) el.value = d.fields[el.name];
     }
     if (Array.isArray(d.bodyParts)) bodyPartsBuffer = d.bodyParts;
+    if (typeof setFormModality === 'function') {
+      if (Array.isArray(d.proj)) xrayProjBuf = d.proj.slice();
+      setFormModality(d.modality === 'xray' ? 'xray' : 'ct');
+      updateXrayCounter();
+    }
   } catch (e) {}
 }
 function clearStudyDraft() { try { localStorage.removeItem(STUDY_DRAFT_KEY); } catch (e) {} }
@@ -187,7 +193,7 @@ function studySearchText(s) {
   if (m.text === undefined) {
     // \u0001 між частинами — щоб запит не «склеював» кінець одного поля з початком іншого діагнозу
     m.text = [s.id, uaDate(s.date), s.seq ? '№' + s.seq + ' № ' + s.seq : '', s.date, s.patientName, s.species, s.breed, s.age, s.weight, s.sex, s.owner, s.doctor,
-      (s.bodyParts || []).map(function(b) { var c = canonBodyPart(b); return c !== b ? b + ' ' + c : b; }).join(' '), s.contrastType || '', s.conclusion || ''].filter(Boolean).join(' ').toLowerCase() +
+      (s.bodyParts || []).map(function(b) { var c = canonBodyPart(b); return c !== b ? b + ' ' + c : b; }).join(' '), s.contrastType || '', s.conclusion || '', (s.xray && s.xray.description) || '', (s.xray && (s.xray.projections || []).join(' ')) || '', s.modality === 'xray' ? 'рентген' : 'кт'].filter(Boolean).join(' ').toLowerCase() +
       (Array.isArray(s.pathologies) ? s.pathologies.map(function(p) {
         var cd = p.diagnosis && canonDx(p.diagnosis);   // і за актуальною назвою з довідника
         return '\u0001' + [p.shortId, p.diagnosis, cd !== p.diagnosis ? cd : '', p.location, p.notes, p.source === 'gemini' ? 'gemini ✨' : ''].filter(Boolean).join(' ').toLowerCase();
@@ -261,6 +267,7 @@ function studyMatchesFilters(study) {
   if (filterAge && (study.age || '').toLowerCase().indexOf(filterAge.toLowerCase()) === -1) return false;
   if (filterOwner && (study.owner || '').toLowerCase().indexOf(filterOwner.toLowerCase()) === -1) return false;
   if (filterBodyPart && !(study.bodyParts || []).some(function(b) { return canonBodyPart(b) === filterBodyPart; })) return false;
+  if (filterModality && modalityOf(study) !== filterModality) return false;
   if (filterContrast === 'with' && !study.withContrast) return false;
   if (filterContrast === 'without' && study.withContrast) return false;
   if (!searchQuery) return true;
@@ -455,13 +462,13 @@ function findIdGaps() {
   all.forEach(function(s) {
     var p = idParts(s.id); if (!p) return;
     var pad = /^0/.test(String(s.id).trim().slice(p.pre.length));
-    var g = groups[p.pre] || (groups[p.pre] = { byN: {}, w: p.w, pad: false });
+    var g = groups[p.pre] || (groups[p.pre] = { pre: p.pre, byN: {}, w: p.w, pad: false });
     if (!g.byN[p.n]) g.byN[p.n] = s;
     if (pad) { g.pad = true; g.w = Math.max(g.w, p.w); }
   });
   var res = { gaps: [], jumps: [], count: 0, ranges: {} };
-  Object.keys(groups).forEach(function(pre) {
-    var g = groups[pre], ns = Object.keys(g.byN).map(Number).sort(function(a, b) { return a - b; });
+  Object.keys(groups).forEach(function(gk) {
+    var g = groups[gk], pre = g.pre, ns = Object.keys(g.byN).map(Number).sort(function(a, b) { return a - b; });
     if (ns.length < 2) return;
     var fmt = function(n) { var x = String(n); while (g.pad && x.length < g.w) x = '0' + x; return pre + x; };
     res.ranges[pre] = [fmt(ns[0]), fmt(ns[ns.length - 1])];
@@ -492,7 +499,7 @@ function unignoreIdGaps(ids) {
 
 /* ── ⚙ Колонки таблиці досліджень ─────────────────────────────────────────
    Які колонки показувати — запам'ятовується в цьому браузері. ID завжди видно. */
-var TABLE_COLS = [['date', 'Дата'], ['name', 'Кличка'], ['species', 'Вид'], ['breed', 'Порода'], ['age', 'Вік'], ['weight', 'Вага, кг'],
+var TABLE_COLS = [['mod', 'Тип (КТ / рентген)'], ['date', 'Дата'], ['name', 'Кличка'], ['species', 'Вид'], ['breed', 'Порода'], ['age', 'Вік'], ['weight', 'Вага, кг'],
                   ['sex', 'Стать'], ['owner', 'Власник'], ['doctor', 'Лікар'], ['parts', 'Ділянки тіла'], ['contrast', 'Контраст'],
                   ['dx', 'Діагнози'], ['actions', 'Дії (Редагувати / Видалити)']];
 var COLS_KEY = CT_KEYS.cols;

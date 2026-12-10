@@ -444,10 +444,11 @@ async function importProtocol(file) {
     rememberCustom('bodyPart', bodyPartsBuffer, listFromDatalist('bodyPartList'));
     renderBodyPartChips();
   }
+  var conclusion = extractConclusion(allLines);
+  var mod = typeof applyImportedModality === 'function' ? applyImportedModality(allLines, file.name, conclusion) : null;
   saveStudyDraft();
   pendingAi = null;
   setPendingProtocol(file);
-  var conclusion = extractConclusion(allLines);
   if (readable && geminiReady() && geminiCfg().auto) {
     if (conclusion) {
       var who = { id: form.elements.studyId.value, patientName: form.elements.patientName.value, owner: form.elements.owner.value };
@@ -467,5 +468,5 @@ async function importProtocol(file) {
   } else if (isPdfFile && !readable) uiAlert('У цьому PDF немає тексту (схоже, це скан) — заповніть поля вручну. Файл прикріпиться після «Додати дослідження».', 'Протокол PDF');
   else if (!readable) uiAlert('Зі старого формату DOC дані не зчитуються — заповніть поля вручну. Файл прикріпиться після «Додати дослідження».', 'Протокол DOC');
   else if (missing.length) uiAlert('З протоколу заповнено полів: ' + got + '.\nДозаповніть: ' + missing.join(', ') + '.\nПотім натисніть «Додати дослідження» — протокол прикріпиться автоматично.', 'Протокол прочитано');
-  else notify('Протокол прочитано — перевірте поля й натисніть «Додати дослідження».');
+  else notify('Протокол ' + (mod && mod.modality === 'xray' ? 'рентгену' : 'КТ') + ' прочитано — перевірте поля й натисніть «Додати дослідження».');
 }

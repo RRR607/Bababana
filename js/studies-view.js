@@ -8,12 +8,16 @@ function renderStudiesTable() {
   var tbody = document.querySelector('#studiesTable tbody');
   if (!tbody) return;
   var filtered = studies.filter(studyMatchesFilters);
-  var sig = [searchQuery, filterPatient, filterSpecies, filterBreed, filterAge, filterOwner, filterBodyPart, filterContrast, studySort.key, studySort.dir].join('\u0001');
+  var sig = [searchQuery, filterPatient, filterSpecies, filterBreed, filterAge, filterOwner, filterBodyPart, filterContrast, filterModality, studySort.key, studySort.dir].join('\u0001');
   if (sig !== tableSig) { tableSig = sig; tableLimit = TABLE_PAGE; }
   if (studySort.key) {
     var k = studySort.key, dir = studySort.dir;
     filtered = filtered.map(function(s, i) { return [s, i]; }).sort(function(a, b) {
-      var x = String(a[0][k] || ''), y = String(b[0][k] || '');
+      var x = k === 'modality' ? modalityOf(a[0]) : String(a[0][k] || ''), y = k === 'modality' ? modalityOf(b[0]) : String(b[0][k] || '');
+      if (k === 'modality' && x === y) {   // у межах типу — свіжіші зверху
+        var dx = String(a[0].date || ''), dy = String(b[0].date || '');
+        return dx < dy ? 1 : dx > dy ? -1 : a[1] - b[1];
+      }
       if (!x !== !y) return x ? -1 : 1; // порожні — внизу
       var c = k === 'id' ? x.localeCompare(y, 'uk', { numeric: true, sensitivity: 'base' }) : (x < y ? -1 : x > y ? 1 : 0);
       return (c * dir) || (a[1] - b[1]);
@@ -62,12 +66,13 @@ function renderStudiesTable() {
       }).join('');
       dx = '<div class="dx-badge-row"><span class="' + bClass + '">' + pc + '</span></div><div class="dx-list">' + lines + '</div>';
     } else dx = '<span class="' + bClass + '">0</span> —';
-    var contrast = study.withContrast
+    var contrast = modalityOf(study) === 'xray' ? '<span class="dx-meta">—</span>' : study.withContrast
       ? '<span class="badge contrast">+</span> ' + highlight(study.contrastType || 'так', searchQuery)
       : '<span class="badge nocontrast">—</span>';
-    var fileIcon = study.protocolFile ? ' 📎' : '';
+    var fileIcon = (study.protocolFile ? ' 📎' : '') + (study.xray && study.xray.description ? ' <span title="Є опис рентгенограми">📝</span>' : '');
     html.push('<tr data-id="' + escapeHtml(study.id) + '"' + (study.id === selectedStudyId ? ' class="selected"' : '') + '>' +
       '<td class="id-cell c-id">' + highlight(study.id, searchQuery) + fileIcon + '</td>' +
+      '<td class="c-mod">' + modalityBadge(study) + '</td>' +
       '<td class="c-date">' + highlight(uaDate(study.date), searchQuery) + '</td>' +
       '<td class="c-name">' + highlight(study.patientName || '', searchQuery) +
         (pcount[patientKeyOf(study)] > 1 ? ' <span class="name-hist" title="Досліджень цього пацієнта: ' + pcount[patientKeyOf(study)] + '">🕘 ' + pcount[patientKeyOf(study)] + '</span>' : '') +
@@ -85,7 +90,7 @@ function renderStudiesTable() {
       '<td class="row-btns c-actions"><button class="edit-study" data-id="' + escapeHtml(study.id) + '">Редагувати</button>' +
       '<button class="danger delete-study" data-id="' + escapeHtml(study.id) + '">Видалити</button></td></tr>');
   });
-  if (extra) html.splice(html.length - 1, 0, '<tr class="gap-row"><td colspan="14">⋯ обране дослідження (у списку нижче)</td></tr>');
+  if (extra) html.splice(html.length - 1, 0, '<tr class="gap-row"><td colspan="15">⋯ обране дослідження (у списку нижче)</td></tr>');
   tbody.innerHTML = html.join('');
   var more = document.getElementById('tableMore');
   if (more) {
@@ -133,8 +138,9 @@ function renderDetailInner() {
     '<div class="grp grp-owner"><div class="grp-h">👤 Власник і дата</div><div class="grp-kv">' +
       kv('Власник', e(study.owner)) + kv('Дата', e(uaDate(study.date))) + kv('Лікар', e(study.doctor)) +
       kv('Дата заповнення', study.protocolCreated ? escapeHtml(fmtDateTimeUa(study.protocolCreated)) : '—') + '</div></div>' +
-    '<div class="grp grp-study"><div class="grp-h">🩻 Дослідження</div><div class="grp-kv">' +
-      kv('Ділянки тіла', parts) + kv('Контраст', contrast) + '</div></div>' + patientHistoryHtml(study);
+    '<div class="grp grp-study"><div class="grp-h">🩻 Дослідження · ' + (modalityOf(study) === 'xray' ? 'рентген' : 'КТ') + '</div><div class="grp-kv">' +
+      kv('Ділянки тіла', parts) + (modalityOf(study) === 'xray' ? xrayDetailKv(study, kv) : kv('Контраст', contrast)) + '</div></div>' +
+    xrayDetailHtml(study) + patientHistoryHtml(study);
   var n = (study.pathologies || []).length;
   var dxTitle = document.getElementById('dxGroupTitle');
   if (dxTitle) dxTitle.textContent = '🩺 Діагнози / знахідки · ' + n;
@@ -315,8 +321,10 @@ function patientHistoryHtml(study) {
     if (span) trend.push('Під наглядом <b>' + span + '</b>');
     var w = hist.slice().reverse().map(function(s) { return String(s.weight || '').trim().replace(',', '.'); }).filter(function(x) { return x && !isNaN(+x); });
     if (w.length > 1) trend.push('вага ' + w.slice(0, -1).map(escapeHtml).join(' → ') + ' → <b>' + escapeHtml(w[w.length - 1]) + ' кг</b>');
+    var nx = hist.filter(function(s) { return modalityOf(s) === 'xray'; }).length;
+    if (nx) trend.push('КТ: <b>' + (hist.length - nx) + '</b> · рентген: <b>' + nx + '</b>');
     var nc = hist.filter(function(s) { return s.withContrast; }).length;
-    trend.push('з контрастом: ' + nc + ' з ' + hist.length);
+    if (hist.length - nx) trend.push('з контрастом: ' + nc + ' з ' + (hist.length - nx) + ' КТ');
     h += '<div class="hist-trend">' + trend.join(' · ') +
       ' <button type="button" class="small hist-filter" data-key="' + escapeHtml(patientKeyOf(study)) + '">🔎 Показати всі в списку</button></div><ul class="hist">';
     hist.forEach(function(s, i) {
@@ -327,13 +335,14 @@ function patientHistoryHtml(study) {
         var isNew = prevDx && prevDx.indexOf(dkey(p.diagnosis)) === -1;
         return '<span' + (isNew ? ' class="new" title="Нове порівняно з попереднім дослідженням">● ' : '>') + escapeHtml(p.diagnosis) + '</span>';
       }).join('');
-      h += '<li' + (s === study ? ' class="cur"' : '') + '><div class="h-top"><span class="h-date">' + fmtDateUa(s.date) + '</span>' +
+      h += '<li' + (s === study ? ' class="cur"' : '') + '><div class="h-top">' + modalityBadge(s) + '<span class="h-date">' + fmtDateUa(s.date) + '</span>' +
         (s === study ? '<span class="h-id-cur">' + escapeHtml(s.id) + '</span><span class="h-cur">поточне</span>'
                      : '<a href="#" class="h-id" data-goto="' + escapeHtml(s.id) + '" title="Відкрити це дослідження">' + escapeHtml(s.id) + '</a>') +
         '<span class="h-gap">' + (prev ? (gap ? '+' + gap : '') : 'перше') + '</span>' +
         (s.withContrast ? '<span class="h-c">контраст</span>' : '') + '</div>' +
         ((s.bodyParts || []).length ? '<div class="h-parts">' + s.bodyParts.map(escapeHtml).join(' · ') + '</div>' : '') +
-        '<div class="h-dx">' + (dx || '<em>без діагнозів</em>') + '</div></li>';
+        '<div class="h-dx">' + (dx || '<em>без діагнозів</em>') + '</div>' +
+        (s.conclusion ? '<div class="h-concl" title="' + escapeHtml(s.conclusion) + '">' + escapeHtml(s.conclusion.length > 140 ? s.conclusion.slice(0, 140) + '…' : s.conclusion) + '</div>' : '') + '</li>';
     });
     h += '</ul>';
   }

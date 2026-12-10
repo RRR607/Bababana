@@ -308,8 +308,8 @@ function startApp() {
   var resetBtn = document.getElementById('resetFilters');
   if (resetBtn) resetBtn.addEventListener('click', function() {
     filterPatient = '';
-    searchQuery = filterSpecies = filterBreed = filterAge = filterOwner = filterBodyPart = filterContrast = '';
-    ['searchInput','speciesFilter','breedFilter','ageFilter','ownerFilter','bodyPartFilter','contrastFilter'].forEach(function(id) {
+    searchQuery = filterSpecies = filterBreed = filterAge = filterOwner = filterBodyPart = filterContrast = filterModality = '';
+    ['searchInput','speciesFilter','breedFilter','ageFilter','ownerFilter','bodyPartFilter','contrastFilter','modalityFilter'].forEach(function(id) {
       var el = document.getElementById(id);
       if (el) el.value = '';
     });
