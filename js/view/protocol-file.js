@@ -21,12 +21,9 @@ function updateProtocolFileUI() {
     var f = st.protocolFile;
     var attachedDate = f.attachedAt ? new Date(f.attachedAt).toLocaleString('uk-UA') : '-';
     var status = f.docUrl && !f.pendingUpload
-      ? '<div class="protocol-file-status ok">✓ На Google Диску — «Відкрити в браузері»' + (isPdf(f) ? '' : ', там його можна редагувати') + '.</div>'
-      : '<div class="protocol-file-status wait">● Ще не на Google Диску — натисніть «💾 Зберегти» угорі.</div>';
-    infoEl.innerHTML = '<div class="protocol-file-attached">' +
-      '<div><strong>' + (isPdf(f) ? '📕 ' : '📄 ') + escapeHtml(f.name) + '</strong></div>' +
-      '<div class="protocol-file-meta">' + (f.size ? 'Розмір: ' + formatFileSize(f.size) + ' · ' : '') + 'Прикріплено: ' + attachedDate + '</div>' +
-      status + '</div>';
+      ? html`<div class="protocol-file-status ok">✓ На Google Диску — «Відкрити в браузері»${isPdf(f) ? '' : ', там його можна редагувати'}.</div>`
+      : html`<div class="protocol-file-status wait">● Ще не на Google Диску — натисніть «💾 Зберегти» угорі.</div>`;
+    setHtml(infoEl, html`<div class="protocol-file-attached"><div><strong>${isPdf(f) ? '📕 ' : '📄 '}${f.name}</strong></div><div class="protocol-file-meta">${f.size ? 'Розмір: ' + formatFileSize(f.size) + ' · ' : ''}Прикріплено: ${attachedDate}</div>${status}</div>`);
     opBtn.classList.remove('hidden');
     dlBtn.classList.toggle('hidden', isPdf(f));
     var pdfBtn = document.getElementById('downloadPdfBtn');
@@ -37,7 +34,7 @@ function updateProtocolFileUI() {
     if (raBtn) raBtn.classList.toggle('hidden', !(window.geminiReady && geminiReady()));
     if (typeof updateTgUI === 'function') updateTgUI();
   } else {
-    infoEl.innerHTML = '<div class="protocol-file-empty">Заключення ще не прикріплено. Натисніть «Прикріпити файл» і виберіть DOCX або PDF.</div>';
+    setHtml(infoEl, html`<div class="protocol-file-empty">Заключення ще не прикріплено. Натисніть «Прикріпити файл» і виберіть DOCX або PDF.</div>`);
     opBtn.classList.add('hidden');
     dlBtn.classList.add('hidden');
     var pdfBtn0 = document.getElementById('downloadPdfBtn');

@@ -8,10 +8,10 @@
   var CUR = window.CT_VERSION = meta ? meta.content : '';
   var OK_KEY = (window.CT_KEYS && CT_KEYS.versionOk) || 'ct.version.ok', CHECK_MS = 30 * 60 * 1000, lastCheck = 0, offered = '';
 
-  function bar(id, html, cls) {
+  function bar(id, h, cls) {
     var el = document.getElementById(id);
     if (!el) { el = document.createElement('div'); el.id = id; el.className = 'ver-bar ' + (cls || ''); el.setAttribute('role', 'status'); document.body.appendChild(el); }
-    el.innerHTML = html;
+    setHtml(el, h);
     return el;
   }
   async function getManifest() {
@@ -39,7 +39,7 @@
   function offerUpdate(v) {
     if (offered === v) return;
     offered = v;
-    var el = bar('verNew', '🔄 Вийшла нова версія журналу. <button type="button" class="ver-go">Оновити</button><button type="button" class="ver-x" aria-label="Пізніше" title="Пізніше">×</button>', 'ver-new');
+    var el = bar('verNew', html`🔄 Вийшла нова версія журналу. <button type="button" class="ver-go">Оновити</button><button type="button" class="ver-x" aria-label="Пізніше" title="Пізніше">×</button>`, 'ver-new');
     el.querySelector('.ver-go').onclick = function () { if (window.hardReload) hardReload(); else location.reload(); };
     el.querySelector('.ver-x').onclick = function () { el.remove(); };
   }
@@ -51,8 +51,7 @@
     if (!first || localStorage.getItem(OK_KEY) === CUR) return;
     var bad = await verifyFiles(m);
     if (!bad.length) { localStorage.setItem(OK_KEY, CUR); var w = document.getElementById('verBad'); if (w) w.remove(); return; }
-    var el = bar('verBad', '⚠ Завантажено не всі файли оновлення ' + escapeHtml(CUR) + '. Бракує або пошкоджено: <b>' +
-      bad.map(escapeHtml).join(', ') + '</b>. Завантажте їх на GitHub ще раз і оновіть сторінку. <button type="button" class="ver-x" aria-label="Закрити" title="Закрити">×</button>', 'ver-bad');
+    var el = bar('verBad', html`⚠ Завантажено не всі файли оновлення ${CUR}. Бракує або пошкоджено: <b>${bad.join(', ')}</b>. Завантажте їх на GitHub ще раз і оновіть сторінку. <button type="button" class="ver-x" aria-label="Закрити" title="Закрити">×</button>`, 'ver-bad');
     el.querySelector('.ver-x').onclick = function () { el.remove(); };
   }
   window.CTVersion = { check: check, verifyFiles: verifyFiles };

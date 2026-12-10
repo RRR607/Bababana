@@ -57,7 +57,7 @@ function refreshBodyPartFilter() {
   names.forEach(function(x) { seen[x] = 1; });
   studies.forEach(function(s) { (s.bodyParts || []).forEach(function(x) { if (x && !seen[x]) { seen[x] = 1; names.push(x); } }); });
   var cur = sel.value;
-  sel.innerHTML = '<option value="">Усі ділянки тіла</option>' + names.map(function(x) { return '<option>' + escapeHtml(x) + '</option>'; }).join('');
+  setHtml(sel, html`<option value="">Усі ділянки тіла</option>${names.map(function(x) { return html`<option>${x}</option>`; })}`);
   sel.value = names.indexOf(cur) !== -1 ? cur : '';
   if (sel.value !== cur && typeof filterBodyPart !== 'undefined') { filterBodyPart = ''; }
 }
@@ -109,11 +109,11 @@ window.openBodyPartPicker = function() {
 function renderBodyPartChips() {
   var c = document.getElementById('bodyPartChips');
   if (!c) return;
-  c.innerHTML = '';
+  setHtml(c, '');
   bodyPartsBuffer.forEach(function(part, i) {
     var chip = document.createElement('span');
     chip.className = 'chip';
-    chip.innerHTML = escapeHtml(part) + ' <button type="button" data-idx="' + i + '">×</button>';
+    setHtml(chip, html`${part} <button type="button" data-idx="${i}">×</button>`);
     c.appendChild(chip);
   });
   if (typeof modalityEach === 'function') modalityEach('onPartsChanged');

@@ -261,15 +261,15 @@ function studyHiddenBy(study) { return CTModel.hiddenBy(study, currentFilters(),
 /* Текст для HTML з підсвіченим запитом. Приймає СИРИЙ текст (не екранований): спершу шукає збіги в сирому тексті,
    потім екранує кожен шматок — тож дані з протоколів («<», «&», теги) показуються як текст, а не виконуються,
    і підсвітка не ламає коди на кшталт «&amp;». */
-function highlight(text, query) {
+function highlight(text, query) {   // → html`…`
   var s = text == null ? '' : String(text);
   var q = String(query || '').toLowerCase(), low = s.toLowerCase(), out = '', i = 0, j;
-  if (!q || !s || low.length !== s.length) return escapeHtml(s);   // рідкісні літери, що змінюють довжину, — без підсвітки
+  if (!q || !s || low.length !== s.length) return raw(escapeHtml(s));   // рідкісні літери, що змінюють довжину, — без підсвітки
   while ((j = low.indexOf(q, i)) !== -1) {
     out += escapeHtml(s.slice(i, j)) + '<mark>' + escapeHtml(s.slice(j, j + q.length)) + '</mark>';
     i = j + q.length;
   }
-  return out + escapeHtml(s.slice(i));
+  return raw(out + escapeHtml(s.slice(i)));
 }
 function populateBreedFilter() {
   var sel = document.getElementById('breedFilter');
@@ -278,9 +278,7 @@ function populateBreedFilter() {
   var breeds = {};
   studies.forEach(function(s) { if (s.breed) breeds[s.breed] = true; });
   var list = Object.keys(breeds).sort(function(a, b) { return a.localeCompare(b, 'uk'); });
-  sel.innerHTML = '<option value="">Усі породи</option>' + list.map(function(b) {
-    return '<option value="' + escapeHtml(b) + '">' + escapeHtml(b) + '</option>';
-  }).join('');
+  setHtml(sel, html`<option value="">Усі породи</option>${list.map(function(b) { return html`<option value="${b}">${b}</option>`; })}`);
   if (cur && list.indexOf(cur) !== -1) sel.value = cur;
 }
 var SORT_KEY = CT_KEYS.sort;
@@ -387,12 +385,9 @@ function applyHiddenCols() {
 }
 function renderColsPop() {
   var pop = document.getElementById('colsPop'), h = hiddenCols();
-  pop.innerHTML = '<div class="cols-h">Показувати колонки</div>' +
-    '<label class="cols-i disabled"><input type="checkbox" checked disabled> ID</label>' +
-    TABLE_COLS.map(function(c) {
-      return '<label class="cols-i"><input type="checkbox" data-col="' + c[0] + '"' + (h.indexOf(c[0]) === -1 ? ' checked' : '') + '> ' + c[1] + '</label>';
-    }).join('') +
-    '<div class="cols-f"><button type="button" class="small" data-cols="all">Усі</button><button type="button" class="small" data-cols="default">Як спочатку</button></div>';
+  setHtml(pop, html`<div class="cols-h">Показувати колонки</div><label class="cols-i disabled"><input type="checkbox" checked disabled> ID</label>${TABLE_COLS.map(function(c) {
+      return html`<label class="cols-i"><input type="checkbox" data-col="${c[0]}"${h.indexOf(c[0]) === -1 ? raw(' checked') : ''}> ${c[1]}</label>`;
+    })}<div class="cols-f"><button type="button" class="small" data-cols="all">Усі</button><button type="button" class="small" data-cols="default">Як спочатку</button></div>`);
 }
 document.addEventListener('DOMContentLoaded', function() {
   applyHiddenCols();

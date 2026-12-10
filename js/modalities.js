@@ -24,10 +24,10 @@
        searchText(s)              додатковий текст для пошуку
        summary(s)                 короткий підсумок (аркуш Google, оцінка в деталях)
        sheetText(s)               остання колонка аркуша «Дослідження»
-       partsCell(s)               HTML клітинки «Ділянки тіла» (замість списку ділянок)
-       detailKv(s, kv, contrast)  рядки блоку «Дослідження» в деталях
-       detailHtml(s)              окремий блок у деталях
-       historyDx(s)               HTML замість діагнозів в історії пацієнта
+       partsCell(s)               html`…` клітинки «Ділянки тіла» (замість списку ділянок)
+       detailKv(s, kv, contrast)  html`…` — рядки блоку «Дослідження» в деталях
+       detailHtml(s)              html`…` — окремий блок у деталях
+       historyDx(s)               html`…` замість діагнозів в історії пацієнта
        normalize(s, note)         привести свої дані до поточного формату (js/model/schema.js); нічого не видаляти
        claimImport(lines, isDocx) true — файл, що імпортується, — бланк саме цього типу
        applyImport(file, lines)   заповнити форму з такого бланка (async)
@@ -69,22 +69,22 @@ function studyIdLabel(s) {
   if (!id || /^[A-Za-zА-ЯҐЄІЇа-яґєії]+\s*[-–]/.test(id)) return id;
   return modalityDef(s).prefix + id;
 }
-function modalityBadge(s) {
+function modalityBadge(s) {   // → html`…`
   var d = modalityDef(s);
-  return '<span class="mod-badge ' + d.badgeCls + '" title="' + escapeHtml(d.badgeTitle || d.title) + '">' + escapeHtml(d.badge) + '</span>';
+  return html`<span class="mod-badge ${d.badgeCls}" title="${d.badgeTitle || d.title}">${d.badge}</span>`;
 }
 
 /* Кнопки «тип» у формі й вкладки над таблицею будуються з реєстру. */
 function renderModalityControls() {
   var sw = document.querySelector('#newStudyForm .mod-switch');
-  if (sw) sw.innerHTML = modalityList().map(function(d) {
+  setHtml(sw, html`${modalityList().map(function(d) {
     var on = d.key === formModality;
-    return '<button type="button" data-mod="' + d.key + '" class="' + (on ? 'on' : '') + '" aria-pressed="' + on + '">' + escapeHtml(d.switchLabel) + '</button>';
-  }).join('');
+    return html`<button type="button" data-mod="${d.key}" class="${on ? 'on' : ''}" aria-pressed="${on}">${d.switchLabel}</button>`;
+  })}`);
   var tabs = document.getElementById('modTabs');
-  if (tabs) tabs.innerHTML = modalityList().map(function(d) {
-    return '<button type="button" role="tab" data-mt="' + d.key + '">' + escapeHtml(d.tabLabel) + ' <span class="mt-n"></span></button>';
-  }).join('') + '<button type="button" role="tab" data-mt="">Усі <span class="mt-n"></span></button>';
+  setHtml(tabs, html`${modalityList().map(function(d) {
+    return html`<button type="button" role="tab" data-mt="${d.key}">${d.tabLabel} <span class="mt-n"></span></button>`;
+  })}<button type="button" role="tab" data-mt="">Усі <span class="mt-n"></span></button>`);
   if (typeof studies !== 'undefined' && typeof renderModTabs === 'function') renderModTabs();
 }
 

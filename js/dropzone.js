@@ -20,7 +20,7 @@
     if (ov) return;
     ov = document.createElement('div');
     ov.id = 'dropOverlay';
-    ov.innerHTML = '<div class="drop-card"><div class="drop-ico">📄</div><b>Відпустіть, щоб додати протокол</b><span>DOCX або PDF · дані заповняться в «Новому дослідженні»</span></div>';
+    setHtml(ov, html`<div class="drop-card"><div class="drop-ico">📄</div><b>Відпустіть, щоб додати протокол</b><span>DOCX або PDF · дані заповняться в «Новому дослідженні»</span></div>`);
     document.body.appendChild(ov);
     var t = detailTarget();
     if (t) {

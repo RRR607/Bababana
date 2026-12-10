@@ -13,7 +13,7 @@
       s.classList.toggle('ok', has);
     }
     var gm = el('geminiBtn');
-    if (gm && !gm.querySelector('.gm-count')) gm.insertAdjacentHTML('beforeend', '<span class="am-s">не налаштовано</span>');
+    if (gm && !gm.querySelector('.gm-count')) addHtml(gm, 'beforeend', html`<span class="am-s">не налаштовано</span>`);
     var t = el('telegramBtn');
     if (t) {
       var ts = t.querySelector('.am-s');

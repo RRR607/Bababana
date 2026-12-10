@@ -22,7 +22,7 @@ function pickerRender() {
   var searchEl = document.getElementById('pickerSearch');
   var q = (searchEl && searchEl.value || '').trim();
   var f = q.toLowerCase();
-  box.innerHTML = '';
+  setHtml(box, '');
   var all = cfg.options.concat(picker.extra.filter(function(x) { return cfg.options.indexOf(x) === -1; }));
   var items = all.filter(function(o) { return !f || o.toLowerCase().indexOf(f) !== -1; });
   if (cfg.allowCustom && q && !all.some(function(o) { return o.toLowerCase() === f; })) {
@@ -52,12 +52,12 @@ function pickerRender() {
     if (cfg.editable) {
       var act = document.createElement('span');
       act.className = 'ms-acts';
-      act.innerHTML = '<button type="button" class="ms-act" data-act="rename" title="Перейменувати">✎</button><button type="button" class="ms-act del" data-act="remove" title="Прибрати зі списку">✕</button>';
+      setHtml(act, html`<button type="button" class="ms-act" data-act="rename" title="Перейменувати">✎</button><button type="button" class="ms-act del" data-act="remove" title="Прибрати зі списку">✕</button>`);
       lab.appendChild(act);
     }
     box.appendChild(lab);
   });
-  if (!box.children.length) box.innerHTML = '<div class="ms-empty">Нічого не знайдено.</div>';
+  if (!box.children.length) setHtml(box, html`<div class="ms-empty">Нічого не знайдено.</div>`);
   var pc = document.getElementById('pickerCount');
   if (pc) pc.textContent = cfg.multi ? ('Обрано: ' + picker.selected.size) : '';
 }

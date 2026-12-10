@@ -4,27 +4,23 @@
 function openGeminiSettings() {
   var c = geminiCfg();
   var m = uiModal({ title: '✨ Gemini — діагнози з протоколу', backdrop: true,
-    body: '<p class="ui-msg">Коли ви додаєте протокол (DOCX або PDF), сайт бере з нього висновок, надсилає в Gemini і додає знайдені діагнози до дослідження. Дані власника в Gemini не надсилаються.</p>' +
-      '<label class="field"><span>API-ключ Gemini</span><input type="password" id="gmKey" autocomplete="off" placeholder="AIza…"></label>' +
-      '<p class="ui-hint">Ключ можна створити безкоштовно в Google AI Studio: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. Зберігається лише в цьому браузері.</p>' +
-      '<label class="field"><span>Модель</span><select id="gmModel"></select></label>' +
-      '<p class="ui-hint" id="gmChain"></p>' +
-      '<label class="check-line"><input type="checkbox" id="gmAuto"> Аналізувати висновок автоматично при додаванні протоколу</label>' +
-      '<p class="ui-err" hidden></p><p class="ui-hint" id="gmOk" hidden></p>',
-    footer: '<span>' + (c.key ? '<button type="button" class="danger" id="gmDel">Видалити ключ</button>' : '') + '</span><span class="btn-row">' +
-      '<button type="button" id="gmLearnExport" title="Рішення лікаря щодо пропозицій Gemini — у файл .md для аналізу">📄 Навчання в MD</button>' +
-      '<button type="button" id="gmPromptTest" title="Порівняти відповіді Gemini з діагнозами лікаря на останніх дослідженнях">🧪 Тест промту</button>' +
-      '<button type="button" id="gmTest">Перевірити</button><button type="button" class="ui-cancel">Скасувати</button>' +
-      '<button type="button" class="ui-ok">Зберегти</button></span>' });
+    body: html`<p class="ui-msg">Коли ви додаєте протокол (DOCX або PDF), сайт бере з нього висновок, надсилає в Gemini і додає знайдені діагнози до дослідження. Дані власника в Gemini не надсилаються.</p>
+      <label class="field"><span>API-ключ Gemini</span><input type="password" id="gmKey" autocomplete="off" placeholder="AIza…"></label>
+      <p class="ui-hint">Ключ можна створити безкоштовно в Google AI Studio: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. Зберігається лише в цьому браузері.</p>
+      <label class="field"><span>Модель</span><select id="gmModel"></select></label>
+      <p class="ui-hint" id="gmChain"></p>
+      <label class="check-line"><input type="checkbox" id="gmAuto"> Аналізувати висновок автоматично при додаванні протоколу</label>
+      <p class="ui-err" hidden></p><p class="ui-hint" id="gmOk" hidden></p>`,
+    footer: html`<span>${c.key ? html`<button type="button" class="danger" id="gmDel">Видалити ключ</button>` : ''}</span><span class="btn-row"><button type="button" id="gmLearnExport" title="Рішення лікаря щодо пропозицій Gemini — у файл .md для аналізу">📄 Навчання в MD</button><button type="button" id="gmPromptTest" title="Порівняти відповіді Gemini з діагнозами лікаря на останніх дослідженнях">🧪 Тест промту</button><button type="button" id="gmTest">Перевірити</button><button type="button" class="ui-cancel">Скасувати</button><button type="button" class="ui-ok">Зберегти</button></span>` });
   var ov = m.root;
   var $ = function(id) { return ov.querySelector('#' + id); };
   $('gmKey').value = c.key; $('gmAuto').checked = c.auto !== false;
   var fillModels = function(sel) {
     var st = geminiState(), now = Date.now();
-    var opts = ['<option value="auto">Авто — сама обирає й перемикає (рекомендовано)</option>'];
-    st.models.forEach(function(n) { opts.push('<option value="' + escapeHtml(n) + '">' + escapeHtml(n) + (st.cool[n] > now ? ' — відпочиває' : '') + '</option>'); });
-    if (sel && sel !== 'auto' && st.models.indexOf(sel) === -1) opts.push('<option value="' + escapeHtml(sel) + '">' + escapeHtml(sel) + '</option>');
-    $('gmModel').innerHTML = opts.join('');
+    var opts = [html`<option value="auto">Авто — сама обирає й перемикає (рекомендовано)</option>`];
+    st.models.forEach(function(n) { opts.push(html`<option value="${n}">${n}${st.cool[n] > now ? ' — відпочиває' : ''}</option>`); });
+    if (sel && sel !== 'auto' && st.models.indexOf(sel) === -1) opts.push(html`<option value="${sel}">${sel}</option>`);
+    setHtml($('gmModel'), htmlJoin(opts));
     $('gmModel').value = sel || 'auto';
     var chainTxt = st.models.slice(0, GEMINI_MAX_TRIES).map(function(n) {
       return n + (n === st.lastOk ? ' ✓' : '') + (st.cool[n] > now ? ' (відпочиває до ' + new Date(st.cool[n]).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }) + ')' : '');

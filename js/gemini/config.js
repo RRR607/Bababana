@@ -22,11 +22,10 @@ function updateGeminiBtn() {
   var c = geminiCfg();
   b.classList.toggle('on', !!c.key);
   b.classList.toggle('off', !!c.key && !c.auto);
-  if (!c.key) { b.innerHTML = '✨ Gemini'; b.title = 'Gemini: налаштувати'; return; }
+  if (!c.key) { setHtml(b, html`✨ Gemini`); b.title = 'Gemini: налаштувати'; return; }
   var sum = geminiSummary();
   var pct = sum.best ? Math.round((1 - sum.best.left / sum.best.limit) * 100) : null;
-  b.innerHTML = '✨ Gemini <span class="gm-count">' + (sum.best ? sum.best.left + ' лишилось' : sum.req + ' сьогодні') + '</span>' +
-    (pct !== null ? '<span class="gm-mini"><i style="width:' + pct + '%" class="' + (pct >= 90 ? 'hi' : pct >= 60 ? 'mid' : '') + '"></i></span>' : '');
+  setHtml(b, html`✨ Gemini <span class="gm-count">${sum.best ? sum.best.left + ' лишилось' : sum.req + ' сьогодні'}</span>${pct !== null ? html`<span class="gm-mini"><i style="width:${pct}%" class="${pct >= 90 ? 'hi' : pct >= 60 ? 'mid' : ''}"></i></span>` : ''}`);
   b.title = 'Gemini: ' + (c.auto ? 'автоаналіз увімкнено' : 'автоаналіз вимкнено') + '. Сьогодні ' + sum.req + ' запитів, ' + fmtTokens(sum.tok) + ' токенів. Натисніть, щоб побачити ліміти.';
 }
 /* Текст для аналізу — ЛИШЕ розділ «Висновок» («Висновок по протоколу: … ознакам:» + перелік).

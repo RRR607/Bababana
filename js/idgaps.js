@@ -4,30 +4,30 @@
 
 function openIdGaps() {
   var m = uiModal({ cls: 'idgaps-dialog',
-    footer: '<span></span><span><button type="button" class="ig-copy">⧉ Скопіювати список</button><button type="button" class="ui-cancel">Закрити</button></span>' });
-  var who = function(s) { return '<b>' + escapeHtml(studyIdLabel(s)) + '</b> ' + escapeHtml([s.patientName, s.species].filter(Boolean).join(' · ')) + (trash.indexOf(s) !== -1 ? ' <span class="ig-trash">(у кошику)</span>' : ''); };
+    footer: html`<span></span><span><button type="button" class="ig-copy">⧉ Скопіювати список</button><button type="button" class="ui-cancel">Закрити</button></span>` });
+  var who = function(s) { return html`<b>${studyIdLabel(s)}</b> ${[s.patientName, s.species].filter(Boolean).join(' · ')}${trash.indexOf(s) !== -1 ? html` <span class="ig-trash">(у кошику)</span>` : ''}`; };
   var dd = function(s) { var x = uaDate(s.date); return x ? x.slice(0, 5) : '—'; };
-  var nums = function(n) { return '<em>' + pluralN(n, 'номер', 'номери', 'номерів') + '</em>'; };
+  var nums = function(n) { return html`<em>${pluralN(n, 'номер', 'номери', 'номерів')}</em>`; };
   var r;
   var render = function() {
     r = findIdGaps();
     var ign = idGapIgnored().filter(function(x) { return x.indexOf('far:') !== 0; });
     var rows = r.gaps.map(function(g, i) {
-      var ms = g.missing, label = escapeHtml(ms[0]);
-      if (ms.length > 1) label = (+idParts(ms[ms.length - 1]).n - idParts(ms[0]).n + 1 === ms.length ? escapeHtml(ms[0]) + '–' + escapeHtml(ms[ms.length - 1]) : ms.map(escapeHtml).join(', ')) + nums(ms.length);
-      return '<tr data-i="' + i + '"><td class="ig-id">' + label + '</td><td class="ig-nb">' + who(g.a) + ' &nbsp;→&nbsp; ' + who(g.b) + '</td><td class="ig-d">' + dd(g.a) + ' → ' + dd(g.b) + '</td>' +
-        '<td class="row-btns"><button type="button" class="ig-skip" title="Номер свідомо не використано — більше не показувати">Не пропуск</button></td></tr>';
-    }).join('') + r.jumps.map(function(j, i) {
-      return '<tr class="ig-jump" data-j="' + i + '"><td>ℹ ' + escapeHtml(j.a.id) + ' → ' + escapeHtml(j.b.id) + '</td><td colspan="2">великий розрив нумерації (' + (j.diff - 1) + ') — не рахується як пропуск (нова серія номерів?)</td>' +
-        '<td class="row-btns"><button type="button" class="ig-skipj">Не показувати</button></td></tr>';
-    }).join('');
+      var ms = g.missing, label = ms[0];
+      if (ms.length > 1) label = html`${+idParts(ms[ms.length - 1]).n - idParts(ms[0]).n + 1 === ms.length ? ms[0] + '–' + ms[ms.length - 1] : ms.join(', ')}${nums(ms.length)}`;
+      return html`<tr data-i="${i}"><td class="ig-id">${label}</td><td class="ig-nb">${who(g.a)} &nbsp;→&nbsp; ${who(g.b)}</td><td class="ig-d">${dd(g.a)} → ${dd(g.b)}</td>
+        <td class="row-btns"><button type="button" class="ig-skip" title="Номер свідомо не використано — більше не показувати">Не пропуск</button></td></tr>`;
+    }).concat(r.jumps.map(function(j, i) {
+      return html`<tr class="ig-jump" data-j="${i}"><td>ℹ ${j.a.id} → ${j.b.id}</td><td colspan="2">великий розрив нумерації (${j.diff - 1}) — не рахується як пропуск (нова серія номерів?)</td>
+        <td class="row-btns"><button type="button" class="ig-skipj">Не показувати</button></td></tr>`;
+    }));
     var ranges = Object.keys(r.ranges).map(function(k) { return r.ranges[k][0] + '–' + r.ranges[k][1]; }).join(', ');
     m.setTitle('🔢 Пропущені номери' + (r.count ? ' · ' + r.count : ''));
-    m.setBody('<p class="ui-msg">' + (r.count ? 'Номерів, яких немає в журналі (ні серед досліджень, ні в кошику): <b>' + r.count + '</b> у ' + r.gaps.length + ' ' + plural(r.gaps.length, 'місці', 'місцях', 'місцях') + '. Можливо, їх пропустили під час внесення.'
-        : '✓ Пропусків немає' + (ranges ? ' — номери ' + escapeHtml(ranges) + ' ідуть підряд.' : '.')) + '</p>' +
-      (rows ? '<div class="trash-wrap"><table class="trash-table ig-table"><thead><tr><th>Пропущено</th><th>Між дослідженнями</th><th>Дати</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '') +
-      '<p class="ui-hint">«Не пропуск» — номер свідомо не використано: більше не показується (і в попередженні після додавання дослідження).' +
-      (ign.length ? ' <a href="#" class="ig-show">Позначено «не пропуск»: ' + ign.length + ' · повернути всі</a>' : '') + '</p>');
+    m.setBody(html`<p class="ui-msg">${r.count
+        ? html`Номерів, яких немає в журналі (ні серед досліджень, ні в кошику): <b>${r.count}</b> у ${r.gaps.length} ${plural(r.gaps.length, 'місці', 'місцях', 'місцях')}. Можливо, їх пропустили під час внесення.`
+        : '✓ Пропусків немає' + (ranges ? ' — номери ' + ranges + ' ідуть підряд.' : '.')}</p>${rows.length
+      ? html`<div class="trash-wrap"><table class="trash-table ig-table"><thead><tr><th>Пропущено</th><th>Між дослідженнями</th><th>Дати</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}
+      <p class="ui-hint">«Не пропуск» — номер свідомо не використано: більше не показується (і в попередженні після додавання дослідження).${ign.length ? html` <a href="#" class="ig-show">Позначено «не пропуск»: ${ign.length} · повернути всі</a>` : ''}</p>`);
     m.$('.ig-copy').disabled = !r.count;
   };
   render();

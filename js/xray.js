@@ -38,10 +38,10 @@ function xrayTemplateKey(part) {
 function renderXrayProj() {
   var box = document.getElementById('xrProj');
   if (!box) return;
-  box.innerHTML = XRAY_PROJ.map(function(p) {
+  setHtml(box, html`${XRAY_PROJ.map(function(p) {
     var on = xrayProjBuf.indexOf(p) !== -1;
-    return '<button type="button" class="xr-chip' + (on ? ' on' : '') + '" data-proj="' + escapeHtml(p) + '" aria-pressed="' + on + '">' + escapeHtml(p) + '</button>';
-  }).join('');
+    return html`<button type="button" class="xr-chip${on ? ' on' : ''}" data-proj="${p}" aria-pressed="${on}">${p}</button>`;
+  })}`);
 }
 function renderXrayTemplates() {
   var box = document.getElementById('xrTemplates');
@@ -49,10 +49,8 @@ function renderXrayTemplates() {
   var keys = [];
   (bodyPartsBuffer || []).forEach(function(b) { var k = xrayTemplateKey(b); if (k && keys.indexOf(k) === -1) keys.push(k); });
   var rest = Object.keys(XRAY_TEMPLATES).filter(function(k) { return keys.indexOf(k) === -1; });
-  box.innerHTML = '<span class="xr-tpl-label">Вставити шаблон норми:</span>' +
-    keys.map(function(k) { return '<button type="button" class="xr-tpl main" data-tpl="' + k + '">＋ ' + XRAY_TEMPLATES[k].title + '</button>'; }).join('') +
-    (rest.length ? '<select class="xr-tpl-more" aria-label="Інші шаблони"><option value="">інші…</option>' +
-      rest.map(function(k) { return '<option value="' + k + '">' + XRAY_TEMPLATES[k].title + '</option>'; }).join('') + '</select>' : '');
+  setHtml(box, html`<span class="xr-tpl-label">Вставити шаблон норми:</span>${keys.map(function(k) { return html`<button type="button" class="xr-tpl main" data-tpl="${k}">＋ ${XRAY_TEMPLATES[k].title}</button>`; })}${rest.length
+    ? html`<select class="xr-tpl-more" aria-label="Інші шаблони"><option value="">інші…</option>${rest.map(function(k) { return html`<option value="${k}">${XRAY_TEMPLATES[k].title}</option>`; })}</select>` : ''}`);
 }
 function insertXrayTemplate(k) {
   var tpl = XRAY_TEMPLATES[k], ta = document.getElementById('xrDescription');
@@ -97,20 +95,15 @@ function xrayFill(st) {
 /* ── Деталі ── */
 function xrayDetailKv(study, kv) {
   var x = study.xray || {};
-  return kv('Проєкції', (x.projections || []).length ? x.projections.map(function(p) { return '<span class="tagc tag-proj">' + escapeHtml(p) + '</span>'; }).join('') : '—') +
-    kv('Знімків', x.images ? String(x.images) : '—');
+  return html`${kv('Проєкції', (x.projections || []).length ? html`${x.projections.map(function(p) { return html`<span class="tagc tag-proj">${p}</span>`; })}` : '—')}${kv('Знімків', x.images ? String(x.images) : '—')}`;
 }
 function xrayDetailHtml(study) {
   var x = study.xray || {};
-  var para = function(t) { return t ? '<div class="xr-text">' + escapeHtml(t).replace(/\n/g, '<br>') + '</div>' : '<div class="xr-text xr-empty">Ще не заповнено</div>'; };
-  return '<div class="grp grp-xray"><div class="grp-h">📝 Опис рентгенограми' +
-      '<span class="xr-acts">' +
-        '<button type="button" class="small" data-xr="edit">✏️ Редагувати опис</button>' +
-        '<button type="button" class="small" data-xr="copy">📋 Копіювати</button>' +
-      '</span></div>' +
-      '<div class="xr-cols"><div><div class="xr-h">Опис</div>' + para(x.description) + '</div>' +
-      '<div><div class="xr-h">Заключення</div>' + para(study.conclusion) +
-        (study.conclusion ? '<button type="button" class="small xr-ai" data-xr="ai">✨ Діагнози із заключення (Gemini)</button>' : '') + '</div></div></div>';
+  var para = function(t) { return t ? html`<div class="xr-text">${htmlLines(t)}</div>` : html`<div class="xr-text xr-empty">Ще не заповнено</div>`; };
+  return html`<div class="grp grp-xray"><div class="grp-h">📝 Опис рентгенограми<span class="xr-acts">
+      <button type="button" class="small" data-xr="edit">✏️ Редагувати опис</button><button type="button" class="small" data-xr="copy">📋 Копіювати</button></span></div>
+    <div class="xr-cols"><div><div class="xr-h">Опис</div>${para(x.description)}</div>
+      <div><div class="xr-h">Заключення</div>${para(study.conclusion)}${study.conclusion ? html`<button type="button" class="small xr-ai" data-xr="ai">✨ Діагнози із заключення (Gemini)</button>` : ''}</div></div></div>`;
 }
 
 /* ── Події ── */

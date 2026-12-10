@@ -198,8 +198,6 @@
     return { kind: kind, text: text, tip: tip };
   }
 
-  function el(html) { var d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstChild; }
-  var esc = window.escapeHtml;
 
   /* Вікно налаштування Google: файл ключа → Client ID у localStorage. */
   function fillStoreInfo() {
@@ -216,29 +214,26 @@
     var body = m.body; body.classList.add('ct-setup-body');
     if (c) {
       var n = CT_.unsavedCount();
-      body.innerHTML =
-        '<dl class="setup-dl">' +
-        '<dt>Акаунт</dt><dd>' + esc(CT_.S.meta.email || (CT_.cachedToken() ? 'вхід виконано' : 'ще не входили в цій вкладці')) + '</dd>' +
-        '<dt>Остання синхронізація</dt><dd>' + (CT_.S.meta.lastSync ? new Date(CT_.S.meta.lastSync).toLocaleString('uk-UA') : '—') + '</dd>' +
-        '<dt>Не збережено в Google</dt><dd>' + n + (n ? ' — натисніть «Зберегти», інакше інші комп\'ютери їх не побачать' : '') + '</dd>' +
-        '<dt>Спільна таблиця</dt><dd>' + (CT_.S.meta.ss ? 'змін у черзі: ' + Math.max((CT_.S.meta.pulled || 1) - 1, 0) + ' · …' + esc(String(CT_.S.meta.ss).slice(-6)) : 'ще не підключено') + '</dd>' +
-        (CT_.S.meta.overviewError ? '<dt>Аркуші огляду</dt><dd class="bad">не оновлено: ' + esc(CT_.S.meta.overviewError) + ' (дані збережено, спробуйте «Зберегти» ще раз)</dd>' : '') +
-        '<dt>Знімок черги</dt><dd>' + (CT_.S.meta.snapUpTo > 1 ? 'до рядка ' + CT_.S.meta.snapUpTo + ' (новий комп\'ютер дочитує лише нові зміни)' : 'ще не створено — з\'явиться після ' + CT_.SNAPSHOT_EVERY + ' змін') + '</dd>' +
-        '<dt>Сховище браузера</dt><dd id="ctStoreInfo">' + (window.CTStore.mode() === 'idb' ? 'IndexedDB' : 'localStorage (обмежено)') + '</dd>' +
-        '<dt>Досліджень у браузері</dt><dd>' + CT_.studiesArr().length + '</dd>' +
-        '<dt>Постійний вхід</dt><dd>' + (CT_.remembering() && CT_.refreshToken() ? 'увімкнено' : CT_.remembering() ? 'увімкнеться після «Зберегти»' : 'вимкнено — «Змінити ключ», щоб увімкнути') + '</dd>' +
-        '<dt>Client ID</dt><dd class="mono-sm">' + esc(c.client_id) + '</dd>' +
-        (CT_.lastError ? '<dt class="bad">Помилка</dt><dd class="bad">' + esc(CT_.lastError) + '</dd>' : '') +
-        '</dl>' +
-        '<div class="form-buttons"><button type="button" data-a="save" class="primary-ct">💾 Зберегти зараз</button>' +
-        (CT_.S.meta.ss ? '<button type="button" data-a="sheet">Відкрити таблицю</button><button type="button" data-a="folder">Тека на Диску</button>' : '') + '</div>' +
-        '<hr class="sep">' +
-        '<div class="form-buttons"><button type="button" data-a="logout">Вийти з Google</button>' +
-        '<button type="button" data-a="change">Змінити ключ</button>' +
-        '<button type="button" data-a="forget" class="danger">Забути ключ у цьому браузері</button></div>' +
-        '<p class="hint m0">Ключ і дані журналу зберігаються лише в цьому браузері. Щоб працювати на іншому комп\'ютері, відкрийте сайт там, оберіть той самий файл ключа й натисніть «Зберегти» — журнал завантажиться з Google.</p>';
+      var mt = CT_.S.meta;
+      setHtml(body, html`<dl class="setup-dl">
+        <dt>Акаунт</dt><dd>${mt.email || (CT_.cachedToken() ? 'вхід виконано' : 'ще не входили в цій вкладці')}</dd>
+        <dt>Остання синхронізація</dt><dd>${mt.lastSync ? new Date(mt.lastSync).toLocaleString('uk-UA') : '—'}</dd>
+        <dt>Не збережено в Google</dt><dd>${n}${n ? " — натисніть «Зберегти», інакше інші комп'ютери їх не побачать" : ''}</dd>
+        <dt>Спільна таблиця</dt><dd>${mt.ss ? 'змін у черзі: ' + Math.max((mt.pulled || 1) - 1, 0) + ' · …' + String(mt.ss).slice(-6) : 'ще не підключено'}</dd>
+        ${mt.overviewError ? html`<dt>Аркуші огляду</dt><dd class="bad">не оновлено: ${mt.overviewError} (дані збережено, спробуйте «Зберегти» ще раз)</dd>` : ''}
+        <dt>Знімок черги</dt><dd>${mt.snapUpTo > 1 ? 'до рядка ' + mt.snapUpTo + " (новий комп'ютер дочитує лише нові зміни)" : "ще не створено — з'явиться після " + CT_.SNAPSHOT_EVERY + ' змін'}</dd>
+        <dt>Сховище браузера</dt><dd id="ctStoreInfo">${window.CTStore.mode() === 'idb' ? 'IndexedDB' : 'localStorage (обмежено)'}</dd>
+        <dt>Досліджень у браузері</dt><dd>${CT_.studiesArr().length}</dd>
+        <dt>Постійний вхід</dt><dd>${CT_.remembering() && CT_.refreshToken() ? 'увімкнено' : CT_.remembering() ? 'увімкнеться після «Зберегти»' : 'вимкнено — «Змінити ключ», щоб увімкнути'}</dd>
+        <dt>Client ID</dt><dd class="mono-sm">${c.client_id}</dd>
+        ${CT_.lastError ? html`<dt class="bad">Помилка</dt><dd class="bad">${CT_.lastError}</dd>` : ''}
+        </dl>
+        <div class="form-buttons"><button type="button" data-a="save" class="primary-ct">💾 Зберегти зараз</button>${mt.ss ? html`<button type="button" data-a="sheet">Відкрити таблицю</button><button type="button" data-a="folder">Тека на Диску</button>` : ''}</div>
+        <hr class="sep">
+        <div class="form-buttons"><button type="button" data-a="logout">Вийти з Google</button><button type="button" data-a="change">Змінити ключ</button><button type="button" data-a="forget" class="danger">Забути ключ у цьому браузері</button></div>
+        <p class="hint m0">Ключ і дані журналу зберігаються лише в цьому браузері. Щоб працювати на іншому комп'ютері, відкрийте сайт там, оберіть той самий файл ключа й натисніть «Зберегти» — журнал завантажиться з Google.</p>`);
     } else {
-      body.innerHTML = setupFormHtml();
+      setHtml(body, setupFormHtml());
     }
     var close = function () { m.close(); };
     body.addEventListener('click', function (e) {
@@ -248,7 +243,7 @@
       else if (act === 'sheet') window.open('https://docs.google.com/spreadsheets/d/' + CT_.S.meta.ss, '_blank', 'noopener');
       else if (act === 'folder') window.open('https://drive.google.com/drive/folders/' + CT_.S.meta.root, '_blank', 'noopener');
       else if (act === 'logout') { CT_.logout(); close(); toast('Ви вийшли з Google у цій вкладці.', 'ok'); render(); }
-      else if (act === 'change') { body.innerHTML = setupFormHtml(); bindForm(body, close); }
+      else if (act === 'change') { setHtml(body, setupFormHtml()); bindForm(body, close); }
       else if (act === 'forget') {
         window.uiConfirm('Забути ключ Google у цьому браузері? Дані журналу залишаться тут і в Google; щоб синхронізуватися знову, потрібно буде обрати файл ключа.', 'Забути', true)
           .then(function (ok) { if (!ok) return; CT_.logout(); localStorage.removeItem(CT_.KEY.client); close(); render(); });
@@ -257,25 +252,23 @@
     if (!c) bindForm(body, close);
   }
 
-  function setupFormHtml() {
+  function setupFormHtml() {   // → html`…`
     var origin = location.origin;
-    return '<p class="m0">Журнал зберігає все в цьому браузері, а кнопка «💾 Зберегти» синхронізує його з вашою Google Таблицею й Диском. Підходить звичайний Gmail.</p>' +
-      '<p class="m0 small">Адреса цього сайту для ключа Google («Authorized JavaScript origins»): <code class="sel-all">' + esc(origin) + '</code></p>' +
-      '<details><summary class="setup-sum">Як отримати файл ключа (одноразово)</summary><ol class="setup-steps">' +
-      '<li><a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud Console</a> → створіть проєкт (або оберіть наявний).</li>' +
-      '<li>Увімкніть <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener">Google Drive API</a> і <a href="https://console.cloud.google.com/apis/library/sheets.googleapis.com" target="_blank" rel="noopener">Google Sheets API</a>.</li>' +
-      '<li><a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a>: назва застосунку, тип External; у «Audience» натисніть <b>Publish app</b>.</li>' +
-      '<li>«Clients» → <b>Create client</b> → тип <b>Web application</b>. У «Authorized JavaScript origins» додайте адресу цього сайту:<br><code class="sel-all">' + esc(origin) + '</code></li>' +
-      '<li>Завантажте JSON-файл ключа й оберіть його нижче.</li></ol></details>' +
-      '<label class="field"><span>Файл ключа (client_secret_….json)</span><input type="file" id="ctKeyFile" accept=".json,application/json"></label>' +
-      '<label class="field"><span>…або Client ID вручну</span><input type="text" id="ctClientId" placeholder="….apps.googleusercontent.com" autocomplete="off"></label>' +
-      '<label class="field"><span>Client secret (з того самого файлу)</span><input type="password" id="ctClientSecret" autocomplete="off"></label>' +
-      '<label class="check-line top"><input type="checkbox" id="ctRemember" checked>' +
-      '<span><b>Пам\'ятати вхід на цьому комп\'ютері</b> — Google більше не питатиме, сайт сам оновлює доступ і при відкритті отримує зміни. Не вмикайте на чужих і спільних комп\'ютерах.</span></label>' +
-      '<p class="ct-setup-msg m0 small"></p>' +
-      '<div class="form-buttons"><button type="button" id="ctSetupGo" class="primary-ct">Зберегти ключ і увійти в Google</button>' +
-      '<button type="button" id="ctSetupSkip">Поки що без Google</button></div>' +
-      '<p class="hint m0">Ключ зберігається лише в цьому браузері (localStorage). Client secret потрібен тільки для постійного входу.</p>';
+    return html`<p class="m0">Журнал зберігає все в цьому браузері, а кнопка «💾 Зберегти» синхронізує його з вашою Google Таблицею й Диском. Підходить звичайний Gmail.</p>
+      <p class="m0 small">Адреса цього сайту для ключа Google («Authorized JavaScript origins»): <code class="sel-all">${origin}</code></p>
+      <details><summary class="setup-sum">Як отримати файл ключа (одноразово)</summary><ol class="setup-steps">
+      <li><a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud Console</a> → створіть проєкт (або оберіть наявний).</li>
+      <li>Увімкніть <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener">Google Drive API</a> і <a href="https://console.cloud.google.com/apis/library/sheets.googleapis.com" target="_blank" rel="noopener">Google Sheets API</a>.</li>
+      <li><a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a>: назва застосунку, тип External; у «Audience» натисніть <b>Publish app</b>.</li>
+      <li>«Clients» → <b>Create client</b> → тип <b>Web application</b>. У «Authorized JavaScript origins» додайте адресу цього сайту:<br><code class="sel-all">${origin}</code></li>
+      <li>Завантажте JSON-файл ключа й оберіть його нижче.</li></ol></details>
+      <label class="field"><span>Файл ключа (client_secret_….json)</span><input type="file" id="ctKeyFile" accept=".json,application/json"></label>
+      <label class="field"><span>…або Client ID вручну</span><input type="text" id="ctClientId" placeholder="….apps.googleusercontent.com" autocomplete="off"></label>
+      <label class="field"><span>Client secret (з того самого файлу)</span><input type="password" id="ctClientSecret" autocomplete="off"></label>
+      <label class="check-line top"><input type="checkbox" id="ctRemember" checked><span><b>Пам'ятати вхід на цьому комп'ютері</b> — Google більше не питатиме, сайт сам оновлює доступ і при відкритті отримує зміни. Не вмикайте на чужих і спільних комп'ютерах.</span></label>
+      <p class="ct-setup-msg m0 small"></p>
+      <div class="form-buttons"><button type="button" id="ctSetupGo" class="primary-ct">Зберегти ключ і увійти в Google</button><button type="button" id="ctSetupSkip">Поки що без Google</button></div>
+      <p class="hint m0">Ключ зберігається лише в цьому браузері (localStorage). Client secret потрібен тільки для постійного входу.</p>`;
   }
 
   function bindForm(body, close) {
@@ -356,12 +349,12 @@
       CT_.chip = document.createElement('button');
       CT_.chip.type = 'button'; CT_.chip.id = 'ctSyncChip'; CT_.chip.className = 'ct-chip'; CT_.chip.hidden = true;
       CT_.chip.setAttribute('aria-live', 'polite');
-      CT_.chip.innerHTML = '<span class="d" aria-hidden="true"></span><span class="t"></span>';
+      setHtml(CT_.chip, html`<span class="d" aria-hidden="true"></span><span class="t"></span>`);
       CT_.chip.addEventListener('click', openSetup);
       toolbar.insertBefore(CT_.chip, CT_.btn);   // індикатор ліворуч від «Зберегти», «Додати протокол» лишається одразу праворуч
       var gbtn = document.createElement('button');
       gbtn.type = 'button'; gbtn.id = 'ctGoogleBtn'; gbtn.className = 'am-item'; gbtn.setAttribute('role', 'menuitem');
-      gbtn.innerHTML = '☁️ Google <span class="am-s"></span>';
+      setHtml(gbtn, html`☁️ Google <span class="am-s"></span>`);
       gbtn.addEventListener('click', openSetup);
       var slot = document.getElementById('amGoogleSlot');
       if (slot) slot.parentNode.replaceChild(gbtn, slot); else toolbar.appendChild(gbtn);

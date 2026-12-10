@@ -3,22 +3,19 @@
 
 function openTrash() {
   if (purgeTrash()) saveStudies();
-  var m = uiModal({ cls: 'trash-dialog', footer: '<span></span><button type="button" class="ui-cancel">Закрити</button>' });
+  var m = uiModal({ cls: 'trash-dialog', footer: html`<span></span><button type="button" class="ui-cancel">Закрити</button>` });
   var render = function() {
     var list = trash.slice().sort(function(a, b) { return String(b.deletedAt).localeCompare(String(a.deletedAt)); });
     var rows = list.map(function(s) {
       var left = trashDaysLeft(s);
-      return '<tr data-id="' + escapeHtml(s.id) + '"><td class="id-cell">' + escapeHtml(s.id) + '</td><td>' + escapeHtml(uaDate(s.date)) + '</td>' +
-        '<td>' + escapeHtml(s.patientName || '') + '</td><td>' + escapeHtml(s.species || '') + '</td><td>' + escapeHtml(s.owner || '') + '</td>' +
-        '<td>' + ((s.pathologies || []).length) + '</td>' +
-        '<td>' + (escapeHtml(uaDate(s.deletedAt)) || '—') + '<div class="trash-left' + (left <= 3 ? ' soon' : '') + '">ще ' + pluralN(left, 'день', 'дні', 'днів') + '</div></td>' +
-        '<td class="row-btns"><button type="button" class="tr-restore">↩ Відновити</button><button type="button" class="danger tr-forever">Назавжди</button></td></tr>';
-    }).join('');
+      return html`<tr data-id="${s.id}"><td class="id-cell">${s.id}</td><td>${uaDate(s.date)}</td><td>${s.patientName || ''}</td><td>${s.species || ''}</td><td>${s.owner || ''}</td>
+        <td>${(s.pathologies || []).length}</td><td>${uaDate(s.deletedAt) || '—'}<div class="trash-left${left <= 3 ? ' soon' : ''}">ще ${pluralN(left, 'день', 'дні', 'днів')}</div></td>
+        <td class="row-btns"><button type="button" class="tr-restore">↩ Відновити</button><button type="button" class="danger tr-forever">Назавжди</button></td></tr>`;
+    });
     m.setTitle('🗑 Кошик · ' + list.length);
-    m.setBody('<p class="ui-msg">Видалені дослідження зберігаються ' + TRASH_DAYS + ' днів разом із діагнозами й файлом протоколу, потім видаляються остаточно. ' +
-      'Відновлення й видалення діють і на інших комп\'ютерах після «💾 Зберегти».</p>' +
-      (list.length ? '<div class="trash-wrap"><table class="trash-table"><thead><tr><th>ID</th><th>Дата</th><th>Кличка</th><th>Вид</th><th>Власник</th><th>Діагнозів</th><th>Видалено</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>'
-                   : '<p class="ui-hint">Кошик порожній.</p>'));
+    m.setBody(html`<p class="ui-msg">Видалені дослідження зберігаються ${TRASH_DAYS} днів разом із діагнозами й файлом протоколу, потім видаляються остаточно. Відновлення й видалення діють і на інших комп'ютерах після «💾 Зберегти».</p>${list.length
+      ? html`<div class="trash-wrap"><table class="trash-table"><thead><tr><th>ID</th><th>Дата</th><th>Кличка</th><th>Вид</th><th>Власник</th><th>Діагнозів</th><th>Видалено</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
+      : html`<p class="ui-hint">Кошик порожній.</p>`}`);
   };
   render();
   m.body.addEventListener('click', async function(e) {

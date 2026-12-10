@@ -9,7 +9,7 @@ function renderDiagnosisOptions(filter) {
   filter = filter || '';
   var box = document.getElementById('diagnosisOptions');
   if (!box) return;
-  box.innerHTML = '';
+  setHtml(box, '');
   var q = filter.trim(), f = q.toLowerCase();
   var visible = 0;
   var list = allDiagnoses();
@@ -48,7 +48,7 @@ function renderDiagnosisOptions(filter) {
       box.appendChild(opt);
       visible++;
   });
-  if (!visible && !box.children.length) box.innerHTML = '<div class="ms-empty">Нічого не знайдено.</div>';
+  if (!visible && !box.children.length) setHtml(box, html`<div class="ms-empty">Нічого не знайдено.</div>`);
   var msCount = document.getElementById('msCount');
   if (msCount) msCount.textContent = 'Обрано: ' + selectedDiagnoses.size;
 }
@@ -153,7 +153,7 @@ function updateDiagnosisTrigger() {
 function renderDiagnosisChips() {
   var box = document.getElementById('dxChips');
   if (!box) return;
-  box.innerHTML = '';
+  setHtml(box, '');
   selectedDiagnoses.forEach(function(d) {
     var c = document.createElement('span');
     c.className = 'dx-chip';

@@ -32,9 +32,9 @@ function journalStart() {
 /* Порівняння для плитки. Без даних за весь попередній період — не порівнюємо (журнал почали вести пізніше). */
 function statsCmp(v, p, covered) {
   if (!covered) return null;
-  if (v === p) return '<b class="eq">= без змін</b>';
+  if (v === p) return html`<b class="eq">= без змін</b>`;
   var up = v > p, diff = Math.abs(v - p);
-  return '<b class="' + (up ? 'up' : 'down') + '">' + (up ? '▲ +' : '▼ −') + diff + (p >= STAT_PCT_MIN ? ' (' + (up ? '+' : '−') + Math.round(diff / p * 100) + '%)' : '') + '</b>';
+  return html`<b class="${up ? 'up' : 'down'}">${up ? '▲ +' : '▼ −'}${diff}${p >= STAT_PCT_MIN ? ' (' + (up ? '+' : '−') + Math.round(diff / p * 100) + '%)' : ''}</b>`;
 }
 function fmtUa(iso) { return uaDateOrEmpty(iso); }
 function renderStats() {
@@ -46,7 +46,7 @@ function renderStats() {
   btn.setAttribute('aria-expanded', open ? 'true' : 'false');
   var det = document.getElementById('statsDetails');
   det.hidden = !open;
-  if (open) det.innerHTML = statsDetailsHtml(res.range);
+  if (open) setHtml(det, statsDetailsHtml(res.range));
   document.querySelectorAll('#statsPeriods [data-p]').forEach(function(b) { b.classList.toggle('on', b.dataset.p === s.p); });
   var cu = document.getElementById('statsCustom');
   cu.hidden = s.p !== 'custom';
@@ -57,21 +57,20 @@ function renderStats() {
   var tile = function(key, label, baseKey) {
     var v = res.cur[key], sub, base = res.cur[baseKey || 'all'];
     if (res.prev && !covered) {
-      sub = '<span class="na" title="За ' + STAT_PREV[s.p] + ' (' + fmtUa(r.prev.from) + ' – ' + fmtUa(r.prev.to) + ') даних у журналі немає або вони неповні">немає даних для порівняння · журнал з ' + (fmtUa(start) || '—') + '</span>';
+      sub = html`<span class="na" title="За ${STAT_PREV[s.p]} (${fmtUa(r.prev.from)} – ${fmtUa(r.prev.to)}) даних у журналі немає або вони неповні">немає даних для порівняння · журнал з ${fmtUa(start) || '—'}</span>`;
     } else if (res.prev) {
       var p = res.prev[key];
-      sub = 'за ' + STAT_PREV[s.p] + ': ' + p + ' · ' + statsCmp(v, p, true);
+      sub = html`за ${STAT_PREV[s.p]}: ${p} · ${statsCmp(v, p, true)}`;
     } else sub = key === 'all' ? 'усього в журналі' : (base ? Math.round(100 * v / base) + (baseKey && baseKey !== 'all' ? '% від ' + modalityDef(baseKey).title : '% від усіх') : '—');
-    return '<div class="st-kpi" data-k="' + key + '"><div class="k">' + label + '</div><div class="v">' + v + '</div><div class="s">' + sub + '</div></div>';
+    return html`<div class="st-kpi" data-k="${key}"><div class="k">${label}</div><div class="v">${v}</div><div class="s">${sub}</div></div>`;
   };
   // плитки типів — лише коли в журналі є не тільки КТ; плитка типу — якщо таких досліджень є хоч одне
   var has = {};
   studies.forEach(function(x) { has[modalityOf(x)] = true; });
   var mixed = Object.keys(has).some(function(k) { return k !== MOD_DEFAULT; }), base = modalityDef(MOD_DEFAULT);
-  box.innerHTML = tile('all', 'Досліджень') +
-    (mixed ? modalityList().filter(function(d) { return d.key === MOD_DEFAULT || has[d.key]; }).map(function(d) { return tile(d.key, d.title); }).join('') : '') +
-    tile('contrast', mixed ? base.title + ' з контрастом' : 'З контрастом', mixed ? MOD_DEFAULT : 'all') +
-    tile('noContrast', mixed ? base.title + ' без контрасту' : 'Без контрасту', mixed ? MOD_DEFAULT : 'all') + tile('dogs', 'Собаки') + tile('cats', 'Коти');
+  setHtml(box, html`${tile('all', 'Досліджень')}${mixed ? modalityList().filter(function(d) { return d.key === MOD_DEFAULT || has[d.key]; }).map(function(d) { return tile(d.key, d.title); }) : ''}${
+    tile('contrast', mixed ? base.title + ' з контрастом' : 'З контрастом', mixed ? MOD_DEFAULT : 'all')}${
+    tile('noContrast', mixed ? base.title + ' без контрасту' : 'Без контрасту', mixed ? MOD_DEFAULT : 'all')}${tile('dogs', 'Собаки')}${tile('cats', 'Коти')}`);
 }
 document.addEventListener('DOMContentLoaded', function() {
   var per = document.getElementById('statsPeriods');
@@ -131,15 +130,10 @@ function statsWeekdayHtml(list, r) {
   var mx = Math.max.apply(null, avg.concat([0.0001])), best = avg.indexOf(Math.max.apply(null, avg));
   var big = function(v) { return !v ? '—' : v < 1 ? 'менше 1' : '≈ ' + Math.round(v); };
   var rows = avg.map(function(v, i) {
-    return '<div class="wd-row' + (i === best && v ? ' best' : '') + '"><div class="wd-n">' + WD_FULL[i] + '</div>' +
-      '<div class="wd-bar"><i style="width:' + (v ? Math.max(3, Math.round(v / mx * 100)) : 0) + '%"></i></div>' +
-      '<div class="wd-v">' + big(v) + '</div>' +
-      '<div class="wd-t">' + cnt[i] + ' досл. за ' + days[i] + ' ' + WD_PL[i](days[i]) + '</div></div>';
-  }).join('');
+    return html`<div class="wd-row${i === best && v ? ' best' : ''}"><div class="wd-n">${WD_FULL[i]}</div><div class="wd-bar"><i style="width:${v ? Math.max(3, Math.round(v / mx * 100)) : 0}%"></i></div><div class="wd-v">${big(v)}</div><div class="wd-t">${cnt[i]} досл. за ${days[i]} ${WD_PL[i](days[i])}</div></div>`;
+  });
   var head = avg[best] ? 'Найбільше досліджень — у ' + WD_ACC[best] + ': ' + big(avg[best]).replace('≈ ', 'приблизно ') + ' за день.' : '';
-  return '<div class="st-card st-wd-card"><h3>Навантаження за днями тижня<span>' + fmtUa(from) + ' – ' + fmtUa(to) + '</span></h3>' +
-    '<p class="wd-lead">Скільки досліджень у середньому припадає на один такий день. ' + head + '</p>' +
-    '<div class="wd">' + rows + '</div></div>';
+  return html`<div class="st-card st-wd-card"><h3>Навантаження за днями тижня<span>${fmtUa(from)} – ${fmtUa(to)}</span></h3><p class="wd-lead">Скільки досліджень у середньому припадає на один такий день. ${head}</p><div class="wd">${rows}</div></div>`;
 }
 
 /* ── Детальна статистика (згорнута за замовчуванням) ── */
@@ -147,7 +141,7 @@ var MONTHS_UA = ['січ', 'лют', 'бер', 'кві', 'тра', 'чер', 'л
 var MONTHS_FULL = ['Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень', 'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень'];
 function statsDetailsHtml(r) {
   var list = studies.filter(function(x) { return inRange(x, r); });
-  if (!list.length) return '<p class="ui-hint">За цей період досліджень немає.</p>';
+  if (!list.length) return html`<p class="ui-hint">За цей період досліджень немає.</p>`;
   // місяці періоду (для «Усе» — від першого дослідження; не більше 24 останніх)
   var keys = list.map(function(x) { return String(x.date || '').slice(0, 7); }).filter(function(k) { return /^\d{4}-\d{2}$/.test(k); }).sort();
   var first = r.from ? r.from.slice(0, 7) : keys[0], last = r.to ? r.to.slice(0, 7) : keys[keys.length - 1];
@@ -165,32 +159,27 @@ function statsDetailsHtml(r) {
   var mx = Math.max.apply(null, months.map(function(k) { return (by[k] || {}).n || 0; }).concat([1]));
   var cols = months.map(function(k) {
     var e = by[k] || { n: 0, c: 0, dx: 0 }, mi = +k.slice(5, 7) - 1;
-    return '<div class="c" tabindex="0"><div class="tip"><b>' + MONTHS_FULL[mi] + ' ' + k.slice(0, 4) + '</b> · ' + e.n + ' досл.<br>з контрастом: ' + e.c + ' · з діагнозами: ' + e.dx + '</div>' +
-      '<b>' + (e.n || '') + '</b><i style="height:' + Math.round(e.n / mx * 140) + 'px"></i></div>';
-  }).join('');
-  var xs = months.map(function(k, i) { var mi = +k.slice(5, 7) - 1; return '<span>' + MONTHS_UA[mi] + (mi === 0 || i === 0 ? '<br><small>' + k.slice(0, 4) + '</small>' : '') + '</span>'; }).join('');
+    return html`<div class="c" tabindex="0"><div class="tip"><b>${MONTHS_FULL[mi]} ${k.slice(0, 4)}</b> · ${e.n} досл.<br>з контрастом: ${e.c} · з діагнозами: ${e.dx}</div><b>${e.n || ''}</b><i style="height:${Math.round(e.n / mx * 140)}px"></i></div>`;
+  });
+  var xs = months.map(function(k, i) { var mi = +k.slice(5, 7) - 1; return html`<span>${MONTHS_UA[mi]}${mi === 0 || i === 0 ? html`<br><small>${k.slice(0, 4)}</small>` : ''}</span>`; });
   var count = function(fn) {
     var m = {};
     list.forEach(function(x) { fn(x).forEach(function(v) { v = String(v || '').trim(); if (v) m[v] = (m[v] || 0) + 1; }); });
     return Object.keys(m).map(function(k) { return [k, m[k]]; }).sort(function(a, b) { return b[1] - a[1] || a[0].localeCompare(b[0], 'uk'); });
   };
   var hbars = function(rows, title, sub, f) {
-    if (!rows.length) return '<div class="st-card"><h3>' + title + '</h3><p class="ui-hint">—</p></div>';
+    if (!rows.length) return html`<div class="st-card"><h3>${title}</h3><p class="ui-hint">—</p></div>`;
     var m = rows[0][1];
-    return '<div class="st-card"><h3>' + title + '<span>' + sub + '</span></h3><div class="hb">' + rows.map(function(r) {
-      return '<div class="hb-row" data-f="' + f + '" data-v="' + escapeHtml(r[0]) + '" title="Показати в списку досліджень"><div class="l">' + escapeHtml(r[0]) + '</div>' +
-        '<div class="b"><i style="width:' + Math.max(2, Math.round(r[1] / m * 100)) + '%"></i></div><div class="n">' + r[1] + '</div></div>';
-    }).join('') + '</div></div>';
+    return html`<div class="st-card"><h3>${title}<span>${sub}</span></h3><div class="hb">${rows.map(function(r) {
+      return html`<div class="hb-row" data-f="${f}" data-v="${r[0]}" title="Показати в списку досліджень"><div class="l">${r[0]}</div><div class="b"><i style="width:${Math.max(2, Math.round(r[1] / m * 100))}%"></i></div><div class="n">${r[1]}</div></div>`;
+    })}</div></div>`;
   };
   var species = count(function(x) { return [x.species]; });
   // за актуальними назвами довідників (після перейменування старі й нові рахуються разом)
   var uniq = function(a) { return a.filter(function(v, i) { return v && a.indexOf(v) === i; }); };
   var parts = count(function(x) { return uniq((x.bodyParts || []).map(canonBodyPart)); });
   var dxAll = 0, dx = count(function(x) { var a = uniq((x.pathologies || []).map(function(p) { return p && canonDx(p.diagnosis); })); dxAll += a.length; return a; });
-  return '<div class="st-grid"><div class="st-card"><h3>Досліджень за місяць<span>наведіть на стовпчик — деталі</span></h3><div class="cols">' + cols + '</div><div class="cols-x">' + xs + '</div></div>' +
-    hbars(species, 'Вид тварини', list.length + ' досл.', 'species') + '</div>' +
-    '<div class="st-bottom">' + hbars(parts.slice(0, 10), 'Ділянки тіла', 'одне дослідження — кілька ділянок', 'part') +
-    hbars(dx.slice(0, 10), 'Топ-10 діагнозів', 'з ' + dxAll + ' записів', 'dx') + '</div>' +
-    statsWeekdayHtml(list, r) +
-    '<p class="st-foot">Клік по рядку — фільтр у «Списку досліджень».</p>';
+  return html`<div class="st-grid"><div class="st-card"><h3>Досліджень за місяць<span>наведіть на стовпчик — деталі</span></h3><div class="cols">${cols}</div><div class="cols-x">${xs}</div></div>${hbars(species, 'Вид тварини', list.length + ' досл.', 'species')}</div>
+    <div class="st-bottom">${hbars(parts.slice(0, 10), 'Ділянки тіла', 'одне дослідження — кілька ділянок', 'part')}${hbars(dx.slice(0, 10), 'Топ-10 діагнозів', 'з ' + dxAll + ' записів', 'dx')}</div>
+    ${statsWeekdayHtml(list, r)}<p class="st-foot">Клік по рядку — фільтр у «Списку досліджень».</p>`;
 }

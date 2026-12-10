@@ -83,39 +83,32 @@ function promptHistoryList() {
 }
 function promptHistoryHtml() {
   var h = promptHistoryList().slice(0, 12);
-  if (!h.length) return '<p class="ui-hint">Історії ще немає — вона з\'явиться після першого тесту.</p>';
+  if (!h.length) return html`<p class="ui-hint">Історії ще немає — вона з'явиться після першого тесту.</p>`;
   var delta = function(cur, prev, better) {
     if (prev === undefined || prev === null || cur === prev) return '';
     var up = cur > prev, good = better === 'up' ? up : !up;
-    return ' <span class="pt-d ' + (good ? 'good' : 'bad') + '">' + (up ? '▲' : '▼') + Math.abs(cur - prev) + '</span>';
+    return html` <span class="pt-d ${good ? 'good' : 'bad'}">${up ? '▲' : '▼'}${Math.abs(cur - prev)}</span>`;
   };
-  return '<table class="pt-hist"><thead><tr><th>Дата</th><th>Версія</th><th>Промт</th><th>Досл.</th><th>Повний збіг</th><th>Знайдено</th><th>Зайве</th></tr></thead><tbody>' +
-    h.map(function(r, i) {
+  return html`<table class="pt-hist"><thead><tr><th>Дата</th><th>Версія</th><th>Промт</th><th>Досл.</th><th>Повний збіг</th><th>Знайдено</th><th>Зайве</th></tr></thead><tbody>${h.map(function(r, i) {
       var p = h[i + 1], d = new Date(r.at);
       var ex = r.n ? Math.round(100 * r.exact / r.n) : 0, exP = p && p.n ? Math.round(100 * p.exact / p.n) : undefined;
-      return '<tr' + (i === 0 ? ' class="last"' : '') + '><td>' + (isNaN(d) ? '—' : d.toLocaleDateString('uk-UA') + ' ' + d.toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' })) + '</td>' +
-        '<td>' + escapeHtml(r.version || '—') + '</td><td><code' + (p && p.prompt !== r.prompt ? ' class="changed" title="Промт змінився порівняно з попереднім тестом"' : '') + '>' + escapeHtml(r.prompt || '—') + '</code></td>' +
-        '<td>' + r.n + (r.errors ? ' <span class="pt-d bad" title="Помилок">!' + r.errors + '</span>' : '') + '</td>' +
-        '<td>' + r.exact + ' з ' + r.n + ' (' + ex + '%)' + delta(ex, exP, 'up') + '</td>' +
-        '<td>' + r.recall + '%' + delta(r.recall, p && p.recall, 'up') + '</td>' +
-        '<td>' + r.extra + '%' + delta(r.extra, p && p.extra, 'down') + '</td></tr>';
-    }).join('') + '</tbody></table>';
+      return html`<tr${i === 0 ? raw(' class="last"') : ''}><td>${isNaN(d) ? '—' : d.toLocaleDateString('uk-UA') + ' ' + d.toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' })}</td>
+        <td>${r.version || '—'}</td><td><code${p && p.prompt !== r.prompt ? raw(' class="changed" title="Промт змінився порівняно з попереднім тестом"') : ''}>${r.prompt || '—'}</code></td>
+        <td>${r.n}${r.errors ? html` <span class="pt-d bad" title="Помилок">!${r.errors}</span>` : ''}</td>
+        <td>${r.exact} з ${r.n} (${ex}%)${delta(ex, exP, 'up')}</td><td>${r.recall}%${delta(r.recall, p && p.recall, 'up')}</td><td>${r.extra}%${delta(r.extra, p && p.extra, 'down')}</td></tr>`;
+    })}</tbody></table>`;
 }
 function openPromptTest() {
   if (!geminiReady()) { openGeminiSettings(); return; }
   var all = promptTestCandidates();
   var stop = false, running = false;
   var m = uiModal({ title: '🧪 Тест промту Gemini', cls: 'pt-dialog', backdrop: false,
-    body: '<p class="ui-msg">Висновки останніх досліджень заново надсилаються в Gemini з поточним промтом (минаючи кеш), а відповідь порівнюється з діагнозами, які зберіг лікар. Дані в журналі й кеші не змінюються.</p>' +
-      (all.length
-        ? '<label class="field"><span>Скільки досліджень перевірити (є ' + all.length + ')</span><input type="number" id="ptN" min="1" max="' + Math.min(20, all.length) + '" value="' + Math.min(5, all.length) + '"></label>' +
-          '<p class="ui-hint">Кожне дослідження — один запит до Gemini з денного ліміту.</p>'
-        : '<p class="ui-err">Немає досліджень із протоколом і збереженими діагнозами — тестувати нема на чому.</p>') +
-      '<div id="ptSummary" class="pt-summary" hidden></div><div id="ptOut" class="pt-out"></div>' +
-      '<details class="pt-hist-box" open><summary>📈 Історія тестів</summary><div id="ptHist">' + promptHistoryHtml() + '</div></details>',
-    footer: '<span></span><span class="btn-row">' + (all.length ? '<button type="button" id="ptSave" disabled title="Звіт у файлі .md — без кличок, власників і ID">💾 Зберегти звіт</button>' : '') +
-      '<button type="button" class="ui-cancel">Закрити</button>' +
-      (all.length ? '<button type="button" class="ui-ok" id="ptRun">Запустити</button>' : '') + '</span>',
+    body: html`<p class="ui-msg">Висновки останніх досліджень заново надсилаються в Gemini з поточним промтом (минаючи кеш), а відповідь порівнюється з діагнозами, які зберіг лікар. Дані в журналі й кеші не змінюються.</p>${all.length
+        ? html`<label class="field"><span>Скільки досліджень перевірити (є ${all.length})</span><input type="number" id="ptN" min="1" max="${Math.min(20, all.length)}" value="${Math.min(5, all.length)}"></label><p class="ui-hint">Кожне дослідження — один запит до Gemini з денного ліміту.</p>`
+        : html`<p class="ui-err">Немає досліджень із протоколом і збереженими діагнозами — тестувати нема на чому.</p>`}
+      <div id="ptSummary" class="pt-summary" hidden></div><div id="ptOut" class="pt-out"></div>
+      <details class="pt-hist-box" open><summary>📈 Історія тестів</summary><div id="ptHist">${promptHistoryHtml()}</div></details>`,
+    footer: html`<span></span><span class="btn-row">${all.length ? html`<button type="button" id="ptSave" disabled title="Звіт у файлі .md — без кличок, власників і ID">💾 Зберегти звіт</button>` : ''}<button type="button" class="ui-cancel">Закрити</button>${all.length ? html`<button type="button" class="ui-ok" id="ptRun">Запустити</button>` : ''}</span>`,
     onClose: function() { stop = true; } });
   var ov = m.root;
   var $ = function(id) { return ov.querySelector('#' + id); };
@@ -131,21 +124,19 @@ function openPromptTest() {
     var n = Math.max(1, Math.min(20, all.length, parseInt($('ptN').value, 10) || 1));
     var list = all.slice(0, n), out = $('ptOut'), sum = $('ptSummary');
     running = true; stop = false;
-    $('ptRun').disabled = true; $('ptN').disabled = true; out.innerHTML = '';
+    $('ptRun').disabled = true; $('ptN').disabled = true; setHtml(out, '');
     var tot = { done: 0, exact: 0, match: 0, doctor: 0, ai: 0, err: 0 };
     report = { rows: [], tot: tot }; $('ptSave').disabled = true;
     var showSum = function() {
       sum.hidden = false;
       var prec = tot.ai ? Math.round(100 * tot.match / tot.ai) : 0, rec = tot.doctor ? Math.round(100 * tot.match / tot.doctor) : 0;
-      sum.innerHTML = '<b>Повний збіг: ' + tot.exact + ' з ' + tot.done + '</b>' +
-        ' · знайдено з діагнозів лікаря: ' + rec + '% · зайвого в Gemini: ' + (tot.ai ? 100 - prec : 0) + '%' +
-        (tot.err ? ' · помилок: ' + tot.err : '') + (tot.done < list.length && !stop ? ' · перевіряю ' + (tot.done + 1) + ' з ' + list.length + '…' : '');
+      setHtml(sum, html`<b>Повний збіг: ${tot.exact} з ${tot.done}</b> · знайдено з діагнозів лікаря: ${rec}% · зайвого в Gemini: ${tot.ai ? 100 - prec : 0}%${tot.err ? ' · помилок: ' + tot.err : ''}${tot.done < list.length && !stop ? ' · перевіряю ' + (tot.done + 1) + ' з ' + list.length + '…' : ''}`);
     };
     showSum();
     for (var i = 0; i < list.length && !stop; i++) {
       var st = list[i], row = document.createElement('div');
       row.className = 'pt-row'; row.dataset.id = st.id;
-      row.innerHTML = '<div class="pt-id">' + escapeHtml(st.id) + ' <span>' + escapeHtml([st.patientName, st.species].filter(Boolean).join(', ')) + '</span></div><div class="pt-res">…</div>';
+      setHtml(row, html`<div class="pt-id">${st.id} <span>${[st.patientName, st.species].filter(Boolean).join(', ')}</span></div><div class="pt-res">…</div>`);
       out.appendChild(row);
       var res = row.querySelector('.pt-res');
       var rep = { species: st.species || '', age: st.age || '', seq: st.seq || '' };
@@ -164,11 +155,7 @@ function openPromptTest() {
         tot.done++; tot.match += c.match.length; tot.doctor += c.match.length + c.missing.length; tot.ai += c.match.length + c.extra.length;
         if (exact) tot.exact++;
         row.classList.add(exact ? 'ok' : 'diff');
-        res.innerHTML = (exact ? '<span class="pt-ok">✓ збігається</span> ' : '') +
-          c.match.map(function(x) { return '<span class="pt-m">' + escapeHtml(x) + '</span>'; }).join('') +
-          c.missing.map(function(x) { return '<span class="pt-miss" title="Є в лікаря, Gemini не знайшов">− ' + escapeHtml(x) + '</span>'; }).join('') +
-          c.extra.map(function(x) { return '<span class="pt-extra" title="Gemini додав, у лікаря немає">+ ' + escapeHtml(x) + '</span>'; }).join('') +
-          '<span class="pt-model">' + escapeHtml(geminiLastModel || '') + '</span>';
+        setHtml(res, html`${exact ? html`<span class="pt-ok">✓ збігається</span> ` : ''}${c.match.map(function(x) { return html`<span class="pt-m">${x}</span>`; })}${c.missing.map(function(x) { return html`<span class="pt-miss" title="Є в лікаря, Gemini не знайшов">− ${x}</span>`; })}${c.extra.map(function(x) { return html`<span class="pt-extra" title="Gemini додав, у лікаря немає">+ ${x}</span>`; })}<span class="pt-model">${geminiLastModel || ''}</span>`);
       } catch (e) {
         tot.done++; tot.err++;
         row.classList.add('err');
@@ -185,7 +172,7 @@ function openPromptTest() {
       var pp = promptTestPercents(tot);
       CTServices.shared.promptTestSave({ version: siteVersion(), prompt: geminiPromptId(), models: models.join(', '), n: tot.done, exact: tot.exact,
                               recall: pp.recall, extra: pp.extra, errors: tot.err });
-      var hb = $('ptHist'); if (hb) hb.innerHTML = promptHistoryHtml();
+      var hb = $('ptHist'); if (hb) setHtml(hb, promptHistoryHtml());
     }
     if (ov.parentNode) { $('ptRun').disabled = false; $('ptN').disabled = false; $('ptRun').textContent = 'Запустити ще раз'; }
     updateGeminiBtn && updateGeminiBtn();

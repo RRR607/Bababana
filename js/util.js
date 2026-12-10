@@ -8,6 +8,42 @@ function escapeHtml(s) {
   return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
+/* ── 🛡 Безпечна збірка HTML ─────────────────────────────────────────────
+   html`<td>${a}</td>` — кожне значення всередині ${} екранується автоматично; забути екранування неможливо.
+     • html`…` повертає SafeHtml — його можна вкладати в інший html`…` без повторного екранування;
+     • масив значень склеюється (кожен елемент — за тими самими правилами);
+     • null / undefined / false — порожньо;
+     • raw(рядок) — свідомо готовий HTML (лише для власної розмітки сайту, ніколи для даних).
+   Вставляти в сторінку — лише setHtml(el, h) / addHtml(el, де, h): вони приймають SafeHtml; звичайний рядок
+   показують ЯК ТЕКСТ (і запам'ятовують у window.__htmlUnsafe — тести перевіряють, що таких немає).
+   Тест tests/unit_html.js стежить, щоб .innerHTML / insertAdjacentHTML ніде, крім цього файлу, не з'явились. */
+function SafeHtml(s) { this.s = s; }
+SafeHtml.prototype.toString = function() { return this.s; };
+function raw(s) { return s instanceof SafeHtml ? s : new SafeHtml(s == null ? '' : String(s)); }
+function htmlValue(v) {
+  if (v instanceof SafeHtml) return v.s;
+  if (Array.isArray(v)) return v.map(htmlValue).join('');
+  if (v == null || v === false) return '';
+  return escapeHtml(v);
+}
+function html(strings) {
+  var out = strings[0];
+  for (var i = 1; i < strings.length; i++) out += htmlValue(arguments[i]) + strings[i];
+  return new SafeHtml(out);
+}
+/* Багаторядковий текст → html`…` з <br> (текст екранується). */
+function htmlLines(t) { return raw(escapeHtml(t == null ? '' : t).replace(/\n/g, '<br>')); }
+function htmlJoin(list, sep) { return new SafeHtml((list || []).map(htmlValue).join(sep == null ? '' : htmlValue(sep))); }
+function asSafeHtml(h, where) {
+  if (h instanceof SafeHtml) return h.s;
+  if (h == null || h === '') return '';
+  try { (window.__htmlUnsafe = window.__htmlUnsafe || []).push(where + ': ' + String(h).slice(0, 80)); } catch (e) {}
+  if (typeof console !== 'undefined') console.warn('[html] рядок замість html`…` — показано як текст:', where, String(h).slice(0, 80));
+  return escapeHtml(h);
+}
+function setHtml(el, h) { if (el) el.innerHTML = asSafeHtml(h, (el.id || el.className || el.tagName)); return el; }
+function addHtml(el, where, h) { if (el) el.insertAdjacentHTML(where, asSafeHtml(h, (el.id || el.className || el.tagName))); return el; }
+
 /* Відмінювання за числом: plural(3, 'раз', 'рази', 'разів') → 'рази'. */
 function plural(n, one, few, many) {
   var a = Math.abs(n) % 100, b = a % 10;

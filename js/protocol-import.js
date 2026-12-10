@@ -8,8 +8,7 @@ function setPendingProtocol(file) {
   if (!el) return;
   el.classList.toggle('hidden', !file);
   if (!file) pendingAi = null;
-  el.innerHTML = file ? '📎 <span>Протокол <strong>' + escapeHtml(file.name) + '</strong> прикріпиться до дослідження після «Додати дослідження».</span>' +
-    '<button type="button" class="small" id="pendingProtocolDrop">Не прикріплювати</button>' + aiBannerHtml() : '';
+  setHtml(el, file ? html`📎 <span>Протокол <strong>${file.name}</strong> прикріпиться до дослідження після «Додати дослідження».</span><button type="button" class="small" id="pendingProtocolDrop">Не прикріплювати</button>${aiBannerHtml()}` : '');
   var b = document.getElementById('pendingProtocolDrop');
   if (b) b.addEventListener('click', function() { setPendingProtocol(null); });
   el.querySelectorAll('[data-ai-drop]').forEach(function(x) {

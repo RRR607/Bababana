@@ -46,10 +46,9 @@ function dysAutoConclusion(d) {
 
 /* ── Форма ── */
 function gradeButtons(kind, list, cur) {
-  return '<div class="dys-grades" role="group">' + list.map(function(g, i) {
-    return '<button type="button" class="dys-g g' + i + (g[0] === cur ? ' on' : '') + '" data-grade="' + kind + ':' + g[0] + '" title="' + escapeHtml(g[1]) + '">' +
-      (kind === 'hip' ? g[0] : g[0]) + '</button>';
-  }).join('') + '</div>';
+  return html`<div class="dys-grades" role="group">${list.map(function(g, i) {
+    return html`<button type="button" class="dys-g g${i}${g[0] === cur ? ' on' : ''}" data-grade="${kind + ':' + g[0]}" title="${g[1]}">${g[0]}</button>`;
+  })}</div>`;
 }
 function renderDysForm() {
   var box = document.getElementById('dysBlock');
@@ -57,24 +56,17 @@ function renderDysForm() {
   if (!dysState) dysState = dysEmpty();
   var d = dysState, nb = d.hip.norberg || {};
   var low = function(v) { var n = numOf(v); return n != null && n < NORBERG_MIN ? ' low' : ''; };
-  box.innerHTML =
-    '<div class="dys-extra">' +
-      '<label class="field"><span>Дата народження</span><input type="date" data-x="birthDate" value="' + escapeHtml(d.birthDate || '') + '"></label>' +
-      '<label class="field"><span>Номер родоводу</span><input type="text" data-x="pedigree" value="' + escapeHtml(d.pedigree || '') + '" placeholder="напр. UKU.0123456"></label>' +
-      '<label class="field"><span>Мікрочіп</span><input type="text" data-x="microchip" inputmode="numeric" value="' + escapeHtml(d.microchip || '') + '" placeholder="15 цифр"></label>' +
-      '<div class="dys-joints"><span>Обстежено</span><label><input type="checkbox" data-j="hip"' + (d.joints.hip ? ' checked' : '') + '> Кульшові суглоби</label>' +
-        '<label><input type="checkbox" data-j="elbow"' + (d.joints.elbow ? ' checked' : '') + '> Ліктьові суглоби</label></div>' +
-    '</div>' +
-    '<div class="dys-cols">' +
-      (d.joints.hip ? '<div class="dys-card"><div class="dys-h">Кульшові суглоби · HD (FCI)</div>' + gradeButtons('hip', HD_GRADES, d.hip.grade) +
-        '<div class="dys-gtext">' + escapeHtml(hdText(d.hip.grade) || 'Оберіть ступінь') + '</div>' +
-        '<div class="dys-nb"><span>Кут Норберга</span><label>зліва <input type="text" inputmode="decimal" class="' + low(nb.l) + '" data-nb="l" value="' + escapeHtml(fmtNum(nb.l)) + '">°</label>' +
-          '<label>справа <input type="text" inputmode="decimal" class="' + low(nb.r) + '" data-nb="r" value="' + escapeHtml(fmtNum(nb.r)) + '">°</label><em>мінімум ' + NORBERG_MIN + '°</em></div></div>' : '') +
-      (d.joints.elbow ? '<div class="dys-card"><div class="dys-h">Ліктьові суглоби · ED (IEWG)</div>' + gradeButtons('elbow', ED_GRADES, d.elbow.grade) +
-        '<div class="dys-gtext">' + escapeHtml(edText(d.elbow.grade) || 'Оберіть ступінь') + '</div></div>' : '') +
-    '</div>' +
-    '<div class="dys-concl"><label for="dysConclusion">Висновок <span class="hint">складається з оцінок автоматично, можна правити</span></label>' +
-      '<textarea id="dysConclusion" name="dysConclusion" rows="3"></textarea></div>';
+  setHtml(box, html`<div class="dys-extra">
+      <label class="field"><span>Дата народження</span><input type="date" data-x="birthDate" value="${d.birthDate || ''}"></label>
+      <label class="field"><span>Номер родоводу</span><input type="text" data-x="pedigree" value="${d.pedigree || ''}" placeholder="напр. UKU.0123456"></label>
+      <label class="field"><span>Мікрочіп</span><input type="text" data-x="microchip" inputmode="numeric" value="${d.microchip || ''}" placeholder="15 цифр"></label>
+      <div class="dys-joints"><span>Обстежено</span><label><input type="checkbox" data-j="hip"${d.joints.hip ? raw(' checked') : ''}> Кульшові суглоби</label><label><input type="checkbox" data-j="elbow"${d.joints.elbow ? raw(' checked') : ''}> Ліктьові суглоби</label></div>
+    </div>
+    <div class="dys-cols">${d.joints.hip ? html`<div class="dys-card"><div class="dys-h">Кульшові суглоби · HD (FCI)</div>${gradeButtons('hip', HD_GRADES, d.hip.grade)}
+        <div class="dys-gtext">${hdText(d.hip.grade) || 'Оберіть ступінь'}</div>
+        <div class="dys-nb"><span>Кут Норберга</span><label>зліва <input type="text" inputmode="decimal" class="${low(nb.l)}" data-nb="l" value="${fmtNum(nb.l)}">°</label><label>справа <input type="text" inputmode="decimal" class="${low(nb.r)}" data-nb="r" value="${fmtNum(nb.r)}">°</label><em>мінімум ${NORBERG_MIN}°</em></div></div>` : ''}${d.joints.elbow ? html`<div class="dys-card"><div class="dys-h">Ліктьові суглоби · ED (IEWG)</div>${gradeButtons('elbow', ED_GRADES, d.elbow.grade)}
+        <div class="dys-gtext">${edText(d.elbow.grade) || 'Оберіть ступінь'}</div></div>` : ''}</div>
+    <div class="dys-concl"><label for="dysConclusion">Висновок <span class="hint">складається з оцінок автоматично, можна правити</span></label><textarea id="dysConclusion" name="dysConclusion" rows="3"></textarea></div>`);
   var ta = document.getElementById('dysConclusion');
   ta.value = d.conclusion != null ? d.conclusion : dysAutoConclusion(d);
 }
@@ -137,29 +129,22 @@ document.addEventListener('input', function(e) {
 });
 
 /* ── Таблиця й деталі ── */
-function dysCellHtml(st) {
-  var d = st.dysplasia || {}, out = [];
-  if (d.hip) out.push('<span class="dys-chip ' + gradeLevel('hip', d.hip.grade) + '">HD' + (d.hip.grade ? '-' + escapeHtml(d.hip.grade) : ' ?') + '</span>');
-  if (d.elbow) out.push('<span class="dys-chip ' + gradeLevel('elbow', d.elbow.grade) + '">ED' + (d.elbow.grade ? ' ' + escapeHtml(d.elbow.grade) : ' ?') + '</span>');
-  return '<div class="dys-chips">' + out.join('') + '</div>';
+function dysCellHtml(st) {   // → html`…`
+  var d = st.dysplasia || {};
+  return html`<div class="dys-chips">${d.hip ? html`<span class="dys-chip ${gradeLevel('hip', d.hip.grade)}">HD${d.hip.grade ? '-' + d.hip.grade : ' ?'}</span>` : ''}${d.elbow ? html`<span class="dys-chip ${gradeLevel('elbow', d.elbow.grade)}">ED${d.elbow.grade ? ' ' + d.elbow.grade : ' ?'}</span>` : ''}</div>`;
 }
-function dysDetailHtml(st) {
+function dysDetailHtml(st) {   // → html`…`
   if (modalityOf(st) !== 'dysplasia') return '';
   var d = st.dysplasia || {};
   var card = function(title, kind, g, text, extra) {
-    return '<div class="dys-dcard"><div class="dys-dh">' + title + '</div><div class="dys-big ' + gradeLevel(kind, g) + '">' + escapeHtml(g ? (kind === 'hip' ? 'HD-' : 'ED ') + g : '—') + '</div>' +
-      '<div class="dys-gtext">' + escapeHtml(text || 'ступінь не вказано') + '</div>' + extra + '</div>';
+    return html`<div class="dys-dcard"><div class="dys-dh">${title}</div><div class="dys-big ${gradeLevel(kind, g)}">${g ? (kind === 'hip' ? 'HD-' : 'ED ') + g : '—'}</div><div class="dys-gtext">${text || 'ступінь не вказано'}</div>${extra}</div>`;
   };
   var nb = d.hip && d.hip.norberg || {};
-  var nbHtml = d.hip && (nb.l != null || nb.r != null) ? '<div class="dys-nbv">Кут Норберга: ' +
-    [['зліва', nb.l], ['справа', nb.r]].filter(function(x) { return x[1] != null && x[1] !== ''; }).map(function(x) {
-      return x[0] + ' <b class="' + (numOf(x[1]) < NORBERG_MIN ? 'low' : '') + '">' + escapeHtml(fmtNum(x[1])) + '°</b>';
-    }).join(' · ') + ' <em>(мін. ' + NORBERG_MIN + '°)</em></div>' : '';
-  var meta = [d.birthDate ? 'Дата народження: ' + escapeHtml(uaDate(d.birthDate)) : '', d.pedigree ? 'Родовід: ' + escapeHtml(d.pedigree) : '', d.microchip ? 'Мікрочіп: ' + escapeHtml(d.microchip) : ''].filter(Boolean).join(' · ');
-  return '<div class="grp grp-dys"><div class="grp-h">🦴 Дисплазія суглобів' + (meta ? '<span class="dys-meta">' + meta + '</span>' : '') + '</div><div class="dys-dcols">' +
-    (d.hip ? card('Кульшові суглоби', 'hip', d.hip.grade, hdText(d.hip.grade), nbHtml) : '') +
-    (d.elbow ? card('Ліктьові суглоби', 'elbow', d.elbow.grade, edText(d.elbow.grade), '') : '') + '</div>' +
-    (st.conclusion ? '<div class="dys-dconcl"><div class="xr-h">Висновок</div>' + escapeHtml(st.conclusion).replace(/\n/g, '<br>') + '</div>' : '') + '</div>';
+  var nbHtml = d.hip && (nb.l != null || nb.r != null) ? html`<div class="dys-nbv">Кут Норберга: ${htmlJoin([['зліва', nb.l], ['справа', nb.r]].filter(function(x) { return x[1] != null && x[1] !== ''; }).map(function(x) {
+      return html`${x[0]} <b class="${numOf(x[1]) < NORBERG_MIN ? 'low' : ''}">${fmtNum(x[1])}°</b>`;
+    }), ' · ')} <em>(мін. ${NORBERG_MIN}°)</em></div>` : '';
+  var meta = [d.birthDate ? 'Дата народження: ' + uaDate(d.birthDate) : '', d.pedigree ? 'Родовід: ' + d.pedigree : '', d.microchip ? 'Мікрочіп: ' + d.microchip : ''].filter(Boolean).join(' · ');
+  return html`<div class="grp grp-dys"><div class="grp-h">🦴 Дисплазія суглобів${meta ? html`<span class="dys-meta">${meta}</span>` : ''}</div><div class="dys-dcols">${d.hip ? card('Кульшові суглоби', 'hip', d.hip.grade, hdText(d.hip.grade), nbHtml) : ''}${d.elbow ? card('Ліктьові суглоби', 'elbow', d.elbow.grade, edText(d.elbow.grade), '') : ''}</div>${st.conclusion ? html`<div class="dys-dconcl"><div class="xr-h">Висновок</div>${htmlLines(st.conclusion)}</div>` : ''}</div>`;
 }
 
 /* ── Імпорт бланка «Висновок обстеження … на дисплазію» (DOCX з полями-галочками) ── */
@@ -299,7 +284,7 @@ registerModality({
   summary: dysSummary,
   sheetText: dysSummary,
   partsCell: dysCellHtml,
-  detailKv: function(s, kv) { return kv('Оцінка', escapeHtml(dysSummary(s) || '—')); },
+  detailKv: function(s, kv) { return kv('Оцінка', dysSummary(s) || '—'); },
   detailHtml: dysDetailHtml,
   historyDx: function(s) { return dysCellHtml(s); },
   /* імпорт: бланк «Висновок … на дисплазію» (DOCX з таблицями) розбирається окремо від протоколів КТ/рентгену */

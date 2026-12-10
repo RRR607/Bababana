@@ -15,34 +15,24 @@ function addPathologiesToStudy(st, items, model, key) {
   });
   return n;
 }
-function aiBannerHtml() {
+function aiBannerHtml() {   // → html`…`
   if (!pendingAi) return '';
-  var h = '<div class="full-row">';
-  if (pendingAi.status === 'loading') h += '<span class="ai-status">✨ ' + escapeHtml(pendingAi.note || 'Gemini аналізує висновок…') + '</span>';
-  else if (pendingAi.status === 'skip') h += '<span class="ai-status">✨ У протоколі немає розділу «Висновок» — у Gemini нічого не надсилалось, діагнози додайте вручну.</span>';
-  else if (pendingAi.status === 'error') h += '<span class="ai-status err">✨ Gemini: ' + escapeHtml(pendingAi.error) + '</span> <button type="button" class="small" id="aiRetry">Повторити</button>';
-  else if (!pendingAi.items.length) h += '<span class="ai-status">✨ Gemini не знайшов діагнозів у висновку.</span>';
-  else {
-    h += '<span class="ai-status">' + (pendingAi.cached
-           ? '♻️ Діагнози з кешу протоколів (' + escapeHtml(cacheSourceText(pendingAi.cached)) + ') — без запиту до Gemini. Додадуться разом із дослідженням (зайве приберіть ✕):'
-           : '✨ Діагнози від Gemini' + (pendingAi.model ? ' (' + escapeHtml(pendingAi.model) + ')' : '') + ' додадуться разом із дослідженням (зайве приберіть ✕):') +
-         (pendingAi.cached ? ' <button type="button" class="small" id="aiFresh">Запитати Gemini заново</button>' : '') + '</span><div class="ai-chips">' +
-      pendingAi.items.map(function(it, i) {
-        return '<span class="ai-chip" title="' + escapeHtml([it.location, it.notes].filter(Boolean).join(' · ')) + '">' + escapeHtml(it.diagnosis) +
-          (it.location ? ' <small>· ' + escapeHtml(it.location) + '</small>' : '') +
-          '<button type="button" data-ai-drop="' + i + '" aria-label="Прибрати">✕</button></span>';
-      }).join('') + '</div>';
-  }
-  if (pendingAi.text) h += sentDetailsHtml(pendingAi.text, pendingAi.meta, pendingAi.status === 'done' && pendingAi.cached);
-  return h + '</div>';
+  var a = pendingAi, inner;
+  if (a.status === 'loading') inner = html`<span class="ai-status">✨ ${a.note || 'Gemini аналізує висновок…'}</span>`;
+  else if (a.status === 'skip') inner = html`<span class="ai-status">✨ У протоколі немає розділу «Висновок» — у Gemini нічого не надсилалось, діагнози додайте вручну.</span>`;
+  else if (a.status === 'error') inner = html`<span class="ai-status err">✨ Gemini: ${a.error}</span> <button type="button" class="small" id="aiRetry">Повторити</button>`;
+  else if (!a.items.length) inner = html`<span class="ai-status">✨ Gemini не знайшов діагнозів у висновку.</span>`;
+  else inner = html`<span class="ai-status">${a.cached
+        ? '♻️ Діагнози з кешу протоколів (' + cacheSourceText(a.cached) + ') — без запиту до Gemini. Додадуться разом із дослідженням (зайве приберіть ✕):'
+        : '✨ Діагнози від Gemini' + (a.model ? ' (' + a.model + ')' : '') + ' додадуться разом із дослідженням (зайве приберіть ✕):'}${a.cached ? html` <button type="button" class="small" id="aiFresh">Запитати Gemini заново</button>` : ''}</span><div class="ai-chips">${a.items.map(function(it, i) {
+      return html`<span class="ai-chip" title="${[it.location, it.notes].filter(Boolean).join(' · ')}">${it.diagnosis}${it.location ? html` <small>· ${it.location}</small>` : ''}<button type="button" data-ai-drop="${i}" aria-label="Прибрати">✕</button></span>`;
+    })}</div>`;
+  return html`<div class="full-row">${inner}${a.text ? sentDetailsHtml(a.text, a.meta, a.status === 'done' && a.cached) : ''}</div>`;
 }
 /* «Що надіслано в Gemini» — для перевірки: вид, вік і текст висновку, більше нічого. */
-function sentDetailsHtml(text, meta, cached) {
-  var ml = geminiMetaLine(meta);
-  return '<details class="ai-sent"><summary>' + (cached ? 'Висновок, за яким знайдено в кеші (у Gemini нічого не надсилалось)' : 'Що надіслано в Gemini') + '</summary>' +
-    (ml ? '<div class="ai-sent-meta">' + escapeHtml(ml.charAt(0).toUpperCase() + ml.slice(1)) + '</div>' : '') +
-    ((meta && meta.history || []).length && !cached ? '<div class="ai-sent-meta">Попередні дослідження:<br>' + meta.history.map(escapeHtml).join('<br>') + '</div>' : '') +
-    '<pre class="ai-src">' + escapeHtml(text) + '</pre></details>';
+function sentDetailsHtml(text, meta, cached) {   // → html`…`
+  var ml = geminiMetaLine(meta), hist = (meta && meta.history) || [];
+  return html`<details class="ai-sent"><summary>${cached ? 'Висновок, за яким знайдено в кеші (у Gemini нічого не надсилалось)' : 'Що надіслано в Gemini'}</summary>${ml ? html`<div class="ai-sent-meta">${ml.charAt(0).toUpperCase() + ml.slice(1)}</div>` : ''}${hist.length && !cached ? html`<div class="ai-sent-meta">Попередні дослідження:<br>${htmlJoin(hist, raw('<br>'))}</div>` : ''}<pre class="ai-src">${text}</pre></details>`;
 }
 /* ── Кеш протоколів ─────────────────────────────────────────────────────────
    Спершу шукаємо висновок в аркуші «Кеш протоколів» (дочитавши нові рядки з Google), і лише якщо
@@ -192,16 +182,13 @@ function reviewAiDiagnoses(items, sid, text, existing, meta, r) {
   return new Promise(function(resolve) {
     var result = null;
     var m = uiModal({ title: '✨ Діагнози з заключення · ' + sid, backdrop: false,
-      body: '<p class="ui-msg">' + (cached
-        ? '♻️ З кешу протоколів (' + escapeHtml(cacheSourceText(cached)) + ') — без запиту до Gemini. Зніміть позначки з зайвого:'
-        : 'Gemini (' + escapeHtml((r && r.model) || geminiLastModel || '') + ') знайшов у протоколі. Зніміть позначки з зайвого:') + '</p><div class="ai-review">' +
-      items.map(function(it, i) {
+      body: html`<p class="ui-msg">${cached
+        ? '♻️ З кешу протоколів (' + cacheSourceText(cached) + ') — без запиту до Gemini. Зніміть позначки з зайвого:'
+        : 'Gemini (' + ((r && r.model) || geminiLastModel || '') + ') знайшов у протоколі. Зніміть позначки з зайвого:'}</p><div class="ai-review">${items.map(function(it, i) {
         var dup = (existing || []).some(function(p) { return String(p.diagnosis || '').toLowerCase() === it.diagnosis.toLowerCase(); });
-        return '<label' + (dup ? ' class="dup"' : '') + '><input type="checkbox"' + (dup ? '' : ' checked') + ' data-i="' + i + '"><span><strong>' + escapeHtml(it.diagnosis) + '</strong>' +
-          (dup ? ' <em class="dup-tag">уже є в дослідженні</em>' : '') +
-          '<small>' + escapeHtml([it.location, it.notes].filter(Boolean).join(' · ') || '—') + '</small></span></label>';
-      }).join('') + '</div>' + sentDetailsHtml(text, meta, cached),
-      footer: '<span>' + (cached ? '<button type="button" class="ai-fresh">Запитати Gemini заново</button>' : '') + '</span><span class="btn-row"><button type="button" class="ui-cancel">Скасувати</button><button type="button" class="ui-ok">Додати обрані</button></span>',
+        return html`<label${dup ? raw(' class="dup"') : ''}><input type="checkbox"${dup ? '' : raw(' checked')} data-i="${i}"><span><strong>${it.diagnosis}</strong>${dup ? html` <em class="dup-tag">уже є в дослідженні</em>` : ''}<small>${[it.location, it.notes].filter(Boolean).join(' · ') || '—'}</small></span></label>`;
+      })}</div>${sentDetailsHtml(text, meta, cached)}`,
+      footer: html`<span>${cached ? html`<button type="button" class="ai-fresh">Запитати Gemini заново</button>` : ''}</span><span class="btn-row"><button type="button" class="ui-cancel">Скасувати</button><button type="button" class="ui-ok">Додати обрані</button></span>`,
       onClose: function() { resolve(result); } });
     var ov = m.root;
     var close = function(v) { result = v; m.close(); };

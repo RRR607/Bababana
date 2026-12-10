@@ -196,34 +196,27 @@ function openGeminiUsage() {
     var m = u.models[n] || { req: 0, tok: 0, minute: [] }, L = u.limits[n] || {};
     var perMin = (m.minute || []).filter(function(t) { return now - t < 60000; }).length;
     var cool = st.cool[n] > now ? st.cool[n] : 0;
-    var status = cool ? '<span class="gm-st warn">відпочиває до ' + fmtTime(cool) + '</span>'
-               : n === st.lastOk ? '<span class="gm-st ok">✓ відповідала останньою</span>' : '<span class="gm-st">готова</span>';
+    var status = cool ? html`<span class="gm-st warn">відпочиває до ${fmtTime(cool)}</span>`
+               : n === st.lastOk ? html`<span class="gm-st ok">✓ відповідала останньою</span>` : html`<span class="gm-st">готова</span>`;
     var used = geminiUsed(m, L);
     var pct = L.rpd ? Math.min(100, Math.round(used / L.rpd * 100)) : 0;
-    var bar = L.rpd ? '<div class="gm-bar"><i style="width:' + pct + '%" class="' + (pct >= 90 ? 'hi' : pct >= 60 ? 'mid' : '') + '"></i></div>' : '';
-    return '<div class="gm-row"><div class="gm-row-h"><code>' + escapeHtml(n) + '</code>' + status + '</div>' + bar +
-      '<div class="gm-row-m">Сьогодні: <b>' + used + (L.rpd ? ' / ' + L.rpd : '') + '</b> запитів' +
-      (L.rpd ? ' · лишилось <b>' + Math.max(0, L.rpd - used) + '</b>' : '') +
-      ' · за хвилину: ' + perMin + (L.rpm ? ' / ' + L.rpm : '') +
-      (m.tok ? ' · токенів: ' + fmtTokens(m.tok) : '') + '</div></div>';
-  }).join('');
-  var last = u.last ? 'Останній запит: <code>' + escapeHtml(u.last.model) + '</code>, ' + fmtTime(u.last.at) + ', ' + fmtTokens(u.last.tokens || 0) + ' токенів, ' + (u.last.ms / 1000).toFixed(1) + ' с' : 'Запитів ще не було.';
-  pop.innerHTML =
-    '<div class="gm-pop-h"><strong>✨ Gemini — використання</strong><button type="button" class="gm-x" aria-label="Закрити">✕</button></div>' +
-    (c.key ? '' : '<p class="gm-note warn">Ключ Gemini не вказано. Натисніть «Налаштування».</p>') +
-    '<div class="gm-tiles">' +
-      '<div class="gm-tile"><span>Запитів сьогодні</span><b>' + sum.req + '</b></div>' +
-      '<div class="gm-tile"><span>Токенів сьогодні</span><b>' + fmtTokens(sum.tok) + '</b></div>' +
-      '<div class="gm-tile"><span>Лишилось запитів</span><b>' + (sum.best ? sum.best.left : '—') + '</b>' + (sum.best ? '<em>' + escapeHtml(sum.best.model) + '</em>' : '<em>ліміт ще невідомий</em>') + '</div>' +
-      '<div class="gm-tile"><span>Скидання лімітів</span><b>' + fmtTime(geminiResetAt()) + '</b><em>опівночі за час. США (PT)</em></div>' +
-    '</div>' +
-    '<div class="gm-list">' + (rows || '<p class="gm-note">Список моделей з\'явиться після «Перевірити» в налаштуваннях або першого аналізу.</p>') + '</div>' +
-    '<p class="gm-note">' + last + '</p>' +
-    (u.shared
-      ? '<p class="gm-note">Лічильник <b>спільний для всіх комп\'ютерів</b> — аркуш «Gemini» у Google-таблиці' + (u.readAt ? ', оновлено ' + fmtTime(u.readAt) : '') + (u.pending ? ' · ще не записано: ' + u.pending : '') + '. '
-      : '<p class="gm-note">Лічильник рахує запити з <b>цього браузера</b> (підключіть Google, щоб він став спільним для всіх комп\'ютерів). ') +
-    'Точні ліміти Google сайт дізнається, коли модель їх досягає (до того показується лише кількість запитів). Офіційна статистика — у <a href="https://aistudio.google.com/usage" target="_blank" rel="noopener">AI Studio</a>.</p>' +
-    '<div class="gm-pop-f"><button type="button" id="gmPopSettings">Налаштування</button></div>';
+    var bar = L.rpd ? html`<div class="gm-bar"><i style="width:${pct}%" class="${pct >= 90 ? 'hi' : pct >= 60 ? 'mid' : ''}"></i></div>` : '';
+    return html`<div class="gm-row"><div class="gm-row-h"><code>${n}</code>${status}</div>${bar}<div class="gm-row-m">Сьогодні: <b>${used}${L.rpd ? ' / ' + L.rpd : ''}</b> запитів${L.rpd ? html` · лишилось <b>${Math.max(0, L.rpd - used)}</b>` : ''} · за хвилину: ${perMin}${L.rpm ? ' / ' + L.rpm : ''}${m.tok ? ' · токенів: ' + fmtTokens(m.tok) : ''}</div></div>`;
+  });
+  var last = u.last ? html`Останній запит: <code>${u.last.model}</code>, ${fmtTime(u.last.at)}, ${fmtTokens(u.last.tokens || 0)} токенів, ${(u.last.ms / 1000).toFixed(1)} с` : 'Запитів ще не було.';
+  setHtml(pop, html`<div class="gm-pop-h"><strong>✨ Gemini — використання</strong><button type="button" class="gm-x" aria-label="Закрити">✕</button></div>${c.key ? '' : html`<p class="gm-note warn">Ключ Gemini не вказано. Натисніть «Налаштування».</p>`}
+    <div class="gm-tiles">
+      <div class="gm-tile"><span>Запитів сьогодні</span><b>${sum.req}</b></div>
+      <div class="gm-tile"><span>Токенів сьогодні</span><b>${fmtTokens(sum.tok)}</b></div>
+      <div class="gm-tile"><span>Лишилось запитів</span><b>${sum.best ? sum.best.left : '—'}</b>${sum.best ? html`<em>${sum.best.model}</em>` : html`<em>ліміт ще невідомий</em>`}</div>
+      <div class="gm-tile"><span>Скидання лімітів</span><b>${fmtTime(geminiResetAt())}</b><em>опівночі за час. США (PT)</em></div>
+    </div>
+    <div class="gm-list">${rows.length ? rows : html`<p class="gm-note">Список моделей з'явиться після «Перевірити» в налаштуваннях або першого аналізу.</p>`}</div>
+    <p class="gm-note">${last}</p>
+    <p class="gm-note">${u.shared
+      ? html`Лічильник <b>спільний для всіх комп'ютерів</b> — аркуш «Gemini» у Google-таблиці${u.readAt ? ', оновлено ' + fmtTime(u.readAt) : ''}${u.pending ? ' · ще не записано: ' + u.pending : ''}. `
+      : html`Лічильник рахує запити з <b>цього браузера</b> (підключіть Google, щоб він став спільним для всіх комп'ютерів). `}Точні ліміти Google сайт дізнається, коли модель їх досягає (до того показується лише кількість запитів). Офіційна статистика — у <a href="https://aistudio.google.com/usage" target="_blank" rel="noopener">AI Studio</a>.</p>
+    <div class="gm-pop-f"><button type="button" id="gmPopSettings">Налаштування</button></div>`);
   document.body.appendChild(pop);
   var btn = document.getElementById('geminiBtn');
   if (btn && btn.closest('.app-menu')) btn = document.getElementById('appMenuBtn') || btn;   // пункт меню — прив'язуємось до ☰
