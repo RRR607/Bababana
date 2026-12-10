@@ -444,8 +444,13 @@ async function importProtocol(file) {
     rememberCustom('bodyPart', bodyPartsBuffer, listFromDatalist('bodyPartList'));
     renderBodyPartChips();
   }
-  var conclusion = extractConclusion(allLines);
-  var mod = typeof applyImportedModality === 'function' ? applyImportedModality(allLines, file.name, conclusion) : null;
+  var isDys = isDocx && typeof isDysplasiaText === 'function' && isDysplasiaText(allLines);
+  var conclusion = isDys ? '' : extractConclusion(allLines);   // у бланку дисплазії «Висновок» — заголовок, не текст
+  var mod = null;
+  if (isDys) {
+    try { await applyImportedDysplasia(file, allLines); mod = { modality: 'dysplasia' }; }
+    catch (e) { console.warn('Бланк дисплазії не розібрано:', e); }
+  } else if (typeof applyImportedModality === 'function') mod = applyImportedModality(allLines, file.name, conclusion);
   saveStudyDraft();
   pendingAi = null;
   setPendingProtocol(file);
@@ -468,5 +473,5 @@ async function importProtocol(file) {
   } else if (isPdfFile && !readable) uiAlert('У цьому PDF немає тексту (схоже, це скан) — заповніть поля вручну. Файл прикріпиться після «Додати дослідження».', 'Протокол PDF');
   else if (!readable) uiAlert('Зі старого формату DOC дані не зчитуються — заповніть поля вручну. Файл прикріпиться після «Додати дослідження».', 'Протокол DOC');
   else if (missing.length) uiAlert('З протоколу заповнено полів: ' + got + '.\nДозаповніть: ' + missing.join(', ') + '.\nПотім натисніть «Додати дослідження» — протокол прикріпиться автоматично.', 'Протокол прочитано');
-  else notify('Протокол ' + (mod && mod.modality === 'xray' ? 'рентгену' : 'КТ') + ' прочитано — перевірте поля й натисніть «Додати дослідження».');
+  else notify((mod && mod.modality === 'dysplasia' ? 'Бланк дисплазії' : 'Протокол ' + (mod && mod.modality === 'xray' ? 'рентгену' : 'КТ')) + ' прочитано — перевірте поля й натисніть «Додати дослідження».');
 }

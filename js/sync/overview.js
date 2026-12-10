@@ -43,7 +43,8 @@
       st.push([s.id, date !== null ? date : (s.date || ''), s.patientName || '', s.species || '', s.breed || '', s.age || '', isFinite(w) && w > 0 ? w : '',
                s.sex || '', s.owner || '', (s.bodyParts || []).join(', '), s.withContrast ? (s.contrastType || 'так') : '—',
                p.length ? '▸ ' + plDx(p.length) + ': ' + p.map(function (x) { return x.diagnosis; }).join(', ') : 'без діагнозів', '', '', s.conclusion || '', link, s.doctor || '', s.protocolCreated ? String(s.protocolCreated).slice(0, 10) : '',
-               s.modality === 'xray' ? 'Рентген' : 'КТ', s.modality === 'xray' && s.xray ? (s.xray.description || '') : '']);
+               s.modality === 'xray' ? 'Рентген' : s.modality === 'dysplasia' ? 'Дисплазія' : 'КТ',
+               s.modality === 'xray' && s.xray ? (s.xray.description || '') : s.modality === 'dysplasia' && typeof dysSummary === 'function' ? dysSummary(s) : '']);
       if (p.length) {
         var start = st.length;
         p.forEach(function (x) { st.push(['', '', '', '', '', '', '', '', '', '', '', (x.source === 'gemini' ? '• ✨ ' : '• ') + x.diagnosis, x.location || '', x.notes || '', '', '', '', '', '', '']); });

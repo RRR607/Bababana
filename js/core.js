@@ -110,7 +110,8 @@ function saveStudyDraft() {
       if (el.name) fields[el.name] = el.value;
     }
     localStorage.setItem(STUDY_DRAFT_KEY, JSON.stringify({ fields: fields, bodyParts: bodyPartsBuffer,
-      modality: typeof formModality !== 'undefined' ? formModality : 'ct', proj: typeof xrayProjBuf !== 'undefined' ? xrayProjBuf : [] }));
+      modality: typeof formModality !== 'undefined' ? formModality : 'ct', proj: typeof xrayProjBuf !== 'undefined' ? xrayProjBuf : [],
+      dys: typeof dysState !== 'undefined' ? dysState : null }));
   } catch (e) {}
 }
 function restoreStudyDraft() {
@@ -125,7 +126,8 @@ function restoreStudyDraft() {
     if (Array.isArray(d.bodyParts)) bodyPartsBuffer = d.bodyParts;
     if (typeof setFormModality === 'function') {
       if (Array.isArray(d.proj)) xrayProjBuf = d.proj.slice();
-      setFormModality(d.modality === 'xray' ? 'xray' : 'ct');
+      if (d.dys && typeof dysState !== 'undefined') dysState = d.dys;
+      setFormModality(d.modality);
       updateXrayCounter();
     }
   } catch (e) {}
@@ -193,7 +195,7 @@ function studySearchText(s) {
   if (m.text === undefined) {
     // \u0001 між частинами — щоб запит не «склеював» кінець одного поля з початком іншого діагнозу
     m.text = [s.id, uaDate(s.date), s.seq ? '№' + s.seq + ' № ' + s.seq : '', s.date, s.patientName, s.species, s.breed, s.age, s.weight, s.sex, s.owner, s.doctor,
-      (s.bodyParts || []).map(function(b) { var c = canonBodyPart(b); return c !== b ? b + ' ' + c : b; }).join(' '), s.contrastType || '', s.conclusion || '', (s.xray && s.xray.description) || '', (s.xray && (s.xray.projections || []).join(' ')) || '', s.modality === 'xray' ? 'рентген' : 'кт'].filter(Boolean).join(' ').toLowerCase() +
+      (s.bodyParts || []).map(function(b) { var c = canonBodyPart(b); return c !== b ? b + ' ' + c : b; }).join(' '), s.contrastType || '', s.conclusion || '', (s.xray && s.xray.description) || '', (s.xray && (s.xray.projections || []).join(' ')) || '', s.modality === 'xray' ? 'рентген' : s.modality === 'dysplasia' ? 'дисплазія ' + (typeof dysSummary === 'function' ? dysSummary(s) : '') : 'кт'].filter(Boolean).join(' ').toLowerCase() +
       (Array.isArray(s.pathologies) ? s.pathologies.map(function(p) {
         var cd = p.diagnosis && canonDx(p.diagnosis);   // і за актуальною назвою з довідника
         return '\u0001' + [p.shortId, p.diagnosis, cd !== p.diagnosis ? cd : '', p.location, p.notes, p.source === 'gemini' ? 'gemini ✨' : ''].filter(Boolean).join(' ').toLowerCase();

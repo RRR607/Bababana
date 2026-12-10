@@ -36,26 +36,32 @@ function xrayTemplateKey(part) {
   if (/голов/.test(p)) return 'head';
   return '';
 }
-function modalityOf(s) { return s && s.modality === 'xray' ? 'xray' : 'ct'; }
+function modalityOf(s) { return s && (s.modality === 'xray' || s.modality === 'dysplasia') ? s.modality : 'ct'; }
+var MOD_NAMES = { ct: 'КТ', xray: 'рентген', dysplasia: 'дисплазія' };
 function modalityBadge(s) {
-  return modalityOf(s) === 'xray' ? '<span class="mod-badge mod-xr" title="Рентген">Rg</span>' : '<span class="mod-badge mod-ct" title="Комп\'ютерна томографія">КТ</span>';
+  var m = modalityOf(s);
+  if (m === 'xray') return '<span class="mod-badge mod-xr" title="Рентген">Rg</span>';
+  if (m === 'dysplasia') return '<span class="mod-badge mod-dys" title="Обстеження на дисплазію кульшових і ліктьових суглобів">Dys</span>';
+  return '<span class="mod-badge mod-ct" title="Комп\'ютерна томографія">CT</span>';
 }
 
 /* ── Форма ── */
 function setFormModality(m) {
-  formModality = m === 'xray' ? 'xray' : 'ct';
+  formModality = m === 'xray' || m === 'dysplasia' ? m : 'ct';
   var form = document.getElementById('newStudyForm');
   if (!form) return;
   form.classList.toggle('is-xray', formModality === 'xray');
+  form.classList.toggle('is-dys', formModality === 'dysplasia');
   form.querySelectorAll('.mod-switch button').forEach(function(b) {
     var on = b.dataset.mod === formModality;
     b.classList.toggle('on', on);
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
   });
   var idIn = document.getElementById('studyIdInput');
-  if (idIn) idIn.placeholder = formModality === 'xray' ? 'напр. RG-0001' : 'напр. CT-0001';
+  if (idIn) idIn.placeholder = { ct: 'напр. CT-0001', xray: 'напр. RG-0001', dysplasia: 'напр. DYS-0001' }[formModality];
   var t = document.getElementById('studyFormTitle');
-  if (t && !editingId) t.textContent = formModality === 'xray' ? 'Нове дослідження · рентген' : 'Нове дослідження';
+  if (t && !editingId) t.textContent = formModality === 'ct' ? 'Нове дослідження' : 'Нове дослідження · ' + MOD_NAMES[formModality];
+  if (typeof renderDysForm === 'function') renderDysForm();
   renderXrayProj();
   renderXrayTemplates();
 }
@@ -92,6 +98,11 @@ function updateXrayCounter() {
   var ta = document.getElementById('xrDescription'), c = document.getElementById('xrCounter');
   if (ta && c) c.textContent = ta.value.trim() ? ta.value.trim().split(/\s+/).length + ' слів' : '';
 }
+function modalityFormData() {
+  if (formModality === 'dysplasia') return Object.assign({ modality: 'dysplasia', xray: null, withContrast: false, contrastType: '' }, dysFormData());
+  if (formModality === 'xray') return Object.assign(xrayFormData(), { dysplasia: null });
+  return { modality: '', xray: null, dysplasia: null };
+}
 function xrayFormData() {
   if (formModality !== 'xray') return { modality: '', xray: null };
   var n = parseInt((document.getElementById('xrImages') || {}).value, 10);
@@ -110,6 +121,7 @@ function xrayReset() {
   xrayProjBuf = [];
   var ma = document.getElementById('modAuto'); if (ma) ma.hidden = true;
   ['xrImages', 'xrDescription', 'xrConclusion'].forEach(function(id) { var el = document.getElementById(id); if (el) el.value = ''; });
+  if (typeof dysReset === 'function') dysReset();
   setFormModality('ct');
   updateXrayCounter();
 }
@@ -120,6 +132,7 @@ function xrayFill(st) {
   set('xrImages', x.images);
   set('xrDescription', x.description);
   set('xrConclusion', modalityOf(st) === 'xray' ? st.conclusion : '');
+  if (typeof dysFill === 'function') dysFill(st);
   setFormModality(modalityOf(st));
   updateXrayCounter();
 }
@@ -205,6 +218,7 @@ var CT_SIGNS = [
 /* Заголовок протоколу (перші два рядки) важить більше: «Протокол КТ…» зі згадкою старих рентгенограм — усе одно КТ. */
 var HEAD_XR = /рентген/i, HEAD_CT = /(?:^|[^Ѐ-ӿA-Za-z])(?:М?СКТ|КТ|CT)(?=$|[^Ѐ-ӿA-Za-z])|томограф/i;
 function detectModality(lines, fileName) {
+  if (typeof isDysplasiaText === 'function' && isDysplasiaText(lines)) return { modality: 'dysplasia', xr: 0, ct: 0, why: ['бланк дисплазії'] };
   var text = (lines || []).join('\n'), xr = 0, ct = 0, why = [];
   XR_SIGNS.forEach(function(s) { var m = s[0].exec(text); if (m) { xr += s[1]; why.push(m[0]); } });
   CT_SIGNS.forEach(function(s) { if (s[0].test(text)) ct += s[1]; });
@@ -270,7 +284,7 @@ function renderModTabs() {
   if (!box) return;
   var sec = document.getElementById('study-list-section');
   if (sec) sec.dataset.mt = filterModality;   // у режимі одного типу зайві колонки ховаються (CSS)
-  var n = { ct: 0, xray: 0, '': studies.length };
+  var n = { ct: 0, xray: 0, dysplasia: 0, '': studies.length };
   studies.forEach(function(s) { n[modalityOf(s)]++; });
   box.querySelectorAll('[data-mt]').forEach(function(b) {
     var on = b.dataset.mt === filterModality;
@@ -287,7 +301,7 @@ document.addEventListener('click', function(e) {
   renderStudiesTable();
 });
 (function() {
-  try { var v = localStorage.getItem(CT_KEYS.tableModality); if (v === 'ct' || v === 'xray' || v === '') filterModality = v; } catch (x) {}
+  try { var v = localStorage.getItem(CT_KEYS.tableModality); if (v === 'ct' || v === 'xray' || v === 'dysplasia' || v === '') filterModality = v; } catch (x) {}
   var orig = window.renderStudiesTable;
   if (typeof orig !== 'function') return;
   window.renderStudiesTable = function() { var r = orig.apply(this, arguments); renderModTabs(); return r; };

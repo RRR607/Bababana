@@ -44,9 +44,10 @@ function inRange(st, r) {
 }
 var STAT_CAT = /^(кіт|кішка|кот|кошка)$/i;
 function statsCount(list) {
-  var c = { all: list.length, ct: 0, xray: 0, contrast: 0, noContrast: 0, dogs: 0, cats: 0 };
+  var c = { all: list.length, ct: 0, xray: 0, dysplasia: 0, contrast: 0, noContrast: 0, dogs: 0, cats: 0 };
   list.forEach(function(s) {
-    if (modalityOf(s) === 'xray') c.xray++;
+    var m = modalityOf(s);
+    if (m !== 'ct') c[m]++;
     else { c.ct++; if (s.withContrast) c.contrast++; else c.noContrast++; }   // контраст — лише для КТ
     var sp = String(s.species || '').trim();
     if (/^собака$/i.test(sp)) c.dogs++;
@@ -106,8 +107,10 @@ function renderStats() {
     } else sub = key === 'all' ? 'усього в журналі' : (base ? Math.round(100 * v / base) + (baseKey === 'ct' ? '% від КТ' : '% від усіх') : '—');
     return '<div class="st-kpi" data-k="' + key + '"><div class="k">' + label + '</div><div class="v">' + v + '</div><div class="s">' + sub + '</div></div>';
   };
-  var hasXray = studies.some(function(x) { return modalityOf(x) === 'xray'; });
-  box.innerHTML = tile('all', 'Досліджень') + (hasXray ? tile('ct', 'КТ') + tile('xray', 'Рентген') : '') + tile('contrast', hasXray ? 'КТ з контрастом' : 'З контрастом', hasXray ? 'ct' : 'all') + tile('noContrast', hasXray ? 'КТ без контрасту' : 'Без контрасту', hasXray ? 'ct' : 'all') + tile('dogs', 'Собаки') + tile('cats', 'Коти');
+  var has = { xray: false, dysplasia: false };
+  studies.forEach(function(x) { var m = modalityOf(x); if (m !== 'ct') has[m] = true; });
+  var hasXray = has.xray || has.dysplasia;
+  box.innerHTML = tile('all', 'Досліджень') + (hasXray ? tile('ct', 'КТ') + (has.xray ? tile('xray', 'Рентген') : '') + (has.dysplasia ? tile('dysplasia', 'Дисплазія') : '') : '') + tile('contrast', hasXray ? 'КТ з контрастом' : 'З контрастом', hasXray ? 'ct' : 'all') + tile('noContrast', hasXray ? 'КТ без контрасту' : 'Без контрасту', hasXray ? 'ct' : 'all') + tile('dogs', 'Собаки') + tile('cats', 'Коти');
 }
 document.addEventListener('DOMContentLoaded', function() {
   var per = document.getElementById('statsPeriods');

@@ -66,7 +66,7 @@ function renderStudiesTable() {
       }).join('');
       dx = '<div class="dx-badge-row"><span class="' + bClass + '">' + pc + '</span></div><div class="dx-list">' + lines + '</div>';
     } else dx = '<span class="' + bClass + '">0</span> —';
-    var contrast = modalityOf(study) === 'xray' ? '<span class="dx-meta">—</span>' : study.withContrast
+    var contrast = modalityOf(study) !== 'ct' ? '<span class="dx-meta">—</span>' : study.withContrast
       ? '<span class="badge contrast">+</span> ' + highlight(study.contrastType || 'так', searchQuery)
       : '<span class="badge nocontrast">—</span>';
     var fileIcon = (study.protocolFile ? ' 📎' : '') + (study.xray && study.xray.description ? ' <span title="Є опис рентгенограми">📝</span>' : '');
@@ -84,7 +84,7 @@ function renderStudiesTable() {
       '<td class="c-sex">' + highlight(study.sex || '', searchQuery) + '</td>' +
       '<td class="c-owner">' + highlight(study.owner || '', searchQuery) + '</td>' +
       '<td class="c-doctor">' + highlight(study.doctor || '', searchQuery) + '</td>' +
-      '<td class="c-parts">' + ((study.bodyParts || []).length ? '<div class="cell-lines">' + study.bodyParts.map(function(b) { return '<div>' + highlight(b, searchQuery) + '</div>'; }).join('') + '</div>' : '') + '</td>' +
+      '<td class="c-parts">' + (modalityOf(study) === 'dysplasia' ? dysCellHtml(study) : '') + ((study.bodyParts || []).length && modalityOf(study) !== 'dysplasia' ? '<div class="cell-lines">' + study.bodyParts.map(function(b) { return '<div>' + highlight(b, searchQuery) + '</div>'; }).join('') + '</div>' : '') + '</td>' +
       '<td class="c-contrast">' + contrast + '</td>' +
       '<td class="dx-cell c-dx">' + dx + '</td>' +
       '<td class="row-btns c-actions"><button class="edit-study" data-id="' + escapeHtml(study.id) + '">Редагувати</button>' +
@@ -138,9 +138,10 @@ function renderDetailInner() {
     '<div class="grp grp-owner"><div class="grp-h">👤 Власник і дата</div><div class="grp-kv">' +
       kv('Власник', e(study.owner)) + kv('Дата', e(uaDate(study.date))) + kv('Лікар', e(study.doctor)) +
       kv('Дата заповнення', study.protocolCreated ? escapeHtml(fmtDateTimeUa(study.protocolCreated)) : '—') + '</div></div>' +
-    '<div class="grp grp-study"><div class="grp-h">🩻 Дослідження · ' + (modalityOf(study) === 'xray' ? 'рентген' : 'КТ') + '</div><div class="grp-kv">' +
-      kv('Ділянки тіла', parts) + (modalityOf(study) === 'xray' ? xrayDetailKv(study, kv) : kv('Контраст', contrast)) + '</div></div>' +
-    xrayDetailHtml(study) + patientHistoryHtml(study);
+    '<div class="grp grp-study"><div class="grp-h">🩻 Дослідження · ' + MOD_NAMES[modalityOf(study)] + '</div><div class="grp-kv">' +
+      kv(modalityOf(study) === 'dysplasia' ? 'Суглоби' : 'Ділянки тіла', parts) +
+      (modalityOf(study) === 'xray' ? xrayDetailKv(study, kv) : modalityOf(study) === 'dysplasia' ? kv('Оцінка', escapeHtml(dysSummary(study) || '—')) : kv('Контраст', contrast)) + '</div></div>' +
+    xrayDetailHtml(study) + dysDetailHtml(study) + patientHistoryHtml(study);
   var n = (study.pathologies || []).length;
   var dxTitle = document.getElementById('dxGroupTitle');
   if (dxTitle) dxTitle.textContent = '🩺 Діагнози / знахідки · ' + n;
@@ -321,10 +322,11 @@ function patientHistoryHtml(study) {
     if (span) trend.push('Під наглядом <b>' + span + '</b>');
     var w = hist.slice().reverse().map(function(s) { return String(s.weight || '').trim().replace(',', '.'); }).filter(function(x) { return x && !isNaN(+x); });
     if (w.length > 1) trend.push('вага ' + w.slice(0, -1).map(escapeHtml).join(' → ') + ' → <b>' + escapeHtml(w[w.length - 1]) + ' кг</b>');
-    var nx = hist.filter(function(s) { return modalityOf(s) === 'xray'; }).length;
-    if (nx) trend.push('КТ: <b>' + (hist.length - nx) + '</b> · рентген: <b>' + nx + '</b>');
+    var byType = { ct: 0, xray: 0, dysplasia: 0 };
+    hist.forEach(function(s) { byType[modalityOf(s)]++; });
+    if (byType.xray || byType.dysplasia) trend.push(['ct', 'xray', 'dysplasia'].filter(function(k) { return byType[k]; }).map(function(k) { return MOD_NAMES[k] + ': <b>' + byType[k] + '</b>'; }).join(' · '));
     var nc = hist.filter(function(s) { return s.withContrast; }).length;
-    if (hist.length - nx) trend.push('з контрастом: ' + nc + ' з ' + (hist.length - nx) + ' КТ');
+    if (byType.ct) trend.push('з контрастом: ' + nc + ' з ' + byType.ct + ' КТ');
     h += '<div class="hist-trend">' + trend.join(' · ') +
       ' <button type="button" class="small hist-filter" data-key="' + escapeHtml(patientKeyOf(study)) + '">🔎 Показати всі в списку</button></div><ul class="hist">';
     hist.forEach(function(s, i) {
@@ -341,7 +343,7 @@ function patientHistoryHtml(study) {
         '<span class="h-gap">' + (prev ? (gap ? '+' + gap : '') : 'перше') + '</span>' +
         (s.withContrast ? '<span class="h-c">контраст</span>' : '') + '</div>' +
         ((s.bodyParts || []).length ? '<div class="h-parts">' + s.bodyParts.map(escapeHtml).join(' · ') + '</div>' : '') +
-        '<div class="h-dx">' + (dx || '<em>без діагнозів</em>') + '</div>' +
+        (modalityOf(s) === 'dysplasia' ? '<div class="h-dx">' + dysCellHtml(s) + '</div>' : '<div class="h-dx">' + (dx || '<em>без діагнозів</em>') + '</div>') +
         (s.conclusion ? '<div class="h-concl" title="' + escapeHtml(s.conclusion) + '">' + escapeHtml(s.conclusion.length > 140 ? s.conclusion.slice(0, 140) + '…' : s.conclusion) + '</div>' : '') + '</li>';
     });
     h += '</ul>';

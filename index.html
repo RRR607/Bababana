@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="uk">
 <head>
-<meta name="ct-version" content="2026-12-10b">
+<meta name="ct-version" content="2026-12-10c">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Журнал КТ-досліджень (ветеринарія)</title>
@@ -15,19 +15,19 @@
 <meta name="theme-color" content="#0e6a87">
 <meta name="apple-mobile-web-app-title" content="Журнал КТ">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="js/settings.js?v=2026-12-10b"></script>
-<script src="js/util.js?v=2026-12-10b"></script>
-<script src="js/ui.js?v=2026-12-10b"></script>
-<script src="js/store.js?v=2026-12-10b"></script>
-<script src="js/sync/core.js?v=2026-12-10b"></script>
-<script src="js/sync/sheets.js?v=2026-12-10b"></script>
-<script src="js/sync/log.js?v=2026-12-10b"></script>
-<script src="js/sync/overview.js?v=2026-12-10b"></script>
-<script src="js/sync/ui.js?v=2026-12-10b"></script>
-<script src="js/sync/schedule.js?v=2026-12-10b"></script>
-<script src="js/sync/dicts.js?v=2026-12-10b"></script>
-<script src="js/sync/settings.js?v=2026-12-10b"></script>
-<link rel="stylesheet" href="css/app.css?v=2026-12-10b">
+<script src="js/settings.js?v=2026-12-10c"></script>
+<script src="js/util.js?v=2026-12-10c"></script>
+<script src="js/ui.js?v=2026-12-10c"></script>
+<script src="js/store.js?v=2026-12-10c"></script>
+<script src="js/sync/core.js?v=2026-12-10c"></script>
+<script src="js/sync/sheets.js?v=2026-12-10c"></script>
+<script src="js/sync/log.js?v=2026-12-10c"></script>
+<script src="js/sync/overview.js?v=2026-12-10c"></script>
+<script src="js/sync/ui.js?v=2026-12-10c"></script>
+<script src="js/sync/schedule.js?v=2026-12-10c"></script>
+<script src="js/sync/dicts.js?v=2026-12-10c"></script>
+<script src="js/sync/settings.js?v=2026-12-10c"></script>
+<link rel="stylesheet" href="css/app.css?v=2026-12-10c">
 </head>
 <body>
 <header class="app-header">
@@ -64,7 +64,7 @@
   <div class="section-head"><h2 id="studyFormTitle">Нове дослідження</h2></div>
   <form id="newStudyForm" novalidate>
     <div class="mod-switch" role="group" aria-label="Тип дослідження">
-      <button type="button" data-mod="ct" class="on" aria-pressed="true">КТ</button><button type="button" data-mod="xray" aria-pressed="false">🩻 Рентген</button>
+      <button type="button" data-mod="ct" class="on" aria-pressed="true">КТ</button><button type="button" data-mod="xray" aria-pressed="false">🩻 Рентген</button><button type="button" data-mod="dysplasia" aria-pressed="false">🦴 Дисплазія</button>
     </div>
     <span class="mod-auto" id="modAuto" hidden></span>
     <label class="field f-gray"><span>ID дослідження <span class="req">*</span></span>
@@ -158,6 +158,7 @@
         <p class="hint">Із заключення Gemini запропонує діагнози, як для КТ. Файл протоколу прикріплювати не обов'язково — опис зберігається в журналі.</p>
       </div>
     </div>
+    <div class="dys-block dys-only" id="dysBlock"></div>
     <div id="pendingProtocol" class="pending-protocol hidden"></div>
     <div class="form-actions">
       <p class="hint">Поля зі стрілкою відкривають список вибору. Усі поля, крім породи, ваги, лікаря й дати заповнення, обов'язкові.</p>
@@ -187,7 +188,7 @@
   <div class="section-head">
     <h2>Список досліджень</h2>
     <div class="mod-tabs" id="modTabs" role="tablist" aria-label="Які дослідження показувати">
-      <button type="button" role="tab" data-mt="ct">КТ <span class="mt-n"></span></button><button type="button" role="tab" data-mt="xray">🩻 Рентген <span class="mt-n"></span></button><button type="button" role="tab" data-mt="">Усі <span class="mt-n"></span></button>
+      <button type="button" role="tab" data-mt="ct">CT <span class="mt-n"></span></button><button type="button" role="tab" data-mt="xray">🩻 Рентген <span class="mt-n"></span></button><button type="button" role="tab" data-mt="dysplasia">🦴 Дисплазія <span class="mt-n"></span></button><button type="button" role="tab" data-mt="">Усі <span class="mt-n"></span></button>
     </div>
     <span class="head-right"><p id="resultCount"></p><span class="cols-wrap"><button id="colsBtn" type="button" class="small" aria-haspopup="true" aria-expanded="false" title="Які колонки показувати в таблиці">⚙ Колонки</button><div id="colsPop" class="cols-pop" hidden></div></span></span>
   </div>
@@ -317,31 +318,32 @@
   </div>
 </div>
 
-<script src="js/dictionary.js?v=2026-12-10b"></script>
-<script src="js/core.js?v=2026-12-10b"></script>
-<script src="js/studies-view.js?v=2026-12-10b"></script>
-<script src="js/stats.js?v=2026-12-10b"></script>
-<script src="js/picker.js?v=2026-12-10b"></script>
-<script src="js/bodyparts.js?v=2026-12-10b"></script>
-<script src="js/diagnoses.js?v=2026-12-10b"></script>
-<script src="js/form.js?v=2026-12-10b"></script>
-<script src="js/xray.js?v=2026-12-10b"></script>
-<script src="js/gemini/config.js?v=2026-12-10b"></script>
-<script src="js/gemini/prompt.js?v=2026-12-10b"></script>
-<script src="js/gemini/api.js?v=2026-12-10b"></script>
-<script src="js/gemini/flow.js?v=2026-12-10b"></script>
-<script src="js/gemini/settings.js?v=2026-12-10b"></script>
-<script src="js/gemini/prompt-test.js?v=2026-12-10b"></script>
-<script src="js/gemini/learning-report.js?v=2026-12-10b"></script>
-<script src="js/protocol-import.js?v=2026-12-10b"></script>
-<script src="js/dropzone.js?v=2026-12-10b"></script>
-<script src="js/telegram.js?v=2026-12-10b"></script>
-<script src="js/schedule/data.js?v=2026-12-10b"></script>
-<script src="js/schedule/panel.js?v=2026-12-10b"></script>
-<script src="js/menu.js?v=2026-12-10b"></script>
-<script src="js/trash.js?v=2026-12-10b"></script>
-<script src="js/idgaps.js?v=2026-12-10b"></script>
-<script src="js/version.js?v=2026-12-10b"></script>
-<script src="js/app.js?v=2026-12-10b"></script>
+<script src="js/dictionary.js?v=2026-12-10c"></script>
+<script src="js/core.js?v=2026-12-10c"></script>
+<script src="js/studies-view.js?v=2026-12-10c"></script>
+<script src="js/stats.js?v=2026-12-10c"></script>
+<script src="js/picker.js?v=2026-12-10c"></script>
+<script src="js/bodyparts.js?v=2026-12-10c"></script>
+<script src="js/diagnoses.js?v=2026-12-10c"></script>
+<script src="js/form.js?v=2026-12-10c"></script>
+<script src="js/xray.js?v=2026-12-10c"></script>
+<script src="js/dysplasia.js?v=2026-12-10c"></script>
+<script src="js/gemini/config.js?v=2026-12-10c"></script>
+<script src="js/gemini/prompt.js?v=2026-12-10c"></script>
+<script src="js/gemini/api.js?v=2026-12-10c"></script>
+<script src="js/gemini/flow.js?v=2026-12-10c"></script>
+<script src="js/gemini/settings.js?v=2026-12-10c"></script>
+<script src="js/gemini/prompt-test.js?v=2026-12-10c"></script>
+<script src="js/gemini/learning-report.js?v=2026-12-10c"></script>
+<script src="js/protocol-import.js?v=2026-12-10c"></script>
+<script src="js/dropzone.js?v=2026-12-10c"></script>
+<script src="js/telegram.js?v=2026-12-10c"></script>
+<script src="js/schedule/data.js?v=2026-12-10c"></script>
+<script src="js/schedule/panel.js?v=2026-12-10c"></script>
+<script src="js/menu.js?v=2026-12-10c"></script>
+<script src="js/trash.js?v=2026-12-10c"></script>
+<script src="js/idgaps.js?v=2026-12-10c"></script>
+<script src="js/version.js?v=2026-12-10c"></script>
+<script src="js/app.js?v=2026-12-10c"></script>
 </body>
 </html>
