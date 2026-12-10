@@ -666,7 +666,7 @@ hr.sep { border:none; border-top:1px solid var(--border); margin:4px 0; }
 .mod-switch button.on { background:#fff; color:var(--text); box-shadow:0 1px 3px rgba(0,0,0,.12); }
 .mod-switch button[data-mod="xray"].on { color:#854f0b; }
 #newStudyForm:not(.is-xray) .xr-only { display:none; }
-#newStudyForm.is-xray .contrast-block { display:none; }
+#newStudyForm.no-contrast .contrast-block { display:none; }
 #newStudyForm.is-xray { border-top:3px solid #ef9f27; padding-top:12px; }
 .proj-block { grid-column:span 2; display:flex; flex-direction:column; gap:5px; min-width:0; }
 .proj-label { font-size:12.5px; font-weight:500; color:#0f6e56; }
@@ -709,13 +709,13 @@ hr.sep { border:none; border-top:1px solid var(--border); margin:4px 0; }
 .mod-tabs button.on .mt-n { background:#e6f1fb; color:#0c447c; }
 .mod-tabs button[data-mt="xray"].on .mt-n { background:#faeeda; color:#854f0b; }
 .mod-tabs { margin-right:auto; }
-#study-list-section[data-mt="ct"] .c-mod, #study-list-section[data-mt="xray"] .c-mod, #study-list-section[data-mt="xray"] .c-contrast { display:none; }
-#study-list-section[data-mt="xray"] #contrastFilter { display:none; }
+/* один тип у перемикачі — колонка «Тип» зайва; тип без контрасту — ховаємо колонку й фільтр контрасту */
+#study-list-section[data-mt]:not([data-mt=""]) .c-mod, #study-list-section.no-contrast .c-contrast, #study-list-section.no-contrast #contrastFilter { display:none; }
 
 /* 🦴 Дисплазія (js/dysplasia.js) */
 .mod-dys { background:#eeedfe; color:#3c3489; }
 #newStudyForm:not(.is-dys) .dys-only { display:none; }
-#newStudyForm.is-dys .contrast-block, #newStudyForm.is-dys .chips-input { display:none; }
+#newStudyForm.own-parts .chips-input { display:none; }
 #newStudyForm.is-dys { border-top:3px solid #7f77dd; padding-top:12px; }
 .mod-switch button[data-mod="dysplasia"].on { color:#3c3489; }
 .dys-block { grid-column:1 / -1; display:flex; flex-direction:column; gap:12px; padding:12px; border:1px solid #afa9ec; background:#f8f7ff; border-radius:var(--radius-sm,8px); }
@@ -755,7 +755,6 @@ hr.sep { border:none; border-top:1px solid var(--border); margin:4px 0; }
 .dys-big { align-self:flex-start; font-size:22px; font-weight:800; padding:2px 14px; border-radius:8px; }
 .dys-nbv { font-size:13.5px; }
 .dys-dconcl { margin-top:10px; font-size:14px; line-height:1.5; }
-#study-list-section[data-mt="dysplasia"] .c-mod, #study-list-section[data-mt="dysplasia"] .c-contrast, #study-list-section[data-mt="dysplasia"] #contrastFilter { display:none; }
 .mod-tabs button[data-mt="dysplasia"].on { color:#3c3489; }
 .mod-tabs button[data-mt="dysplasia"].on .mt-n { background:#eeedfe; color:#3c3489; }
 .dys-joints input[type=checkbox] { width:18px; height:18px; min-height:0; margin:0; flex:none; }

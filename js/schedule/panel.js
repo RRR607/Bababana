@@ -98,9 +98,9 @@ function schedLoad(interactive) {
 }
 
 /* ── закріплені ── */
-function schedPins() { return window.CTSchedPins ? CTSchedPins.list() : []; }
+function schedPins() { return CTServices.pins.list(); }
 function schedSetPins(list) {
-  CTSchedPins.set(list);
+  CTServices.pins.set(list);
   schedRender();
   clearTimeout(schedView.syncTimer);
   schedView.syncTimer = setTimeout(function() { schedPinsSync(false); }, 1200);
@@ -113,10 +113,10 @@ function schedTogglePin(name) {
   schedSetPins(list);
 }
 function schedPinsSync(interactive) {
-  if (!window.CTSchedPins) return Promise.resolve();
-  if (!CTSchedPins.configured()) { schedView.pinsMsg = 'local'; schedRender(); return Promise.resolve(); }
+  if (!CTServices.has('pins')) return Promise.resolve();
+  if (!CTServices.pins.configured()) { schedView.pinsMsg = 'local'; schedRender(); return Promise.resolve(); }
   schedView.pinsMsg = 'sync'; schedRenderFoot();
-  return CTSchedPins.sync(interactive).then(function(list) {
+  return CTServices.pins.sync(interactive).then(function(list) {
     schedView.pinsMsg = list === null ? 'nosheet' : 'ok'; schedRender();
   }, function(e) {
     schedView.pinsMsg = e && e.needLogin ? 'login' : 'err'; schedRenderFoot();
@@ -146,7 +146,7 @@ function schedRenderUpd() {
 function schedRenderFoot() {
   var pi = document.getElementById('schedPinsInfo');
   if (!pi) return;
-  var dirty = window.CTSchedPins && CTSchedPins.dirty();
+  var dirty = CTServices.pins.dirty();
   var m = schedView.pinsMsg;
   pi.innerHTML = m === 'local' ? '💻 Закріплені — лише в цьому браузері (Google не налаштовано)' :
     m === 'sync' ? '☁️ Синхронізація…' :

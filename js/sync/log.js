@@ -165,6 +165,8 @@
   }
 
   function applyRemote(row, id, op, data) {
+    CT_.migrateSnaps();
+    if (op === 'upsert' && data && typeof normalizeStudy === 'function') normalizeStudy(data);   // запис з Google — у поточний формат
     var r = CT_.S.rec[id], t = CT_.S.tomb[id];
     var known = (r && r.row) || (t && t.row) || 0;
     if (row <= known) return false;

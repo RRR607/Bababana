@@ -54,10 +54,10 @@ async function tgSendStudy(st, file, opts) {
   if (!st || !st.protocolFile) throw new Error('у дослідження немає файлу протоколу');
   var blob = file, name = st.protocolFile.name;
   if (/\.pdf$/i.test(name)) {
-    if (!blob) { var got = await window.CTSync.downloadBlob(st); blob = got.blob; }
+    if (!blob) { var got = await CTServices.files.download(st); blob = got.blob; }
   } else {
     // DOCX → PDF через Google Диск (у чат іде PDF)
-    blob = await window.CTSync.toPdf(st, blob || null);
+    blob = await CTServices.files.toPdf(st, blob || null);
     name = name.replace(/\.(docx?|rtf|odt)$/i, '') + '.pdf';
   }
   if (blob.size > 50 * 1024 * 1024) throw new Error('файл більший за 50 МБ — Telegram-бот такий не надішле');
@@ -82,17 +82,17 @@ async function pdfLoginPrompt(what, noGoogle) {
   if (noGoogle) {
     var r0 = await uiDialog({ title: '🔑 Потрібен Google', message: 'Щоб ' + what + ', протокол треба перетворити на PDF через Google Диск, а Google ще не підключено до журналу.',
       okText: '⚙️ Налаштувати Google', cancelText: 'Пізніше' });
-    if (r0 && r0.ok) CTSync.openSetup();
+    if (r0 && r0.ok) CTServices.auth.setup();
     return false;
   }
   var r = await uiDialog({ title: '🔑 Потрібен вхід у Google',
     message: 'Щоб ' + what + ', протокол треба перетворити на PDF через ваш Google Диск, а вхід у Google зараз не виконано.',
     okText: '🔑 Увійти в Google', cancelText: 'Пізніше' });
   if (!r || !r.ok) return false;
-  try { await CTSync.signIn(); notify('✓ Вхід у Google виконано.'); return true; }
+  try { await CTServices.auth.signIn(); notify('✓ Вхід у Google виконано.'); return true; }
   catch (e) {
     if (/не налаштовано/i.test(e.message || '')) {
-      if (await uiConfirm('Google ще не підключено до журналу. Відкрити налаштування Google?', 'Налаштувати Google')) CTSync.openSetup();
+      if (await uiConfirm('Google ще не підключено до журналу. Відкрити налаштування Google?', 'Налаштувати Google')) CTServices.auth.setup();
     } else uiAlert('Не вдалося увійти в Google: ' + e.message);
     return false;
   }

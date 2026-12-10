@@ -24,11 +24,8 @@ function validateStudyForm(form) {
   var bpEl = document.getElementById('bodyPartInput');
   var pendingBp = bpEl ? bpEl.value.trim() : '';
   if (pendingBp && bodyPartsBuffer.indexOf(pendingBp) === -1) bodyPartsBuffer.push(pendingBp);
-  if (typeof formModality !== 'undefined' && formModality === 'dysplasia') {
-    if (!dysJointsChosen()) missing.push('Суглоби (кульшові та/або ліктьові)');
-  } else if (!bodyPartsBuffer.length) { missing.push('Ділянка тіла'); if (bpEl) bpEl.classList.add('invalid'); }
-  var c = document.getElementById('contrastInput');
-  if (c && formModality === 'ct' && !c.value.trim()) { missing.push('Контраст'); c.classList.add('invalid'); }
+  if (!modalityDef(formModality).ownParts && !bodyPartsBuffer.length) { missing.push('Ділянка тіла'); if (bpEl) bpEl.classList.add('invalid'); }
+  modalityValidate(form, missing);
   return missing;
 }
 function resetStudyForm(form) {
@@ -37,7 +34,7 @@ function resetStudyForm(form) {
   var cEl = document.getElementById('contrastInput');
   if (cEl) cEl.value = NO_CONTRAST;
   bodyPartsBuffer = [];
-  if (typeof xrayReset === 'function') xrayReset();
+  modalityFormReset();
   renderBodyPartChips();
 }
 function setEditMode(id) {
@@ -65,7 +62,7 @@ function startEditStudy(id) {
   renderBodyPartChips();
   var cEl = document.getElementById('contrastInput');
   if (cEl) cEl.value = st.withContrast ? (st.contrastType || 'Так') : NO_CONTRAST;
-  if (typeof xrayFill === 'function') xrayFill(st);
+  modalityFormFill(st);
   selectedStudyId = id;
   renderStudiesTable();
   renderDetail();
@@ -105,7 +102,7 @@ function addStudy(e) {
     withContrast: wc,
     contrastType: wc ? cv : ''
   };
-  if (typeof modalityFormData === 'function') Object.assign(data, modalityFormData());
+  Object.assign(data, modalityFormData());
   if (editingId) {
     var st = null;
     for (var i = 0; i < studies.length; i++) if (studies[i].id === editingId) { st = studies[i]; break; }

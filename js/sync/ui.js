@@ -326,6 +326,17 @@
     promptTestSave: CT_.promptTestSave, promptTestHistory: CT_.ptMirror
   };
   window.ctToast = toast;
+  /* Google — постачальник шару services/ (js/services/index.js). */
+  CTServices.provide('google', {
+    journal: { changed: CT_.noteLocal, save: save, unsaved: CT_.unsavedCount, account: function () { return CT_.S && CT_.S.meta && CT_.S.meta.email ? { email: CT_.S.meta.email } : null; } },
+    files: { store: CT_.storeFile, download: downloadBlob, toPdf: toPdf },
+    auth: { signIn: window.CTSync.signIn, setup: openSetup },
+    shared: {
+      geminiEvent: CT_.geminiEvent, geminiQuota: CT_.geminiShared,
+      protoKey: CT_.protoKey, protoGet: CT_.protoCacheGet, protoPut: CT_.protoCachePut, protoRefresh: CT_.protoCacheRefresh,
+      learnEvents: CT_.learnEvents, learnLog: CT_.lnMirror, promptTestSave: CT_.promptTestSave, promptTestHistory: CT_.ptMirror
+    }
+  });
 
   document.addEventListener('keydown', function (e) {
     if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyS' || e.key === 's' || e.key === 'S' || e.key === 'і' || e.key === 'ы')) { e.preventDefault(); save(); }

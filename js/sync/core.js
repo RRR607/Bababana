@@ -85,8 +85,40 @@
     if (c.protocolFile) { delete c.protocolFile.pendingUpload; delete c.protocolFile.dataUrl; }
     return c;
   }
-  function canon(study) { return JSON.stringify(sorted(clean(study))); }
+  /* Відбиток запису рахується за НОРМАЛІЗОВАНОЮ копією (js/model/schema.js): записи, що відрізняються лише форматом
+     (старий формат у Google, новий — у пам'яті), вважаються однаковими й не вивантажуються заново. */
+  var CANON_V = 2;
+  function canonRaw(study) { return JSON.stringify(sorted(clean(study))); }
+  function canon(study) {
+    var c = clean(study);
+    if (typeof normalizeStudy === 'function') normalizeStudy(c);
+    return JSON.stringify(sorted(c));
+  }
   function canonHash(study) { return hashStr(canon(study)); }
+  /* Перехід на CANON_V 2: відбитки, збережені старою версією (без нормалізації), перераховуємо для записів, що
+     не змінювались, — інакше після оновлення сайту всі дослідження здалися б «незбереженими». Один раз. */
+  /* Журнал нормалізується одразу при завантаженні (loadStudies), а стан синхронізації читається пізніше.
+     Тому відбитки записів у тому вигляді, як вони лежали в сховищі (до нормалізації), запам'ятовуємо заздалегідь. */
+  var legacyHash = {};
+  function rememberLegacy(list) {
+    var st0 = window.CTStore && window.CTStore.get('syncState');
+    if (st0 && st0.meta && st0.meta.canonV === CANON_V) return;
+    (list || []).forEach(function (st) { if (st && st.id != null && !legacyHash[st.id]) legacyHash[st.id] = hashStr(canonRaw(st)); });
+  }
+  function migrateSnaps() {
+    if (!CT_.S || !CT_.S.meta || CT_.S.meta.canonV === CANON_V) return;
+    var list = studiesArr();
+    if (!list.length && Object.keys(CT_.S.snap || {}).length) return;   // журнал ще не завантажено — пізніше
+    var fixed = 0;
+    list.forEach(function (st) {
+      var old = CT_.S.snap[st.id];
+      if (old && (old === legacyHash[st.id] || old === hashStr(canonRaw(st)))) { CT_.S.snap[st.id] = canonHash(st); fixed++; }
+    });
+    legacyHash = {};
+    CT_.S.meta.canonV = CANON_V;
+    saveState();
+    if (fixed) console.info('[sync] відбитки записів оновлено до формату v' + CANON_V + ': ' + fixed);
+  }
   function persistPage() {
     if (window.ctDataChanged) window.ctDataChanged();
     var renum = false;
@@ -108,6 +140,7 @@
 
   /* Викликається після кожного збереження журналу: позначає змінені записи «незбереженими». */
   function noteLocal() {
+    migrateSnaps();
     var seen = {};
     studiesArr().forEach(function (st) {
       if (!st || !st.id) return;
@@ -456,6 +489,8 @@
   CT_.blobGet = blobGet;
   CT_.cachedToken = cachedToken;
   CT_.canonHash = canonHash;
+  CT_.migrateSnaps = migrateSnaps;
+  window.ctRememberLegacy = rememberLegacy;
   CT_.clean = clean;
   CT_.client = client;
   CT_.findStudy = findStudy;

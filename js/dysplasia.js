@@ -260,3 +260,49 @@ function dysNameFromFile(name) {
   var m = /дисплаз[^_\s]*[_\s]+(.+)$/i.exec(b);
   return m ? m[1].replace(/_+/g, ' ').trim() : '';
 }
+
+/* ── Опис типу для реєстру (modalities.js) ── */
+registerModality({
+  key: 'dysplasia', dataKey: 'dysplasia', prefix: 'DYS-', name: 'дисплазія', title: 'Дисплазія', switchLabel: '🦴 Дисплазія', tabLabel: '🦴 Дисплазія',
+  badge: 'Dys', badgeCls: 'mod-dys', badgeTitle: 'Обстеження на дисплазію кульшових і ліктьових суглобів', formClass: 'is-dys',
+  ownParts: true, partsLabel: 'Суглоби', importNote: 'Бланк дисплазії',
+  validate: function(form, missing) { if (!dysJointsChosen()) missing.push('Суглоби (кульшові та/або ліктьові)'); },
+  formData: dysFormData,
+  reset: dysReset,
+  fill: dysFill,
+  onSwitch: renderDysForm,
+  draftGet: function() { return dysState; },
+  draftSet: function(v) { dysState = v || null; },
+  normalize: function(s, note) {
+    var d = s.dysplasia;
+    if (!d || typeof d !== 'object' || Array.isArray(d)) { s.dysplasia = d = { hip: null, elbow: null }; note('dysplasia'); }
+    ['birthDate', 'pedigree', 'microchip'].forEach(function(k) {
+      if (typeof d[k] !== 'string') { d[k] = d[k] == null ? '' : String(d[k]); note('dysplasia.' + k); }
+    });
+    ['hip', 'elbow'].forEach(function(j) {
+      var o = d[j];
+      if (o === undefined) { d[j] = null; return; }
+      if (o === null) return;
+      if (typeof o !== 'object' || Array.isArray(o)) { d[j] = null; note('dysplasia.' + j); return; }
+      if (typeof o.grade !== 'string') { o.grade = o.grade == null ? '' : String(o.grade); note('dysplasia.' + j + '.grade'); }
+    });
+    if (d.hip) {
+      var nb = d.hip.norberg;
+      if (!nb || typeof nb !== 'object') { d.hip.norberg = nb = { l: null, r: null }; note('dysplasia.norberg'); }
+      ['l', 'r'].forEach(function(k) {
+        var v = nb[k] == null || nb[k] === '' ? null : numOf(nb[k]);
+        if (v !== nb[k]) { nb[k] = v; note('dysplasia.norberg'); }
+      });
+    }
+  },
+  searchText: function(s) { return 'дисплазія ' + dysSummary(s); },
+  summary: dysSummary,
+  sheetText: dysSummary,
+  partsCell: dysCellHtml,
+  detailKv: function(s, kv) { return kv('Оцінка', escapeHtml(dysSummary(s) || '—')); },
+  detailHtml: dysDetailHtml,
+  historyDx: function(s) { return dysCellHtml(s); },
+  /* імпорт: бланк «Висновок … на дисплазію» (DOCX з таблицями) розбирається окремо від протоколів КТ/рентгену */
+  claimImport: function(lines, isDocx) { return isDocx && isDysplasiaText(lines); },
+  applyImport: applyImportedDysplasia
+});

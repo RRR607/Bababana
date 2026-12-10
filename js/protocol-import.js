@@ -22,8 +22,7 @@ function setPendingProtocol(file) {
 }
 async function attachImportedProtocol(st, file) {
   try {
-    if (!window.CTSync) throw new Error('модуль синхронізації не завантажено');
-    st.protocolFile = await window.CTSync.storeFile(st.id, file);
+    st.protocolFile = await CTServices.files.store(st.id, file);
     saveStudies();
     renderStudiesTable();
     renderDetail();
@@ -444,12 +443,13 @@ async function importProtocol(file) {
     rememberCustom('bodyPart', bodyPartsBuffer, listFromDatalist('bodyPartList'));
     renderBodyPartChips();
   }
-  var isDys = isDocx && typeof isDysplasiaText === 'function' && isDysplasiaText(allLines);
-  var conclusion = isDys ? '' : extractConclusion(allLines);   // у бланку дисплазії «Висновок» — заголовок, не текст
+  // бланк окремого типу (напр. дисплазії) має свій розбір; у ньому «Висновок» — заголовок, не текст
+  var own = modalityList().filter(function(d) { return typeof d.claimImport === 'function' && d.claimImport(allLines, isDocx); })[0];
+  var conclusion = own ? '' : extractConclusion(allLines);
   var mod = null;
-  if (isDys) {
-    try { await applyImportedDysplasia(file, allLines); mod = { modality: 'dysplasia' }; }
-    catch (e) { console.warn('Бланк дисплазії не розібрано:', e); }
+  if (own) {
+    try { await own.applyImport(file, allLines); mod = { modality: own.key }; }
+    catch (e) { console.warn('Бланк «' + own.name + '» не розібрано:', e); }
   } else if (typeof applyImportedModality === 'function') mod = applyImportedModality(allLines, file.name, conclusion);
   saveStudyDraft();
   pendingAi = null;
@@ -473,5 +473,5 @@ async function importProtocol(file) {
   } else if (isPdfFile && !readable) uiAlert('У цьому PDF немає тексту (схоже, це скан) — заповніть поля вручну. Файл прикріпиться після «Додати дослідження».', 'Протокол PDF');
   else if (!readable) uiAlert('Зі старого формату DOC дані не зчитуються — заповніть поля вручну. Файл прикріпиться після «Додати дослідження».', 'Протокол DOC');
   else if (missing.length) uiAlert('З протоколу заповнено полів: ' + got + '.\nДозаповніть: ' + missing.join(', ') + '.\nПотім натисніть «Додати дослідження» — протокол прикріпиться автоматично.', 'Протокол прочитано');
-  else notify((mod && mod.modality === 'dysplasia' ? 'Бланк дисплазії' : 'Протокол ' + (mod && mod.modality === 'xray' ? 'рентгену' : 'КТ')) + ' прочитано — перевірте поля й натисніть «Додати дослідження».');
+  else notify((modalityDef(mod ? mod.modality : MOD_DEFAULT).importNote || 'Протокол') + ' прочитано — перевірте поля й натисніть «Додати дослідження».');
 }

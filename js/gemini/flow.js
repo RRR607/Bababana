@@ -47,13 +47,13 @@ function sentDetailsHtml(text, meta, cached) {
 /* ── Кеш протоколів ─────────────────────────────────────────────────────────
    Спершу шукаємо висновок в аркуші «Кеш протоколів» (дочитавши нові рядки з Google), і лише якщо
    його там немає — питаємо Gemini, а відповідь записуємо в кеш. force = true — минаючи кеш. */
-function protoCacheAvailable() { return !!(window.CTSync && CTSync.protoKey); }
+function protoCacheAvailable() { return CTServices.has('shared', 'protoKey'); }
 async function diagnosesWithCache(text, meta, num, onNote, force) {
-  var key = protoCacheAvailable() ? CTSync.protoKey(text) : '';
+  var key = protoCacheAvailable() ? CTServices.shared.protoKey(text) : '';
   if (key && !force) {
     if (onNote) onNote('Шукаю протокол у кеші таблиці…');
-    await CTSync.protoCacheRefresh();
-    var hit = CTSync.protoCacheGet(key);
+    await CTServices.shared.protoRefresh();
+    var hit = CTServices.shared.protoGet(key);
     if (hit) {
       var items = normalizeAiItems(hit.items);
       return { items: items, key: key, cached: hit, model: hit.model || '' };
@@ -62,7 +62,7 @@ async function diagnosesWithCache(text, meta, num, onNote, force) {
   if (onNote) onNote('Gemini аналізує висновок…');
   var got = await geminiDiagnoses(text, onNote, meta);
   var model = geminiLastModel;
-  if (key) CTSync.protoCachePut({ key: key, num: num || '', source: 'Gemini', model: model, items: got });
+  if (key) CTServices.shared.protoPut({ key: key, num: num || '', source: 'Gemini', model: model, items: got });
   return { items: got, key: key, cached: null, model: model };
 }
 function sameDiagnoses(a, b) {
@@ -72,7 +72,7 @@ function sameDiagnoses(a, b) {
 /* Лікар змінив запропоноване — у кеш іде його варіант («Лікар»), він і діятиме для цього протоколу. */
 /* ── Навчання: що лікар зробив із пропозицією Gemini ────────────────────────
    Пишеться лише для пропозицій від Gemini (свіжих або з кешу «Gemini»), не для збережених рішень лікаря. */
-function learnAvailable() { return !!(window.CTSync && CTSync.learnEvents); }
+function learnAvailable() { return CTServices.has('shared', 'learnEvents'); }
 function learnBase(st, key, model, meta) {
   return { num: st && st.seq || '', species: (meta && meta.species) || (st && st.species) || '', age: (meta && meta.age) || (st && st.age) || '',
            model: model || '', key: key || '' };
@@ -89,18 +89,18 @@ function learnReview(st, r, text, meta, proposed, chosen, existing) {
     return Object.assign({}, base, { event: ev, diagnosis: it.diagnosis, location: it.location || '' });
   });
   if (evs.length) evs[0].text = text || '';
-  CTSync.learnEvents(evs);
+  CTServices.shared.learnEvents(evs);
 }
 /* Пізніші дії лікаря в дослідженні, діагнози якого пропонував Gemini. */
 function learnLater(st, event, p) {
   if (!learnAvailable() || !st || !st.aiKey || !p) return;
-  CTSync.learnEvents([Object.assign(learnBase(st, st.aiKey, p.aiModel || '', null),
+  CTServices.shared.learnEvents([Object.assign(learnBase(st, st.aiKey, p.aiModel || '', null),
     { event: event, diagnosis: p.diagnosis, location: p.location || '' })]);
 }
 window.learnLater = learnLater;
 function rememberDoctorChoice(key, num, model, original, final) {
   if (!key || !protoCacheAvailable() || sameDiagnoses(original, final)) return;
-  CTSync.protoCachePut({ key: key, num: num || '', source: 'Лікар', model: model || '', items: final });
+  CTServices.shared.protoPut({ key: key, num: num || '', source: 'Лікар', model: model || '', items: final });
 }
 function cacheSourceText(hit) {
   if (!hit) return '';
@@ -177,7 +177,7 @@ async function reanalyzeProtocol() {
   reanalyzing = true;
   if (btn) { btn.disabled = true; btn.textContent = '✨ Аналізую…'; }
   try {
-    var got = await window.CTSync.downloadBlob(st);       // для Google Документа — експорт у DOCX
+    var got = await CTServices.files.download(st);       // для Google Документа — експорт у DOCX
     await analyzeFileForStudy(got.blob, st.id, true);
   } catch (e) {
     uiAlert('Не вдалося отримати протокол: ' + (e && e.message || e));

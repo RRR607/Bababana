@@ -63,7 +63,7 @@ function learningReport(log) {
            text: out.join('\n') };
 }
 function exportLearningMd() {
-  var log = window.CTSync && CTSync.learnLog ? CTSync.learnLog() : [];
+  var log = CTServices.shared.learnLog() || [];
   if (!log.length) { uiAlert('Журнал навчання порожній: він наповнюється, коли ви приймаєте чи відхиляєте діагнози Gemini, а також додаєте або видаляєте діагнози в таких дослідженнях.'); return; }
   var f = learningReport(log);
   downloadTextFile(f.name, f.text);

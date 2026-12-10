@@ -64,4 +64,5 @@
       });
     }
   };
+  CTServices.provide('google', { pins: window.CTSchedPins });
 })();

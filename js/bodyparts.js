@@ -116,5 +116,6 @@ function renderBodyPartChips() {
     chip.innerHTML = escapeHtml(part) + ' <button type="button" data-idx="' + i + '">×</button>';
     c.appendChild(chip);
   });
+  if (typeof modalityEach === 'function') modalityEach('onPartsChanged');
 }
 

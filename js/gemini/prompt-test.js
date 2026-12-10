@@ -72,13 +72,13 @@ function siteVersion() {
   return (el && el.getAttribute('src').split('v=')[1]) || '—';
 }
 function geminiPromptId() {
-  try { return window.CTSync && CTSync.protoKey ? CTSync.protoKey(geminiSystemPrompt()).replace(/^#/, '').slice(0, 6) : ''; } catch (e) { return ''; }
+  try { return CTServices.has('shared', 'protoKey') ? CTServices.shared.protoKey(geminiSystemPrompt()).replace(/^#/, '').slice(0, 6) : ''; } catch (e) { return ''; }
 }
 function promptTestPercents(tot) {
   return { recall: tot.doctor ? Math.round(100 * tot.match / tot.doctor) : 0, extra: tot.ai ? 100 - Math.round(100 * tot.match / tot.ai) : 0 };
 }
 function promptHistoryList() {
-  var h = window.CTSync && CTSync.promptTestHistory ? CTSync.promptTestHistory() : [];
+  var h = CTServices.shared.promptTestHistory() || [];
   return h.slice().sort(function(a, b) { return String(b.at).localeCompare(String(a.at)); });
 }
 function promptHistoryHtml() {
@@ -151,7 +151,7 @@ function openPromptTest() {
       var rep = { species: st.species || '', age: st.age || '', seq: st.seq || '' };
       report.rows.push(rep);
       try {
-        var got = await window.CTSync.downloadBlob(st);
+        var got = await CTServices.files.download(st);
         var text = extractConclusion((await protocolLines(got.blob)).lines);
         if (!text) throw new Error('у протоколі немає розділу «Висновок»');
         text = anonymizeConclusion(text, st);
@@ -180,10 +180,10 @@ function openPromptTest() {
       $('ptSave').disabled = false;
     }
     running = false;
-    if (tot.done > tot.err && window.CTSync && CTSync.promptTestSave) {
+    if (tot.done > tot.err && CTServices.has('shared', 'promptTestSave')) {
       var models = report.rows.map(function(r) { return r.model; }).filter(Boolean).filter(function(m, i, a) { return a.indexOf(m) === i; });
       var pp = promptTestPercents(tot);
-      CTSync.promptTestSave({ version: siteVersion(), prompt: geminiPromptId(), models: models.join(', '), n: tot.done, exact: tot.exact,
+      CTServices.shared.promptTestSave({ version: siteVersion(), prompt: geminiPromptId(), models: models.join(', '), n: tot.done, exact: tot.exact,
                               recall: pp.recall, extra: pp.extra, errors: tot.err });
       var hb = $('ptHist'); if (hb) hb.innerHTML = promptHistoryHtml();
     }

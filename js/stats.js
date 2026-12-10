@@ -6,55 +6,12 @@ var STATS_KEY = CT_KEYS.stats;
 function statsState() {
   var s = {};
   try { s = JSON.parse(localStorage.getItem(STATS_KEY) || '{}') || {}; } catch (e) {}
-  if (['month', '3m', 'year', 'all', 'custom'].indexOf(s.p) === -1) s.p = 'year';
+  if (CTModel.STAT_PERIODS.indexOf(s.p) === -1) s.p = 'year';
   return s;
 }
 function statsSave(s) { try { localStorage.setItem(STATS_KEY, JSON.stringify(s)); } catch (e) {} }
-function isoDay(d) { return localDay(d); }
-function addMonths(d, n) { var r = new Date(d); var day = r.getDate(); r.setDate(1); r.setMonth(r.getMonth() + n); r.setDate(Math.min(day, new Date(r.getFullYear(), r.getMonth() + 1, 0).getDate())); return r; }
-/* Межі періоду: [from, to] включно (рядки YYYY-MM-DD) і попередній такий самий період. */
-function statsRange(s, now) {
-  now = now || new Date();
-  var to = new Date(now.getFullYear(), now.getMonth(), now.getDate()), from, prevFrom, prevTo;
-  if (s.p === 'all') return { from: '', to: '', prev: null };
-  if (s.p === 'custom') {
-    var f = s.from ? new Date(s.from) : null, t = s.to ? new Date(s.to) : null;
-    if (!f || isNaN(f) || !t || isNaN(t) || f > t) return { from: s.from || '', to: s.to || '', prev: null };
-    var days = Math.round((t - f) / 864e5) + 1;
-    prevTo = new Date(f.getTime() - 864e5); prevFrom = new Date(prevTo.getTime() - (days - 1) * 864e5);
-    return { from: isoDay(f), to: isoDay(t), prev: { from: isoDay(prevFrom), to: isoDay(prevTo) } };
-  }
-  if (s.p === 'year') {
-    // поточний календарний рік: з 1 січня до сьогодні; порівняння — той самий відрізок минулого року
-    var py = to.getFullYear() - 1, pd = Math.min(to.getDate(), new Date(py, to.getMonth() + 1, 0).getDate());
-    return { from: isoDay(new Date(to.getFullYear(), 0, 1)), to: isoDay(to),
-      prev: { from: isoDay(new Date(py, 0, 1)), to: isoDay(new Date(py, to.getMonth(), pd)) } };
-  }
-  var m = s.p === 'month' ? 1 : 3;
-  from = new Date(addMonths(to, -m).getTime() + 864e5);
-  prevTo = new Date(from.getTime() - 864e5);
-  prevFrom = new Date(addMonths(prevTo, -m).getTime() + 864e5);
-  return { from: isoDay(from), to: isoDay(to), prev: { from: isoDay(prevFrom), to: isoDay(prevTo) } };
-}
-function inRange(st, r) {
-  var d = String(st.date || '');
-  if (!r.from && !r.to) return true;
-  if (!d) return false;
-  return (!r.from || d >= r.from) && (!r.to || d <= r.to);
-}
-var STAT_CAT = /^(кіт|кішка|кот|кошка)$/i;
-function statsCount(list) {
-  var c = { all: list.length, ct: 0, xray: 0, dysplasia: 0, contrast: 0, noContrast: 0, dogs: 0, cats: 0 };
-  list.forEach(function(s) {
-    var m = modalityOf(s);
-    if (m !== 'ct') c[m]++;
-    else { c.ct++; if (s.withContrast) c.contrast++; else c.noContrast++; }   // контраст — лише для КТ
-    var sp = String(s.species || '').trim();
-    if (/^собака$/i.test(sp)) c.dogs++;
-    else if (STAT_CAT.test(sp)) c.cats++;
-  });
-  return c;
-}
+// межі періоду й підрахунки — js/model/stats.js
+var statsRange = CTModel.statsRange, inRange = CTModel.inRange, statsCount = CTModel.statsCount;
 function statsCompute(s, now) {
   var r = statsRange(s, now);
   var cur = statsCount(studies.filter(function(x) { return inRange(x, r); }));
@@ -104,13 +61,17 @@ function renderStats() {
     } else if (res.prev) {
       var p = res.prev[key];
       sub = 'за ' + STAT_PREV[s.p] + ': ' + p + ' · ' + statsCmp(v, p, true);
-    } else sub = key === 'all' ? 'усього в журналі' : (base ? Math.round(100 * v / base) + (baseKey === 'ct' ? '% від КТ' : '% від усіх') : '—');
+    } else sub = key === 'all' ? 'усього в журналі' : (base ? Math.round(100 * v / base) + (baseKey && baseKey !== 'all' ? '% від ' + modalityDef(baseKey).title : '% від усіх') : '—');
     return '<div class="st-kpi" data-k="' + key + '"><div class="k">' + label + '</div><div class="v">' + v + '</div><div class="s">' + sub + '</div></div>';
   };
-  var has = { xray: false, dysplasia: false };
-  studies.forEach(function(x) { var m = modalityOf(x); if (m !== 'ct') has[m] = true; });
-  var hasXray = has.xray || has.dysplasia;
-  box.innerHTML = tile('all', 'Досліджень') + (hasXray ? tile('ct', 'КТ') + (has.xray ? tile('xray', 'Рентген') : '') + (has.dysplasia ? tile('dysplasia', 'Дисплазія') : '') : '') + tile('contrast', hasXray ? 'КТ з контрастом' : 'З контрастом', hasXray ? 'ct' : 'all') + tile('noContrast', hasXray ? 'КТ без контрасту' : 'Без контрасту', hasXray ? 'ct' : 'all') + tile('dogs', 'Собаки') + tile('cats', 'Коти');
+  // плитки типів — лише коли в журналі є не тільки КТ; плитка типу — якщо таких досліджень є хоч одне
+  var has = {};
+  studies.forEach(function(x) { has[modalityOf(x)] = true; });
+  var mixed = Object.keys(has).some(function(k) { return k !== MOD_DEFAULT; }), base = modalityDef(MOD_DEFAULT);
+  box.innerHTML = tile('all', 'Досліджень') +
+    (mixed ? modalityList().filter(function(d) { return d.key === MOD_DEFAULT || has[d.key]; }).map(function(d) { return tile(d.key, d.title); }).join('') : '') +
+    tile('contrast', mixed ? base.title + ' з контрастом' : 'З контрастом', mixed ? MOD_DEFAULT : 'all') +
+    tile('noContrast', mixed ? base.title + ' без контрасту' : 'Без контрасту', mixed ? MOD_DEFAULT : 'all') + tile('dogs', 'Собаки') + tile('cats', 'Коти');
 }
 document.addEventListener('DOMContentLoaded', function() {
   var per = document.getElementById('statsPeriods');

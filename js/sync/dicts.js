@@ -139,4 +139,5 @@
     touch: function () { var s = snap(); s.dirty = true; setSnap(s); },
     entries: localEntries
   };
+  CTServices.provide('google', { dicts: { changed: window.CTDicts.touch } });
 })();

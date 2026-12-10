@@ -129,7 +129,7 @@ function geminiLocal() {
 function saveGeminiLocal(u) { try { localStorage.setItem(GEMINI_USAGE_KEY, JSON.stringify({ limits: u.limits || {}, last: u.last || null })); } catch (e) {} }
 function geminiUsage() {
   var today = geminiDayKey(), loc = geminiLocal();
-  var sh = window.CTSync && window.CTSync.geminiShared ? window.CTSync.geminiShared(today) : null;
+  var sh = CTServices.shared.geminiQuota(today);
   var limits = {};
   [loc.limits || {}, (sh && sh.limits) || {}].forEach(function(src) {
     Object.keys(src).forEach(function(m) { limits[m] = Object.assign({}, limits[m] || {}, src[m]); });
@@ -148,7 +148,7 @@ function trackGeminiUse(model, meta, ms) {
   var loc = geminiLocal();
   loc.last = { model: model, at: Date.now(), tokens: tokens, ms: ms };
   saveGeminiLocal(loc);
-  if (window.CTSync && CTSync.geminiEvent) CTSync.geminiEvent({ kind: 'ok', model: model, tokens: tokens, day: geminiDayKey() });
+  CTServices.shared.geminiEvent({ kind: 'ok', model: model, tokens: tokens, day: geminiDayKey() });
   updateGeminiBtn();
 }
 function learnGeminiLimits(model, e) {
@@ -166,7 +166,7 @@ function learnGeminiLimits(model, e) {
   loc.limits[model] = Object.assign({}, loc.limits[model] || {}, L);
   saveGeminiLocal(loc);
   // «вичерпано на сьогодні» і нові ліміти бачать усі комп'ютери
-  if (window.CTSync && CTSync.geminiEvent) CTSync.geminiEvent({ kind: 'quota', model: model, limits: L, exhausted: !!e.daily, day: geminiDayKey() });
+  CTServices.shared.geminiEvent({ kind: 'quota', model: model, limits: L, exhausted: !!e.daily, day: geminiDayKey() });
   updateGeminiBtn();
 }
 function geminiResetAt() { return Date.now() + msUntilPacificMidnight() - 5 * 60000; }

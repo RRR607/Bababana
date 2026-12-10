@@ -35,5 +35,6 @@
     }
   }
   CT_.settingsSync = sync;
-  window.CTSyncSettings = { touch: function () {} };   // зміна вже має свіжу дату «at» — запишеться під час «Зберегти»
+  window.CTSyncSettings = { touch: function () {} };
+  CTServices.provide('google', { settings: { changed: window.CTSyncSettings.touch } });   // зміна вже має свіжу дату «at» — запишеться під час «Зберегти»
 })();

@@ -321,24 +321,6 @@ function startApp() {
   if (rcEl) rcEl.addEventListener('click', function(e) {
     if (e.target.closest('.patient-filter-x')) { filterPatient = ''; renderStudiesTable(); }
   });
-  var detEl = document.getElementById('studyDetails');
-  if (detEl) detEl.addEventListener('click', function(e) {
-    var go = e.target.closest('[data-goto]');
-    if (go) {
-      e.preventDefault();
-      selectStudy(go.dataset.goto);
-      var row = document.querySelector('#studiesTable tbody tr[data-id="' + CSS.escape(go.dataset.goto) + '"]');
-      if (row) row.scrollIntoView({ block: 'nearest' });
-      return;
-    }
-    var f = e.target.closest('.hist-filter');
-    if (f) { filterPatient = f.dataset.key; renderStudiesTable(); var t = document.getElementById('studiesTable'); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
-    var y = e.target.closest('.hist-yes');
-    if (y) { linkSamePatient(selectedStudyId, y.dataset.other); renderStudiesTable(); renderDetail(); notify('Дослідження ' + y.dataset.other + ' додано до історії пацієнта.'); return; }
-    var n = e.target.closest('.hist-no');
-    if (n) { rejectSamePatient(selectedStudyId, n.dataset.other); renderDetail(); }
-  });
-
   var tbody = document.querySelector('#studiesTable tbody');
   if (tbody) {
     tbody.addEventListener('click', function(e) {

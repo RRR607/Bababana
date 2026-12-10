@@ -6,6 +6,18 @@ var selectedStudyId = null;
 var filterPatient = '';   // ключ пацієнта (кнопка «Показати всі в списку» в історії)
 var searchQuery = '', filterSpecies = '', filterBreed = '', filterAge = '', filterOwner = '', filterBodyPart = '', filterContrast = '';
 var bodyPartsBuffer = [];
+/* Залежності шару model/ від решти сайту (довідники, реєстр типів, формат дат) — підставляються під час виклику. */
+CTModel.env = {
+  canonBodyPart: function(b) { return canonBodyPart(b); },
+  canonDx: function(d) { return canonDx(d); },
+  modalityOf: function(s) { return modalityOf(s); },
+  modalityDef: function(x) { return modalityDef(x); },
+  modalityKeys: function() { return MODALITY_ORDER.slice(); },
+  idLabel: function(s) { return studyIdLabel(s); },
+  typeSearch: function(s) { return modalityCall(s, 'searchText', s); },
+  localDay: function(d) { return localDay(d); },
+  uaDate: function(v) { return uaDate(v); }
+};
 var selectedDiagnoses = new Set();
 
 var PASSWORD_KEY = CT_KEYS.password;
@@ -53,7 +65,7 @@ function checkPassword(p) {
 }
 function setPassword(p) {
   CTSettings.setJson('password', makePasswordRecord(p));
-  if (window.CTSyncSettings) CTSyncSettings.touch('password');
+  CTServices.settings.changed('password');
 }
 function passwordHint() { return ''; }
 async function requirePassword(a) {
@@ -75,7 +87,7 @@ function renameInMap(ren, oldName, newName) {
   Object.keys(ren).forEach(function(k) { if (ren[k] === k) delete ren[k]; });
 }
 function dictChanged() {
-  if (window.CTDicts) CTDicts.touch();
+  CTServices.dicts.changed();
   dataChanged();   // пошук і фільтри — за новими назвами
   if (typeof renderStats === 'function') renderStats();
 }
@@ -91,7 +103,7 @@ function rememberCustom(kind, values, base) {
   });
   all[kind] = list;
   try { localStorage.setItem(CUSTOM_KEY, JSON.stringify(all)); } catch (e) {}
-  if ((kind === 'bodyPart' || kind === 'diagnosis') && window.CTDicts) CTDicts.touch();
+  if (kind === 'bodyPart' || kind === 'diagnosis') CTServices.dicts.changed();
 }
 function listFromDatalist(id) {
   var opts = document.querySelectorAll('#' + id + ' option');
@@ -110,8 +122,7 @@ function saveStudyDraft() {
       if (el.name) fields[el.name] = el.value;
     }
     localStorage.setItem(STUDY_DRAFT_KEY, JSON.stringify({ fields: fields, bodyParts: bodyPartsBuffer,
-      modality: typeof formModality !== 'undefined' ? formModality : 'ct', proj: typeof xrayProjBuf !== 'undefined' ? xrayProjBuf : [],
-      dys: typeof dysState !== 'undefined' ? dysState : null }));
+      modality: formModality, modParts: modalityDraftGet() }));
   } catch (e) {}
 }
 function restoreStudyDraft() {
@@ -124,12 +135,9 @@ function restoreStudyDraft() {
       if (el.name && d.fields && d.fields[el.name] !== undefined) el.value = d.fields[el.name];
     }
     if (Array.isArray(d.bodyParts)) bodyPartsBuffer = d.bodyParts;
-    if (typeof setFormModality === 'function') {
-      if (Array.isArray(d.proj)) xrayProjBuf = d.proj.slice();
-      if (d.dys && typeof dysState !== 'undefined') dysState = d.dys;
-      setFormModality(d.modality);
-      updateXrayCounter();
-    }
+    // старі чернетки (до реєстру типів) зберігали частини окремо: proj — рентген, dys — дисплазія
+    modalityDraftSet(d.modParts || { xray: Array.isArray(d.proj) ? { proj: d.proj } : undefined, dysplasia: d.dys || undefined });
+    setFormModality(d.modality);
   } catch (e) {}
 }
 function clearStudyDraft() { try { localStorage.removeItem(STUDY_DRAFT_KEY); } catch (e) {} }
@@ -192,15 +200,7 @@ function studyMemo(s) {
 }
 function studySearchText(s) {
   var m = studyMemo(s);
-  if (m.text === undefined) {
-    // \u0001 між частинами — щоб запит не «склеював» кінець одного поля з початком іншого діагнозу
-    m.text = [s.id, typeof studyIdLabel === 'function' ? studyIdLabel(s) : '', uaDate(s.date), s.seq ? '№' + s.seq + ' № ' + s.seq : '', s.date, s.patientName, s.species, s.breed, s.age, s.weight, s.sex, s.owner, s.doctor,
-      (s.bodyParts || []).map(function(b) { var c = canonBodyPart(b); return c !== b ? b + ' ' + c : b; }).join(' '), s.contrastType || '', s.conclusion || '', (s.xray && s.xray.description) || '', (s.xray && (s.xray.projections || []).join(' ')) || '', s.modality === 'xray' ? 'рентген' : s.modality === 'dysplasia' ? 'дисплазія ' + (typeof dysSummary === 'function' ? dysSummary(s) : '') : 'кт'].filter(Boolean).join(' ').toLowerCase() +
-      (Array.isArray(s.pathologies) ? s.pathologies.map(function(p) {
-        var cd = p.diagnosis && canonDx(p.diagnosis);   // і за актуальною назвою з довідника
-        return '\u0001' + [p.shortId, p.diagnosis, cd !== p.diagnosis ? cd : '', p.location, p.notes, p.source === 'gemini' ? 'gemini ✨' : ''].filter(Boolean).join(' ').toLowerCase();
-      }).join('') : '');
-  }
+  if (m.text === undefined) m.text = CTModel.searchText(s);   // правило — js/model/search.js; тут лише кеш на версію даних
   return m.text;
 }
 
@@ -211,11 +211,10 @@ function loadStudies() {
   trash = all.filter(function(s) { return s && s.deletedAt; });
   var purged = purgeTrash();
   dataChanged();
-  studies.forEach(function(s) {
-    if (!Array.isArray(s.bodyParts)) { s.bodyParts = s.bodyPart ? [s.bodyPart] : []; delete s.bodyPart; }
-    if (typeof s.conclusion !== 'string') s.conclusion = '';
-    if (!('protocolFile' in s)) s.protocolFile = null;
-  });
+  // усі записи — у поточний формат (js/model/schema.js); підсумок — для діагностики
+  if (window.ctRememberLegacy) window.ctRememberLegacy(studies.concat(trash));   // відбитки до нормалізації — для синхронізації
+  var norm = normalizeStudies(studies.concat(trash));
+  if (norm.changed) console.info('[schema] записів приведено до формату v' + STUDY_SCHEMA + ': ' + norm.changed, norm.notes);
   if (ensureStudySeq() || purged) CTStore.set('studies', studies.concat(trash));   // піде в Google як зміна при «Зберегти»
 }
 /* ── Порядковий № дослідження ─────────────────────────────────────────────
@@ -223,28 +222,14 @@ function loadStudies() {
    Номер не змінюється й не використовується повторно; відповідність № ↔ ID знає лише сайт.
    Наявним дослідженням номери даються один раз — за датою, потім за ID (на всіх комп'ютерах однаково).
    Якщо два комп'ютери дали один номер різним дослідженням — старіше лишає номер, інше отримує наступний вільний. */
-function seqOrder(a, b) {
-  var da = a.date || '', db = b.date || '';
-  if (da !== db) return da < db ? -1 : 1;
-  return String(a.id).localeCompare(String(b.id), 'uk', { numeric: true });
-}
+var seqOrder = CTModel.seqOrder;
 function maxStudySeq() {
-  var m = 0;
-  studies.concat(trash).forEach(function(s) { var n = +s.seq; if (n > m) m = n; });
-  return Math.max(m, +(localStorage.getItem(CT_KEYS.seqMax) || 0) || 0);
+  return Math.max(CTModel.maxSeq(studies.concat(trash)), +(localStorage.getItem(CT_KEYS.seqMax) || 0) || 0);
 }
 function ensureStudySeq() {
-  var changed = false, byNum = {}, need = [];
-  studies.slice().sort(seqOrder).forEach(function(s) {
-    var n = +s.seq;
-    if (!(n > 0) || Math.floor(n) !== n) { need.push(s); return; }
-    if (byNum[n]) { need.push(s); return; }          // дубль — старіше вже тримає номер
-    byNum[n] = s;
-  });
-  var next = maxStudySeq();
-  need.forEach(function(s) { s.seq = ++next; changed = true; });
-  try { if (next > +(localStorage.getItem(CT_KEYS.seqMax) || 0)) localStorage.setItem(CT_KEYS.seqMax, String(next)); } catch (e) {}
-  return changed;
+  var r = CTModel.assignSeq(studies, maxStudySeq());   // правило — js/model/ids.js
+  try { if (r.max > +(localStorage.getItem(CT_KEYS.seqMax) || 0)) localStorage.setItem(CT_KEYS.seqMax, String(r.max)); } catch (e) {}
+  return r.changed;
 }
 window.ensureStudySeq = ensureStudySeq;
 /* № для дослідження з таким ID (ще не створене — наступний вільний). */
@@ -255,31 +240,36 @@ function seqForId(id) {
 /* Журнал зберігається в IndexedDB (js/store.js): тут лише оновлюємо кеш, запис відбувається пакетом.
    Помилки запису (напр. диск заповнено) показує обробник CTStore.onError у app.js. */
 function saveStudies() {
+  normalizeStudies(studies.concat(trash));   // нові й змінені записи — у поточному форматі
   dataChanged();
   ensureStudySeq();
   CTStore.set('studies', studies.concat(trash));
-  if (window.CTSync) window.CTSync.noteLocal();
+  CTServices.journal.changed();
   return true;
 }
 
-function studyMatchesFilters(study) {
-  if (filterPatient && patientKeyOf(study) !== filterPatient) return false;
-  if (filterSpecies && study.species !== filterSpecies) return false;
-  if (filterBreed && (study.breed || '').toLowerCase() !== filterBreed.toLowerCase()) return false;
-  if (filterAge && (study.age || '').toLowerCase().indexOf(filterAge.toLowerCase()) === -1) return false;
-  if (filterOwner && (study.owner || '').toLowerCase().indexOf(filterOwner.toLowerCase()) === -1) return false;
-  if (filterBodyPart && !(study.bodyParts || []).some(function(b) { return canonBodyPart(b) === filterBodyPart; })) return false;
-  if (filterModality && modalityOf(study) !== filterModality) return false;
-  if (filterContrast === 'with' && !study.withContrast) return false;
-  if (filterContrast === 'without' && study.withContrast) return false;
-  if (!searchQuery) return true;
-  return studySearchText(study).indexOf(searchQuery.toLowerCase()) !== -1;
+/* Поточні фільтри таблиці одним об'єктом (правила — js/model/search.js). */
+function currentFilters() {
+  return { patient: filterPatient, species: filterSpecies, breed: filterBreed, age: filterAge, owner: filterOwner,
+           bodyPart: filterBodyPart, modality: filterModality, contrast: filterContrast, query: searchQuery };
 }
+var FILTER_OPT = { patientKey: function(s) { return patientKeyOf(s); }, text: function(s) { return studySearchText(s); } };
+// без другого параметра: викликається як studies.filter(studyMatchesFilters) — другим прийшов би індекс
+function studyMatchesFilters(study) { return CTModel.matches(study, currentFilters(), FILTER_OPT); }
+/* Чому дослідження не видно в таблиці: ['bodyPart', 'query'…] (назви — CTModel.FILTER_REASONS). */
+function studyHiddenBy(study) { return CTModel.hiddenBy(study, currentFilters(), FILTER_OPT); }
+/* Текст для HTML з підсвіченим запитом. Приймає СИРИЙ текст (не екранований): спершу шукає збіги в сирому тексті,
+   потім екранує кожен шматок — тож дані з протоколів («<», «&», теги) показуються як текст, а не виконуються,
+   і підсвітка не ламає коди на кшталт «&amp;». */
 function highlight(text, query) {
-  if (!query || !text) return text || '';
-  var safe = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  try { return String(text).replace(new RegExp('(' + safe + ')', 'gi'), '<mark>$1</mark>'); }
-  catch (e) { return String(text); }
+  var s = text == null ? '' : String(text);
+  var q = String(query || '').toLowerCase(), low = s.toLowerCase(), out = '', i = 0, j;
+  if (!q || !s || low.length !== s.length) return escapeHtml(s);   // рідкісні літери, що змінюють довжину, — без підсвітки
+  while ((j = low.indexOf(q, i)) !== -1) {
+    out += escapeHtml(s.slice(i, j)) + '<mark>' + escapeHtml(s.slice(j, j + q.length)) + '</mark>';
+    i = j + q.length;
+  }
+  return out + escapeHtml(s.slice(i));
 }
 function populateBreedFilter() {
   var sel = document.getElementById('breedFilter');
@@ -289,16 +279,14 @@ function populateBreedFilter() {
   studies.forEach(function(s) { if (s.breed) breeds[s.breed] = true; });
   var list = Object.keys(breeds).sort(function(a, b) { return a.localeCompare(b, 'uk'); });
   sel.innerHTML = '<option value="">Усі породи</option>' + list.map(function(b) {
-    return '<option value="' + b.replace(/"/g, '&quot;') + '">' + b + '</option>';
+    return '<option value="' + escapeHtml(b) + '">' + escapeHtml(b) + '</option>';
   }).join('');
   if (cur && list.indexOf(cur) !== -1) sel.value = cur;
 }
 var SORT_KEY = CT_KEYS.sort;
 var studySort = (function() { try { return JSON.parse(localStorage.getItem(SORT_KEY)) || { key: '', dir: 1 }; } catch (e) { return { key: '', dir: 1 }; } })();
 function toggleStudySort(key) {
-  if (studySort.key !== key) studySort = { key: key, dir: key === 'date' ? -1 : 1 };
-  else if ((key === 'date' && studySort.dir === -1) || (key !== 'date' && studySort.dir === 1)) studySort.dir = -studySort.dir;
-  else studySort = { key: '', dir: 1 };
+  studySort = CTModel.nextSort(studySort, key);
   try { localStorage.setItem(SORT_KEY, JSON.stringify(studySort)); } catch (e) {}
   renderStudiesTable();
 }
@@ -307,88 +295,31 @@ function toggleStudySort(key) {
    Пацієнт = вид + кличка + власник (без регістру, пробілів, ініціалів; власник — за найдовшим словом,
    тож «Іваненко О.» = «Іваненко» = «Олена Іваненко»). Лікар може вручну приєднати дослідження
    («Так, той самий» → linkedTo) або відхилити підказку («Ні» → notSame). Обидва поля синхронізуються. */
-function normWords(s) {
-  return String(s || '').toLowerCase().replace(/[ʼ’`]/g, "'").replace(/[^a-zа-яґєії0-9' -]+/gi, ' ')
-    .split(/[\s-]+/).filter(Boolean);
-}
-function normPetName(s) { return normWords(s).join(' '); }
-function normOwner(s) {
-  var w = normWords(s).filter(function(x) { return x.replace(/'/g, '').length >= 3; });
-  return w.sort(function(a, b) { return b.length - a.length || (a < b ? -1 : 1); })[0] || '';
-}
-function basePatientKey(s) {
-  var n = normPetName(s.patientName), o = normOwner(s.owner), sp = normWords(s.species).join(' ');
-  return n && o ? sp + '|' + n + '|' + o : '';
-}
+// правила — js/model/patients.js; тут кеш на версію даних
+var normWords = CTModel.normWords, normPetName = CTModel.normPetName, normOwner = CTModel.normOwner, basePatientKey = CTModel.basePatientKey, nearlySame = CTModel.nearlySame;
 function patientKeyOf(s) {
   if (!s) return '';
   var m = studyMemo(s);
-  if (m.pk === undefined) m.pk = s.linkedTo || basePatientKey(s) || '';
+  if (m.pk === undefined) m.pk = CTModel.patientKey(s);
   return m.pk;
 }
 function ownerKeyOf(s) {
   var m = studyMemo(s);
-  if (m.ok === undefined) m.ok = normWords(s.species).join(' ') + '|' + normOwner(s.owner);
+  if (m.ok === undefined) m.ok = CTModel.ownerKey(s);
   return m.ok;
 }
-/* Індекс пацієнтів: ключ → дослідження (від нових), вид+власник → дослідження. Перебудовується лише після змін. */
+/* Індекс пацієнтів перебудовується лише після змін журналу. */
 var patientIdx = null;
 function patientIndex() {
   var stamp = dataVersion + ':' + studies.length;
   if (patientIdx && patientIdx.stamp === stamp && patientIdx.arr === studies) return patientIdx;
-  var byKey = {}, byOwner = {}, counts = {};
-  studies.forEach(function(s) {
-    var k = patientKeyOf(s);
-    if (k) { (byKey[k] || (byKey[k] = [])).push(s); counts[k] = (counts[k] || 0) + 1; }
-    var o = ownerKeyOf(s);
-    if (o.slice(-1) !== '|') (byOwner[o] || (byOwner[o] = [])).push(s);
-  });
-  Object.keys(byKey).forEach(function(k) {
-    byKey[k].sort(function(a, b) { return String(b.date || '').localeCompare(String(a.date || '')) || String(b.id).localeCompare(String(a.id), 'uk', { numeric: true }); });
-  });
-  patientIdx = { stamp: stamp, arr: studies, byKey: byKey, byOwner: byOwner, counts: counts };
+  patientIdx = CTModel.buildPatientIndex(studies, patientKeyOf, ownerKeyOf);
+  patientIdx.stamp = stamp; patientIdx.arr = studies;
   return patientIdx;
 }
-function patientHistory(study) {
-  var k = patientKeyOf(study);
-  if (!k) return [study];
-  var list = patientIndex().byKey[k] || [];
-  return list.indexOf(study) === -1 ? [study].concat(list) : list.slice();
-}
+function patientHistory(study) { return CTModel.patientHistory(patientIndex(), study); }
 function patientCounts() { return patientIndex().counts; }
-function nearlySame(a, b) {
-  if (a === b) return false;
-  if (Math.abs(a.length - b.length) > 2) return false;
-  if (a.length >= 3 && b.length >= 3 && (a.indexOf(b) === 0 || b.indexOf(a) === 0)) return true;
-  if (a.length !== b.length && Math.abs(a.length - b.length) !== 1) return false;
-  var i = 0, j = 0, diff = 0;
-  while (i < a.length && j < b.length) {
-    if (a[i] === b[j]) { i++; j++; continue; }
-    if (++diff > 1) return false;
-    if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
-  }
-  return diff + (a.length - i) + (b.length - j) <= 1;
-}
-/* «Можливо, та сама тварина»: той самий вид і власник, кличка відрізняється на 1 літеру або є початком іншої. */
-function patientMaybeSame(study) {
-  var k = patientKeyOf(study);
-  if (!k) return [];
-  var sp = normWords(study.species).join(' '), o = normOwner(study.owner), n = normPetName(study.patientName);
-  var mine = patientHistory(study), mineIds = mine.map(function(s) { return s.id; });
-  var no = {};
-  mine.forEach(function(s) { (s.notSame || []).forEach(function(x) { no[x] = 1; }); });
-  var groups = {};
-  (patientIndex().byOwner[ownerKeyOf(study)] || []).forEach(function(s) {
-    if (mineIds.indexOf(s.id) !== -1) return;
-    var sk = patientKeyOf(s);
-    if (!sk || sk === k) return;
-    if (normWords(s.species).join(' ') !== sp || normOwner(s.owner) !== o) return;
-    if (!nearlySame(n, normPetName(s.patientName))) return;
-    if (no[sk] || (s.notSame || []).indexOf(k) !== -1) return;
-    if (!groups[sk] || String(s.date || '') > String(groups[sk].date || '')) groups[sk] = s;
-  });
-  return Object.keys(groups).map(function(x) { return groups[x]; });
-}
+function patientMaybeSame(study) { return CTModel.patientMaybeSame(patientIndex(), study); }
 function linkSamePatient(studyId, otherId) {
   var a = findStudyById(studyId), b = findStudyById(otherId);
   if (!a || !b) return;
@@ -404,20 +335,7 @@ function rejectSamePatient(studyId, otherId) {
   saveStudies();
 }
 function findStudyById(id) { for (var i = 0; i < studies.length; i++) if (studies[i].id === id) return studies[i]; return null; }
-/* Різниця між датами «+1 р 2 міс 5 дн». */
-function dateGap(from, to) {
-  var a = new Date(from), b = new Date(to);
-  if (isNaN(a) || isNaN(b) || b < a) return '';
-  var m = (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth());
-  var d = b.getDate() - a.getDate();
-  if (d < 0) { m--; d += new Date(b.getFullYear(), b.getMonth(), 0).getDate(); }
-  var y = Math.floor(m / 12); m = m % 12;
-  var p = [];
-  if (y) p.push(y + ' р');
-  if (m) p.push(m + ' міс');
-  if (d || !p.length) p.push(d + ' дн');
-  return p.join(' ');
-}
+var dateGap = CTModel.dateGap;   // «+1 р 2 міс 5 дн» — js/model/patients.js
 
 /* ── Перевірка ID: пропуски серед 10 найближчих досліджень ────────────────
    ID розбивається на префікс і число в кінці («33564732-2393» → «33564732-» + 2393). Серед досліджень з тим самим
@@ -426,72 +344,20 @@ function dateGap(from, to) {
    номер далі, ніж за 50, — можлива помилка в ID. Номери, про які сказали «не нагадувати», — в localStorage. */
 var IDGAP_IGNORE_KEY = CT_KEYS.idgapIgnore;
 var lastIdGap = null;
-function idParts(id) { var m = /^(.*?)(\d+)$/.exec(String(id || '').trim()); return m ? { pre: m[1], n: parseInt(m[2], 10), w: m[2].length } : null; }
+var idParts = CTModel.idParts;   // правила пропусків — js/model/ids.js
 function idGapIgnored() { try { return JSON.parse(localStorage.getItem(IDGAP_IGNORE_KEY) || '[]') || []; } catch (e) { return []; } }
 function ignoreIdGaps(ids) {
   var cur = idGapIgnored();
   ids.forEach(function(x) { if (cur.indexOf(x) === -1) cur.push(x); });
   try { localStorage.setItem(IDGAP_IGNORE_KEY, JSON.stringify(cur.slice(-2000))); } catch (e) {}
 }
-function checkIdGaps(id) {
-  var p = idParts(id);
-  if (!p) return null;
-  var pad = /^0/.test(String(id).trim().slice(p.pre.length));
-  var fmt = function(n) { var s = String(n); while (pad && s.length < p.w) s = '0' + s; return p.pre + s; };
-  var others = studies.concat(trash).map(function(s) { return s.id === id ? null : idParts(s.id); })
-    .filter(function(q) { return q && q.pre === p.pre; });
-  if (!others.length) return null;
-  var present = {};
-  others.forEach(function(q) { present[q.n] = 1; });
-  var near = others.map(function(q) { return q.n; }).filter(function(n, i, a) { return a.indexOf(n) === i; })
-    .sort(function(a, b) { return Math.abs(a - p.n) - Math.abs(b - p.n) || a - b; }).slice(0, 10);
-  var res = { id: id, missing: [], far: null };
-  if (Math.abs(near[0] - p.n) > 50) { res.far = fmt(near[0]); return res; }
-  var lo = Math.min.apply(null, near.concat([p.n])), hi = Math.max.apply(null, near.concat([p.n]));
-  var ign = idGapIgnored(), miss = [];
-  for (var k = lo + 1; k < hi && miss.length <= 10; k++) if (!present[k] && k !== p.n) miss.push(fmt(k));
-  if (miss.length > 10) return res;
-  res.missing = miss.filter(function(x) { return ign.indexOf(x) === -1; });
-  return res;
-}
+function checkIdGaps(id) { return CTModel.checkIdGaps(id, studies.concat(trash), idGapIgnored()); }
 
 /* Усі прогалини в нумерації журналу (дослідження + кошик вважаються зайнятими).
    Номери групуються за префіксом (усе до останнього числа). Розрив > 50 — не пропуск, а «стрибок» (нова серія?).
    Повертає { gaps:[{missing:[ID], a, b}], jumps:[{a, b, diff, key}], count, ranges:{префікс:[мін, макс]} }. */
-var IDGAP_JUMP = 50;
-function findIdGaps() {
-  var groups = {}, all = studies.concat(trash), ign = idGapIgnored();
-  all.forEach(function(s) {
-    var p = idParts(s.id); if (!p) return;
-    var pad = /^0/.test(String(s.id).trim().slice(p.pre.length));
-    var g = groups[p.pre] || (groups[p.pre] = { pre: p.pre, byN: {}, w: p.w, pad: false });
-    if (!g.byN[p.n]) g.byN[p.n] = s;
-    if (pad) { g.pad = true; g.w = Math.max(g.w, p.w); }
-  });
-  var res = { gaps: [], jumps: [], count: 0, ranges: {} };
-  Object.keys(groups).forEach(function(gk) {
-    var g = groups[gk], pre = g.pre, ns = Object.keys(g.byN).map(Number).sort(function(a, b) { return a - b; });
-    if (ns.length < 2) return;
-    var fmt = function(n) { var x = String(n); while (g.pad && x.length < g.w) x = '0' + x; return pre + x; };
-    res.ranges[pre] = [fmt(ns[0]), fmt(ns[ns.length - 1])];
-    for (var i = 1; i < ns.length; i++) {
-      var a = ns[i - 1], b = ns[i], diff = b - a;
-      if (diff <= 1) continue;
-      if (diff > IDGAP_JUMP + 1) {
-        var key = 'jump:' + fmt(a) + '>' + fmt(b);
-        if (ign.indexOf(key) === -1) res.jumps.push({ a: g.byN[a], b: g.byN[b], diff: diff, key: key });
-        continue;
-      }
-      var miss = [];
-      for (var k = a + 1; k < b; k++) { var id = fmt(k); if (ign.indexOf(id) === -1) miss.push(id); }
-      if (miss.length) { res.gaps.push({ missing: miss, a: g.byN[a], b: g.byN[b] }); res.count += miss.length; }
-    }
-  });
-  var dt = function(x) { return String(x.b.date || ''); };
-  var num = function(x) { var q = idParts(x.b.id); return q ? q.n : 0; };
-  res.gaps.sort(function(x, y) { return dt(y).localeCompare(dt(x)) || num(y) - num(x); });   // свіжіші — зверху
-  return res;
-}
+var IDGAP_JUMP = CTModel.IDGAP_JUMP;
+function findIdGaps() { return CTModel.findIdGaps(studies.concat(trash), idGapIgnored(), IDGAP_JUMP); }
 function unignoreIdGaps(ids) {
   var cur = idGapIgnored().filter(function(x) { return ids.indexOf(x) === -1; });
   try { localStorage.setItem(IDGAP_IGNORE_KEY, JSON.stringify(cur)); } catch (e) {}
