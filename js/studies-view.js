@@ -71,7 +71,7 @@ function renderStudiesTable() {
       : '<span class="badge nocontrast">—</span>';
     var fileIcon = (study.protocolFile ? ' 📎' : '') + (study.xray && study.xray.description ? ' <span title="Є опис рентгенограми">📝</span>' : '');
     html.push('<tr data-id="' + escapeHtml(study.id) + '"' + (study.id === selectedStudyId ? ' class="selected"' : '') + '>' +
-      '<td class="id-cell c-id">' + highlight(study.id, searchQuery) + fileIcon + '</td>' +
+      '<td class="id-cell c-id">' + highlight(studyIdLabel(study), searchQuery) + fileIcon + '</td>' +
       '<td class="c-mod">' + modalityBadge(study) + '</td>' +
       '<td class="c-date">' + highlight(uaDate(study.date), searchQuery) + '</td>' +
       '<td class="c-name">' + highlight(study.patientName || '', searchQuery) +
@@ -132,7 +132,7 @@ function renderDetailInner() {
     ? '<span class="tagc tag-yes">ТАК · ' + escapeHtml(study.contrastType || 'вид не вказано') + '</span>'
     : '<span class="tagc tag-no">НІ</span>';
   document.getElementById('studyDetails').innerHTML =
-    '<div class="grp grp-patient"><div class="grp-h">🐾 Пацієнт <span class="id-cell grp-h-id">' + escapeHtml(study.id) + '</span></div><div class="grp-kv">' +
+    '<div class="grp grp-patient"><div class="grp-h">🐾 Пацієнт <span class="id-cell grp-h-id">' + escapeHtml(studyIdLabel(study)) + '</span></div><div class="grp-kv">' +
       kv('Кличка', e(study.patientName)) + kv('Вид / порода', e(study.species) + ' · ' + e(study.breed)) +
       kv('Вік', e(study.age)) + kv('Вага', study.weight ? escapeHtml(study.weight) + ' кг' : '—') + kv('Стать', e(study.sex)) + '</div></div>' +
     '<div class="grp grp-owner"><div class="grp-h">👤 Власник і дата</div><div class="grp-kv">' +
@@ -338,8 +338,8 @@ function patientHistoryHtml(study) {
         return '<span' + (isNew ? ' class="new" title="Нове порівняно з попереднім дослідженням">● ' : '>') + escapeHtml(p.diagnosis) + '</span>';
       }).join('');
       h += '<li' + (s === study ? ' class="cur"' : '') + '><div class="h-top">' + modalityBadge(s) + '<span class="h-date">' + fmtDateUa(s.date) + '</span>' +
-        (s === study ? '<span class="h-id-cur">' + escapeHtml(s.id) + '</span><span class="h-cur">поточне</span>'
-                     : '<a href="#" class="h-id" data-goto="' + escapeHtml(s.id) + '" title="Відкрити це дослідження">' + escapeHtml(s.id) + '</a>') +
+        (s === study ? '<span class="h-id-cur">' + escapeHtml(studyIdLabel(s)) + '</span><span class="h-cur">поточне</span>'
+                     : '<a href="#" class="h-id" data-goto="' + escapeHtml(s.id) + '" title="Відкрити це дослідження">' + escapeHtml(studyIdLabel(s)) + '</a>') +
         '<span class="h-gap">' + (prev ? (gap ? '+' + gap : '') : 'перше') + '</span>' +
         (s.withContrast ? '<span class="h-c">контраст</span>' : '') + '</div>' +
         ((s.bodyParts || []).length ? '<div class="h-parts">' + s.bodyParts.map(escapeHtml).join(' · ') + '</div>' : '') +
@@ -350,7 +350,7 @@ function patientHistoryHtml(study) {
   }
   maybe.forEach(function(s) {
     h += '<div class="hist-maybe">❓ Можливо, та сама тварина: <b>' + escapeHtml(s.patientName || '') + '</b> · ' + escapeHtml(s.owner || '') +
-      ' · ' + fmtDateUa(s.date) + ' · <a href="#" class="h-id" data-goto="' + escapeHtml(s.id) + '">' + escapeHtml(s.id) + '</a>' +
+      ' · ' + fmtDateUa(s.date) + ' · <a href="#" class="h-id" data-goto="' + escapeHtml(s.id) + '">' + escapeHtml(studyIdLabel(s)) + '</a>' +
       '<button type="button" class="small hist-yes" data-other="' + escapeHtml(s.id) + '">✓ Так, той самий</button>' +
       '<button type="button" class="small hist-no" data-other="' + escapeHtml(s.id) + '">✗ Ні</button></div>';
   });

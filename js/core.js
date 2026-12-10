@@ -194,7 +194,7 @@ function studySearchText(s) {
   var m = studyMemo(s);
   if (m.text === undefined) {
     // \u0001 між частинами — щоб запит не «склеював» кінець одного поля з початком іншого діагнозу
-    m.text = [s.id, uaDate(s.date), s.seq ? '№' + s.seq + ' № ' + s.seq : '', s.date, s.patientName, s.species, s.breed, s.age, s.weight, s.sex, s.owner, s.doctor,
+    m.text = [s.id, typeof studyIdLabel === 'function' ? studyIdLabel(s) : '', uaDate(s.date), s.seq ? '№' + s.seq + ' № ' + s.seq : '', s.date, s.patientName, s.species, s.breed, s.age, s.weight, s.sex, s.owner, s.doctor,
       (s.bodyParts || []).map(function(b) { var c = canonBodyPart(b); return c !== b ? b + ' ' + c : b; }).join(' '), s.contrastType || '', s.conclusion || '', (s.xray && s.xray.description) || '', (s.xray && (s.xray.projections || []).join(' ')) || '', s.modality === 'xray' ? 'рентген' : s.modality === 'dysplasia' ? 'дисплазія ' + (typeof dysSummary === 'function' ? dysSummary(s) : '') : 'кт'].filter(Boolean).join(' ').toLowerCase() +
       (Array.isArray(s.pathologies) ? s.pathologies.map(function(p) {
         var cd = p.diagnosis && canonDx(p.diagnosis);   // і за актуальною назвою з довідника
@@ -501,7 +501,7 @@ function unignoreIdGaps(ids) {
 
 /* ── ⚙ Колонки таблиці досліджень ─────────────────────────────────────────
    Які колонки показувати — запам'ятовується в цьому браузері. ID завжди видно. */
-var TABLE_COLS = [['mod', 'Тип (КТ / рентген)'], ['date', 'Дата'], ['name', 'Кличка'], ['species', 'Вид'], ['breed', 'Порода'], ['age', 'Вік'], ['weight', 'Вага, кг'],
+var TABLE_COLS = [['mod', 'Тип (CT / рентген / дисплазія)'], ['date', 'Дата'], ['name', 'Кличка'], ['species', 'Вид'], ['breed', 'Порода'], ['age', 'Вік'], ['weight', 'Вага, кг'],
                   ['sex', 'Стать'], ['owner', 'Власник'], ['doctor', 'Лікар'], ['parts', 'Ділянки тіла'], ['contrast', 'Контраст'],
                   ['dx', 'Діагнози'], ['actions', 'Дії (Редагувати / Видалити)']];
 var COLS_KEY = CT_KEYS.cols;

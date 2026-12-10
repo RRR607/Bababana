@@ -5,7 +5,7 @@
 function openIdGaps() {
   var m = uiModal({ cls: 'idgaps-dialog',
     footer: '<span></span><span><button type="button" class="ig-copy">⧉ Скопіювати список</button><button type="button" class="ui-cancel">Закрити</button></span>' });
-  var who = function(s) { return '<b>' + escapeHtml(s.id) + '</b> ' + escapeHtml([s.patientName, s.species].filter(Boolean).join(' · ')) + (trash.indexOf(s) !== -1 ? ' <span class="ig-trash">(у кошику)</span>' : ''); };
+  var who = function(s) { return '<b>' + escapeHtml(studyIdLabel(s)) + '</b> ' + escapeHtml([s.patientName, s.species].filter(Boolean).join(' · ')) + (trash.indexOf(s) !== -1 ? ' <span class="ig-trash">(у кошику)</span>' : ''); };
   var dd = function(s) { var x = uaDate(s.date); return x ? x.slice(0, 5) : '—'; };
   var nums = function(n) { return '<em>' + pluralN(n, 'номер', 'номери', 'номерів') + '</em>'; };
   var r;

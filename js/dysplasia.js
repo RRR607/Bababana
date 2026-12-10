@@ -1,7 +1,7 @@
 /* 🦴 Обстеження на дисплазію кульшових (HD, FCI A–E) і ліктьових (ED, 0–3) суглобів.
    Дані в дослідженні: modality: 'dysplasia', dysplasia: {
-     hip: { grade: 'A'…'E', norberg: { l, r }, rim|head|placement|oa|congruence: { l, r } } | null,
-     elbow: { grade: '0'|'0/1'|'1'|'2'|'3', trabecular|sclerosis|osteophytes|step|fcp|ocd|uap: { l, r } } | null,
+     hip: { grade: 'A'…'E', norberg: { l, r } } | null,
+     elbow: { grade: '0'|'0/1'|'1'|'2'|'3' } | null,
      birthDate, pedigree, microchip }, conclusion — текст висновку. */
 'use strict';
 
@@ -12,22 +12,6 @@ var ED_GRADES = [
   ['0', 'норма'], ['0/1', 'пограничний стан'], ['1', 'легка дисплазія'], ['2', 'середня дисплазія'], ['3', 'тяжка дисплазія']
 ];
 var NORBERG_MIN = 105;
-var HIP_FIELDS = [
-  ['rim', 'Краніолатеральний край западини', ['Закриває голівку', 'Незначне сплощення', 'Сплощений']],
-  ['head', 'Голівка стегнової кістки', ['Округла', 'Грибоподібна', 'Кутоподібна', 'Сплощена']],
-  ['placement', 'Розміщення голівки в западині', ['Глибоке', 'Ексцентричне', 'Підвивих', 'Вивих']],
-  ['oa', 'Остеоартроз', ['Відсутній', 'Незначні ознаки', 'Є ознаки']],
-  ['congruence', 'Голівка й ацетабулюм', ['Конгруентні', 'Дещо неконгруентні', 'Неконгруентні']]
-];
-var ELBOW_FIELDS = [
-  ['trabecular', 'Трабекулярний контур', ['Проглядається', 'Не проглядається']],
-  ['sclerosis', 'Зона склерозу', ['Немає', 'Блокова вирізка ліктьової кістки', 'Ліктьовий відросток', 'Вінцевий відросток']],
-  ['osteophytes', 'Остеофіти', ['Відсутні', 'До 2 мм', '2–5 мм', 'Більше 5 мм']],
-  ['step', 'Сходинка між променевою та ліктьовою', ['Відсутня', '2–5 мм', 'Більше 5 мм']],
-  ['fcp', 'FCP — фрагментація вінцевого відростка', ['Ні', 'Так']],
-  ['ocd', 'OCD — остеохондроз', ['Ні', 'Так']],
-  ['uap', 'UAP — ізольований ліктьовий відросток', ['Ні', 'Так']]
-];
 var dysState = null;
 
 function dysEmpty() {
@@ -49,37 +33,23 @@ function dysSummary(st) {
 }
 /* Висновок з оцінок — заповнюється сам, доки лікар не змінив його вручну. */
 function dysAutoConclusion(d) {
-  var out = [], side = function(f) { return f ? [f.l ? 'зліва' : '', f.r ? 'справа' : ''].filter(Boolean).join(' і ') : ''; };
+  var out = [];
   if (d.joints.hip && d.hip.grade) {
     var nb = d.hip.norberg || {}, nbs = [numOf(nb.l) != null ? 'зліва ' + fmtNum(nb.l) + '°' : '', numOf(nb.r) != null ? 'справа ' + fmtNum(nb.r) + '°' : ''].filter(Boolean).join(', ');
     out.push('Кульшові суглоби: ' + hdText(d.hip.grade) + '.' + (nbs ? ' Кут Норберга: ' + nbs + ' (мінімум ' + NORBERG_MIN + '°).' : ''));
   }
   if (d.joints.elbow && d.elbow.grade) {
-    var prim = [['fcp', 'FCP'], ['ocd', 'OCD'], ['uap', 'UAP']].map(function(p) {
-      var f = d.elbow[p[0]] || {}, sd = side({ l: f.l === 'Так', r: f.r === 'Так' });
-      return sd ? p[1] + ' ' + sd : '';
-    }).filter(Boolean);
-    out.push('Ліктьові суглоби: ' + edText(d.elbow.grade) + '.' + (prim.length ? ' Первинне ураження: ' + prim.join(', ') + '.' : ''));
+    out.push('Ліктьові суглоби: ' + edText(d.elbow.grade) + '.');
   }
   return out.join('\n');
 }
 
 /* ── Форма ── */
-function sideSelect(kind, key, side, opts, val) {
-  return '<select class="dys-sel" data-k="' + kind + '.' + key + '.' + side + '" aria-label="' + escapeHtml(key + ' ' + side) + '"><option value="">—</option>' +
-    opts.map(function(o) { return '<option' + (o === val ? ' selected' : '') + '>' + escapeHtml(o) + '</option>'; }).join('') + '</select>';
-}
 function gradeButtons(kind, list, cur) {
   return '<div class="dys-grades" role="group">' + list.map(function(g, i) {
     return '<button type="button" class="dys-g g' + i + (g[0] === cur ? ' on' : '') + '" data-grade="' + kind + ':' + g[0] + '" title="' + escapeHtml(g[1]) + '">' +
       (kind === 'hip' ? g[0] : g[0]) + '</button>';
   }).join('') + '</div>';
-}
-function fieldsTable(kind, fields, data) {
-  return '<table class="dys-tbl"><thead><tr><th></th><th>Зліва</th><th>Справа</th></tr></thead><tbody>' + fields.map(function(f) {
-    var v = data[f[0]] || {};
-    return '<tr><td>' + escapeHtml(f[1]) + '</td><td>' + sideSelect(kind, f[0], 'l', f[2], v.l) + '</td><td>' + sideSelect(kind, f[0], 'r', f[2], v.r) + '</td></tr>';
-  }).join('') + '</tbody></table>';
 }
 function renderDysForm() {
   var box = document.getElementById('dysBlock');
@@ -99,11 +69,9 @@ function renderDysForm() {
       (d.joints.hip ? '<div class="dys-card"><div class="dys-h">Кульшові суглоби · HD (FCI)</div>' + gradeButtons('hip', HD_GRADES, d.hip.grade) +
         '<div class="dys-gtext">' + escapeHtml(hdText(d.hip.grade) || 'Оберіть ступінь') + '</div>' +
         '<div class="dys-nb"><span>Кут Норберга</span><label>зліва <input type="text" inputmode="decimal" class="' + low(nb.l) + '" data-nb="l" value="' + escapeHtml(fmtNum(nb.l)) + '">°</label>' +
-          '<label>справа <input type="text" inputmode="decimal" class="' + low(nb.r) + '" data-nb="r" value="' + escapeHtml(fmtNum(nb.r)) + '">°</label><em>мінімум ' + NORBERG_MIN + '°</em></div>' +
-        fieldsTable('hip', HIP_FIELDS, d.hip) + '</div>' : '') +
+          '<label>справа <input type="text" inputmode="decimal" class="' + low(nb.r) + '" data-nb="r" value="' + escapeHtml(fmtNum(nb.r)) + '">°</label><em>мінімум ' + NORBERG_MIN + '°</em></div></div>' : '') +
       (d.joints.elbow ? '<div class="dys-card"><div class="dys-h">Ліктьові суглоби · ED (IEWG)</div>' + gradeButtons('elbow', ED_GRADES, d.elbow.grade) +
-        '<div class="dys-gtext">' + escapeHtml(edText(d.elbow.grade) || 'Оберіть ступінь') + '</div>' +
-        fieldsTable('elbow', ELBOW_FIELDS, d.elbow) + '</div>' : '') +
+        '<div class="dys-gtext">' + escapeHtml(edText(d.elbow.grade) || 'Оберіть ступінь') + '</div></div>' : '') +
     '</div>' +
     '<div class="dys-concl"><label for="dysConclusion">Висновок <span class="hint">складається з оцінок автоматично, можна правити</span></label>' +
       '<textarea id="dysConclusion" name="dysConclusion" rows="3"></textarea></div>';
@@ -118,8 +86,10 @@ function dysRefreshConclusion() {
 }
 function dysFormData() {
   var d = dysState || dysEmpty(), ta = document.getElementById('dysConclusion');
-  var hip = d.joints.hip ? JSON.parse(JSON.stringify(d.hip)) : null, elbow = d.joints.elbow ? JSON.parse(JSON.stringify(d.elbow)) : null;
-  if (hip) hip.norberg = { l: numOf(hip.norberg.l), r: numOf(hip.norberg.r) };
+  // зберігаємо лише ступінь і кут Норберга (докладні знахідки зліва/справа не потрібні)
+  var nb = d.hip.norberg || {};
+  var hip = d.joints.hip ? { grade: d.hip.grade || '', norberg: { l: numOf(nb.l), r: numOf(nb.r) } } : null;
+  var elbow = d.joints.elbow ? { grade: d.elbow.grade || '' } : null;
   var parts = [d.joints.hip ? 'Кульшові суглоби' : '', d.joints.elbow ? 'Ліктьові суглоби' : ''].filter(Boolean);
   return {
     dysplasia: { hip: hip, elbow: elbow, birthDate: d.birthDate || '', pedigree: (d.pedigree || '').trim(), microchip: (d.microchip || '').trim() },
@@ -132,8 +102,8 @@ function dysFill(st) {
   if (modalityOf(st) !== 'dysplasia') { dysState = null; return; }
   var src = st.dysplasia || {}, d = dysEmpty();
   d.joints = { hip: !!src.hip, elbow: !!src.elbow };
-  if (src.hip) { d.hip = JSON.parse(JSON.stringify(src.hip)); d.hip.norberg = d.hip.norberg || { l: '', r: '' }; }
-  if (src.elbow) d.elbow = JSON.parse(JSON.stringify(src.elbow));
+  if (src.hip) { var n0 = src.hip.norberg || {}; d.hip = { grade: src.hip.grade || '', norberg: { l: n0.l == null ? '' : n0.l, r: n0.r == null ? '' : n0.r } }; }
+  if (src.elbow) d.elbow = { grade: src.elbow.grade || '' };
   d.birthDate = src.birthDate || ''; d.pedigree = src.pedigree || ''; d.microchip = src.microchip || '';
   d.conclusion = st.conclusion && st.conclusion !== dysAutoConclusion(d) ? st.conclusion : null;
   dysState = d;
@@ -149,11 +119,7 @@ document.addEventListener('click', function(e) {
 document.addEventListener('change', function(e) {
   var t = e.target;
   if (!t.closest || !t.closest('#dysBlock') || !dysState) return;
-  if (t.dataset.k) {
-    var k = t.dataset.k.split('.');
-    var f = dysState[k[0]][k[1]] || (dysState[k[0]][k[1]] = { l: '', r: '' });
-    f[k[2]] = t.value;
-  } else if (t.dataset.j) {
+  if (t.dataset.j) {
     dysState.joints[t.dataset.j] = t.checked;
     renderDysForm();
   } else if (t.dataset.x) { dysState[t.dataset.x] = t.value; if (t.dataset.x === 'birthDate') dysFillAge(); }
@@ -180,18 +146,9 @@ function dysCellHtml(st) {
 function dysDetailHtml(st) {
   if (modalityOf(st) !== 'dysplasia') return '';
   var d = st.dysplasia || {};
-  var rows = function(fields, data) {
-    return fields.map(function(f) {
-      var v = data[f[0]] || {};
-      if (!v.l && !v.r) return '';
-      return '<tr><td>' + escapeHtml(f[1]) + '</td><td>' + escapeHtml(v.l || '—') + '</td><td>' + escapeHtml(v.r || '—') + '</td></tr>';
-    }).join('');
-  };
-  var card = function(title, kind, g, text, extra, fields, data) {
-    var r = rows(fields, data);
+  var card = function(title, kind, g, text, extra) {
     return '<div class="dys-dcard"><div class="dys-dh">' + title + '</div><div class="dys-big ' + gradeLevel(kind, g) + '">' + escapeHtml(g ? (kind === 'hip' ? 'HD-' : 'ED ') + g : '—') + '</div>' +
-      '<div class="dys-gtext">' + escapeHtml(text || 'ступінь не вказано') + '</div>' + extra +
-      (r ? '<table class="dys-tbl ro"><thead><tr><th></th><th>Зліва</th><th>Справа</th></tr></thead><tbody>' + r + '</tbody></table>' : '') + '</div>';
+      '<div class="dys-gtext">' + escapeHtml(text || 'ступінь не вказано') + '</div>' + extra + '</div>';
   };
   var nb = d.hip && d.hip.norberg || {};
   var nbHtml = d.hip && (nb.l != null || nb.r != null) ? '<div class="dys-nbv">Кут Норберга: ' +
@@ -200,14 +157,14 @@ function dysDetailHtml(st) {
     }).join(' · ') + ' <em>(мін. ' + NORBERG_MIN + '°)</em></div>' : '';
   var meta = [d.birthDate ? 'Дата народження: ' + escapeHtml(uaDate(d.birthDate)) : '', d.pedigree ? 'Родовід: ' + escapeHtml(d.pedigree) : '', d.microchip ? 'Мікрочіп: ' + escapeHtml(d.microchip) : ''].filter(Boolean).join(' · ');
   return '<div class="grp grp-dys"><div class="grp-h">🦴 Дисплазія суглобів' + (meta ? '<span class="dys-meta">' + meta + '</span>' : '') + '</div><div class="dys-dcols">' +
-    (d.hip ? card('Кульшові суглоби', 'hip', d.hip.grade, hdText(d.hip.grade), nbHtml, HIP_FIELDS, d.hip) : '') +
-    (d.elbow ? card('Ліктьові суглоби', 'elbow', d.elbow.grade, edText(d.elbow.grade), '', ELBOW_FIELDS, d.elbow) : '') + '</div>' +
+    (d.hip ? card('Кульшові суглоби', 'hip', d.hip.grade, hdText(d.hip.grade), nbHtml) : '') +
+    (d.elbow ? card('Ліктьові суглоби', 'elbow', d.elbow.grade, edText(d.elbow.grade), '') : '') + '</div>' +
     (st.conclusion ? '<div class="dys-dconcl"><div class="xr-h">Висновок</div>' + escapeHtml(st.conclusion).replace(/\n/g, '<br>') + '</div>' : '') + '</div>';
 }
 
 /* ── Імпорт бланка «Висновок обстеження … на дисплазію» (DOCX з полями-галочками) ── */
 function isDysplasiaText(lines) { return /дисплаз/i.test((lines || []).slice(0, 6).join(' ')); }
-/* Таблиці документа: [[ [ {text, checked} ] ]] — галочки з полів Word (w14:checkbox) або символів ☒/☐. */
+/* Таблиці документа: [[ [ {text, checked} ] ]] (галочки з полів Word тепер не використовуються, але клітинки з ними не плутаємо з текстом). */
 function docxTables(xml) {
   var doc = new DOMParser().parseFromString(xml, 'application/xml');
   var W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main', W14 = 'http://schemas.microsoft.com/office/word/2010/wordml';
@@ -225,39 +182,6 @@ function docxTables(xml) {
     });
   });
 }
-/* Пари «підпис → галочки зліва/справа» в рядку: [підпис, L, R, (порожня), підпис2, L, R]. */
-function labelledChecks(rows) {
-  var out = [];
-  rows.forEach(function(cells) {
-    for (var i = 0; i < cells.length - 2; i++) {
-      if (cells[i].checked === null && cells[i].text && cells[i + 1].checked !== null && cells[i + 2].checked !== null) {
-        // група — за положенням у рядку: ліва половина таблиці чи права (ліва клітинка буває порожньою)
-        out.push({ label: cells[i].text, l: cells[i + 1].checked, r: cells[i + 2].checked, grp: cells.length > 3 && i >= cells.length / 2 ? 1 : 0 });
-        i += 2;
-      }
-    }
-  });
-  return out;
-}
-var DYS_MAP = [   // [таблиця впізнається за словом, група, поле, [[шаблон підпису, значення]]]
-  [/закриває\s+голівку/i, 0, 'hip.rim', [[/закриває/i, 'Закриває голівку'], [/незначне/i, 'Незначне сплощення']]],
-  [/закриває\s+голівку/i, 1, 'hip.rim', [[/сплощ/i, 'Сплощений']]],
-  [/округл/i, 0, 'hip.head', [[/округл/i, 'Округла'], [/гриб/i, 'Грибоподібна']]],
-  [/округл/i, 1, 'hip.head', [[/кутопод/i, 'Кутоподібна'], [/сплощ/i, 'Сплощена']]],
-  [/глибоке/i, 0, 'hip.placement', [[/глибок/i, 'Глибоке'], [/ексцентр/i, 'Ексцентричне']]],
-  [/глибоке/i, 1, 'hip.placement', [[/підвивих/i, 'Підвивих'], [/вивих/i, 'Вивих']]],
-  [/остеоартроз/i, 0, 'hip.oa', [[/відсутн/i, 'Відсутній'], [/незначн/i, 'Незначні ознаки']]],
-  [/остеоартроз/i, 1, 'hip.oa', [[/ознаки/i, 'Є ознаки']]],
-  [/конгруентн/i, 0, 'hip.congruence', [[/дещо/i, 'Дещо неконгруентні'], [/конгруентн/i, 'Конгруентні']]],
-  [/конгруентн/i, 1, 'hip.congruence', [[/неконгруентн/i, 'Неконгруентні']]],
-  [/блокової/i, 0, 'elbow.trabecular', [[/^не\s/i, 'Не проглядається'], [/проглядаєт/i, 'Проглядається']]],
-  [/блокової/i, 1, 'elbow.sclerosis', [[/блокової/i, 'Блокова вирізка ліктьової кістки'], [/ліктьового\s+відрост/i, 'Ліктьовий відросток'], [/вінцевого/i, 'Вінцевий відросток'], [/^не\s/i, 'Немає']]],
-  [/більше\s+5/i, 0, 'elbow.osteophytes', [[/відсутн/i, 'Відсутні'], [/до\s*2/i, 'До 2 мм'], [/від\s*2\s*до\s*5/i, '2–5 мм'], [/більше\s*5/i, 'Більше 5 мм']]],
-  [/більше\s+5/i, 1, 'elbow.step', [[/відсутн/i, 'Відсутня'], [/від\s*2\s*до\s*5/i, '2–5 мм'], [/більше\s*5/i, 'Більше 5 мм']]],
-  [/FCP/, 0, 'elbow.fcp', [[/FCP/, 'Так']]],
-  [/FCP/, 0, 'elbow.ocd', [[/OCD/, 'Так']]],
-  [/FCP/, 0, 'elbow.uap', [[/UAP/, 'Так']]]
-];
 var DYS_HEAD = [
   ['owner', /^Власник[^:]*:\s*(.*)$/i], ['sex', /^[CС]тать[^:]*:\s*(.*)$/i], ['patientName', /^Кличка[^:]*:\s*(.*)$/i],
   ['birthDate', /^Дата\s+народження[^:]*:\s*(.*)$/i], ['breed', /^Порода[^:]*:\s*(.*)$/i], ['pedigree', /^Номер\s+родоводу[^:]*:\s*(.*)$/i],
@@ -267,28 +191,12 @@ function parseDysplasiaDoc(xml, lines) {
   var d = dysEmpty(), tables = docxTables(xml), flat = (lines || []).join('\n');
   tables.forEach(function(rows) {
     var tText = rows.map(function(r) { return r.map(function(c) { return c.text; }).join(' '); }).join(' ');
-    var checks = labelledChecks(rows);
-    DYS_MAP.forEach(function(m) {
-      if (!m[0].test(tText)) return;
-      var path = m[2].split('.');
-      checks.filter(function(c) { return c.grp === m[1]; }).forEach(function(c) {
-        for (var i = 0; i < m[3].length; i++) {
-          if (!m[3][i][0].test(c.label)) continue;
-          var f = d[path[0]][path[1]] || (d[path[0]][path[1]] = { l: '', r: '' });
-          if (c.l) f.l = m[3][i][1];
-          if (c.r) f.r = m[3][i][1];
-          break;
-        }
-      });
-    });
-    // кут Норберга: таблиця з двома числами «Зліва / Справа»
+        // кут Норберга: таблиця з двома числами «Зліва / Справа»
     if (/зліва/i.test(tText) && rows.length === 2 && rows[1].length === 2) {
       var l = numOf(rows[1][0].text), r = numOf(rows[1][1].text);
       if (l != null || r != null) d.hip.norberg = { l: l == null ? '' : l, r: r == null ? '' : r };
     }
   });
-  // FCP/OCD/UAP без позначки = «Ні», якщо таблицю заповнено
-  ['fcp', 'ocd', 'uap'].forEach(function(k) { var f = d.elbow[k]; if (f) { f.l = f.l || 'Ні'; f.r = f.r || 'Ні'; } });
   var hd = /HD\s*[-–]\s*([A-E])\b/.exec(flat);
   if (hd) d.hip.grade = hd[1];
   var ed = /(0\/1|[0-3])\s*[cс]тупінь\s*ED/i.exec(flat);

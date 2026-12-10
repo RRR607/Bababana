@@ -37,6 +37,14 @@ function xrayTemplateKey(part) {
   return '';
 }
 function modalityOf(s) { return s && (s.modality === 'xray' || s.modality === 'dysplasia') ? s.modality : 'ct'; }
+/* ID у списку завжди з приставкою типу: CT- / RG- / DYS-. Збережений ID не змінюється (синхронізація, файли, Google),
+   приставка лише додається при показі, якщо ID її ще не має (напр. «2393» → «CT-2393»; «RG-0002» лишається як є). */
+var MOD_PREFIX = { ct: 'CT-', xray: 'RG-', dysplasia: 'DYS-' };
+function studyIdLabel(s) {
+  var id = String((s && s.id) || '');
+  if (!id || /^[A-Za-zА-ЯҐЄІЇа-яґєії]+\s*[-–]/.test(id)) return id;
+  return MOD_PREFIX[modalityOf(s)] + id;
+}
 var MOD_NAMES = { ct: 'КТ', xray: 'рентген', dysplasia: 'дисплазія' };
 function modalityBadge(s) {
   var m = modalityOf(s);
