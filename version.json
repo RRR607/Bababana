@@ -1,7 +1,7 @@
 {
- "version": "2026-12-12b",
+ "version": "2026-12-12c",
  "files": {
-  "index.html": "e4be3935cfc666ad0e7c7ab6a90ac4b65e0cdf5e6f11b8aad4d58f5bff00c056",
+  "index.html": "c31630889e03d845c3d5c714b5c9b94d9a362a080f21664d22304cd8ebc6d37b",
   "manifest.webmanifest": "77911b1ad4262dedbb253b5cc84118ffd0fd4ad4c70e6ad609d7a9ff143c8a53",
   "css/app.css": "0dd3c897db7cae4deaa658e39257a86342e8b5bb0083427e065ef734a656825a",
   "js/app.js": "558fd236be6db57ca27a0921b014d28a72aa39dad16d8e239a082060d77c9387",
@@ -49,7 +49,7 @@
   "js/sync/sheets.js": "9728bd90da5b4b19bff22f5f20360b14bec7337d1d7386a7fe4c0edbf947c1df",
   "js/sync/ui.js": "7c8408a4c08ebc4a99e96a2c3efe8ba68798f47366ec3e644b165bd1cefcb6aa",
   "js/telegram.js": "c19ea6532c223603908b6ada9bc1d367618d17f27c1619f7430c2b94e94ee433",
-  "js/transfer.js": "4049ef70b6ee62251a15a8a41ba0404c62c1f77d5cfbbf31e231ab4da48c9aa1",
+  "js/transfer.js": "628b9b8c0884a2654c0d04113a416d5205c570a187e9c55ded7eeac0877b92c6",
   "js/trash.js": "7f9f9348374e8604c51c9df88d0c0c2069482a88f8e771b2fa75e84c6675ed0e",
   "js/ui.js": "929be62fa07dc3d4f0548bd534ae25a1b4de2a9060db9f4118adb5ac6f1949da",
   "js/util.js": "b188e513983787b8855f9e75520918120fb3ceb2098ea70e9a0f5db552ba0f91",

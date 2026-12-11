@@ -118,13 +118,33 @@ function makeZip(entries) {
   return new Blob(parts.concat(central, [end.b]), { type: 'application/zip' });
 }
 
+var CT_ZIP_PART = 150 * 1024 * 1024;   // частина архіву: браузер тримає її в пам'яті, поки не збережено
 async function exportProtocols() {
   if (typeof closeAppMenu === 'function') closeAppMenu();
   var list = studies.concat(trash).filter(function(s) { return s.protocolFile; });
   if (!list.length) { uiAlert('У журналі немає досліджень з протоколом.', 'Протоколи'); return; }
-  if (!(await uiConfirm('Скачати ' + list.length + ' протоколів з Google Диска одним ZIP-архівом?\n\nФайли названо за ID дослідження. ' +
-    'Далі: розпакуйте архів і на сайті з сервера натисніть «Збережено» → «📁 З теки».', 'Скачати', false, 'Протоколи (ZIP)'))) return;
-  var entries = [], used = {}, failed = [], stopped = '';
+  if (!(await uiConfirm('Скачати ' + list.length + ' протоколів з Google Диска?\n\nВони збираються в ZIP-архіви частинами до 150 МБ; ' +
+    'кожну готову частину збережете кнопкою «Зберегти». Файли названо за ID дослідження. Далі: розпакуйте всі частини в одну теку ' +
+    'і на сайті з сервера натисніть «Збережено» → «📁 З теки».', 'Скачати', false, 'Протоколи (ZIP)'))) return;
+  try { if (window.CTSync && CTSync.signIn) await CTSync.signIn(); }   // вхід у Google — у цьому ж кліку, щоб браузер не заблокував вікно
+  catch (e) { uiAlert('Потрібен вхід у Google: ' + e.message, 'Протоколи (ZIP)'); return; }
+  var entries = [], size = 0, used = {}, failed = [], stopped = '', saved = 0, parts = 0;
+  var day = new Date().toISOString().slice(0, 10);
+  async function flush(last) {
+    if (!entries.length) return true;
+    parts++;
+    var zip = makeZip(entries), n = entries.length, mb = Math.round(zip.size / 1048576);
+    entries = []; size = 0;
+    var name = 'протоколи-' + day + '-частина-' + parts + '.zip';
+    if (!(await uiConfirm('Частина ' + parts + (last ? ' (остання)' : '') + ' готова: ' + n + ' протоколів, ' + mb + ' МБ.' +
+      (last ? '' : '\n\nПісля збереження скачування продовжиться.'), 'Зберегти', false, 'Протоколи (ZIP)'))) return false;
+    var a = document.createElement('a'), url = URL.createObjectURL(zip);
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function() { URL.revokeObjectURL(url); }, 60000);
+    saved += n;
+    return true;
+  }
   for (var i = 0; i < list.length; i++) {
     var s = list[i];
     notify('Скачую протоколи: ' + (i + 1) + ' з ' + list.length + '…');
@@ -134,22 +154,19 @@ async function exportProtocols() {
       var path = protoZipPath(s, ext), p = path, n = 2;
       while (used[p]) p = path.replace(/(\.[^.]+)$/, '(' + (n++) + ')$1');   // однаковий ID — «CT-0123(2).docx»
       used[p] = 1;
-      entries.push({ name: p, data: new Uint8Array(await got.blob.arrayBuffer()) });
+      var data = new Uint8Array(await got.blob.arrayBuffer());
+      entries.push({ name: p, data: data }); size += data.length;
     } catch (e) {
       if (e.needLogin || e.status === 401) { stopped = e.message; break; }
       failed.push(s.id + ': ' + e.message);
     }
+    if (size >= CT_ZIP_PART && !(await flush(false))) { stopped = 'збереження скасовано'; break; }
   }
-  if (entries.length) {
-    var a = document.createElement('a'), url = URL.createObjectURL(makeZip(entries));
-    a.href = url; a.download = 'протоколи-' + new Date().toISOString().slice(0, 10) + '.zip';
-    document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    setTimeout(function() { URL.revokeObjectURL(url); }, 10000);
-  }
-  uiAlert('У архіві протоколів: ' + entries.length + ' з ' + list.length + '.' +
+  if (!stopped || entries.length) await flush(true);
+  uiAlert('Збережено протоколів: ' + saved + ' з ' + list.length + (parts > 1 ? ' (частин: ' + parts + ')' : '') + '.' +
     (failed.length ? '\n\nНе вдалося (' + failed.length + '):\n' + failed.slice(0, 20).join('\n') + (failed.length > 20 ? '\n…' : '') : '') +
     (stopped ? '\n\nЗупинено: ' + stopped : '') +
-    (entries.length ? '\n\nАрхів — у «Завантаженнях». У ньому клички не вказано, але протоколи містять дані власників: не пересилайте його.' : ''),
+    (saved ? '\n\nАрхіви — у «Завантаженнях». Протоколи містять дані власників: не пересилайте їх.' : ''),
     'Протоколи (ZIP)');
 }
 
