@@ -54,16 +54,20 @@ pub struct ChangesResp {
 }
 
 pub async fn get_changes(State(st): State<AppState>, _u: User, Query(q): Query<SinceQ>) -> Result<Json<ChangesResp>, ApiError> {
+    // Номер беремо ДО вибірки і віддаємо лише записи до нього: зміна, збережена між двома запитами,
+    // інакше потрапила б під уже відданий rev і браузер її ніколи б не отримав.
+    let cur = st.db.current_rev().await?;
     let items: Vec<Item> = sqlx::query_as(
-        "SELECT kind, key, rev, deleted, data, updated_at, updated_by FROM records WHERE rev > ? ORDER BY rev LIMIT ?",
+        "SELECT kind, key, rev, deleted, data, updated_at, updated_by FROM records WHERE rev > ? AND rev <= ? ORDER BY rev LIMIT ?",
     )
     .bind(q.since)
+    .bind(cur)
     .bind(PAGE + 1)
     .fetch_all(&st.db.read)
     .await?;
     let more = items.len() as i64 > PAGE;
     let items: Vec<Item> = items.into_iter().take(PAGE as usize).collect();
-    let rev = if more { items.last().map(|i| i.rev).unwrap_or(q.since) } else { st.db.current_rev().await?.max(q.since) };
+    let rev = if more { items.last().map(|i| i.rev).unwrap_or(q.since) } else { cur.max(q.since) };
     Ok(Json(ChangesResp { rev, items, more }))
 }
 
@@ -96,12 +100,18 @@ pub struct OpResult {
     /// Поля, які хтось інший змінив після base_rev, а ця зміна їх переписала (для попередження в інтерфейсі).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub overlap: Vec<String>,
+    /// Зміну не прийнято (запис лишився як був): чому — для повідомлення в браузері.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub denied: Option<String>,
 }
 
 #[derive(Serialize)]
 pub struct PostResp {
     pub rev: i64,
     pub results: Vec<OpResult>,
+    /// Дослідження, які отримали «-дубль», бо їхній ID уже був в іншого (src/ids.rs).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub renamed: Vec<crate::ids::Renamed>,
 }
 
 fn validate(op: &Op) -> Result<(), ApiError> {
@@ -142,7 +152,7 @@ async fn changed_fields_since(tx: &mut sqlx::SqliteConnection, kind: &str, key: 
 
 pub async fn post_changes(State(st): State<AppState>, user: User, Json(req): Json<PostReq>) -> Result<Json<PostResp>, ApiError> {
     if req.ops.is_empty() {
-        return Ok(Json(PostResp { rev: st.db.current_rev().await?, results: vec![] }));
+        return Ok(Json(PostResp { rev: st.db.current_rev().await?, results: vec![], renamed: vec![] }));
     }
     if req.ops.len() > MAX_OPS {
         return Err(ApiError::bad(format!("Забагато змін в одному запиті (до {MAX_OPS}).")));
@@ -153,6 +163,8 @@ pub async fn post_changes(State(st): State<AppState>, user: User, Json(req): Jso
     let now = util::now();
     let mut tx = st.db.write.begin().await?;
     let mut results = Vec::with_capacity(req.ops.len());
+    let mut renamed: Vec<crate::ids::Renamed> = vec![];
+    let mut others: Vec<crate::ids::Renamed> = vec![];
     for op in &req.ops {
         let cur: Option<(String, i64, bool)> =
             sqlx::query_as("SELECT data, rev, deleted FROM records WHERE kind = ? AND key = ?")
@@ -160,8 +172,22 @@ pub async fn post_changes(State(st): State<AppState>, user: User, Json(req): Jso
                 .bind(&op.key)
                 .fetch_optional(&mut *tx)
                 .await?;
+        // видалити дослідження — лише з дозволом від перевірки пароля на видалення (auth::check_delete_password);
+        // старий спільний пароль браузерів більше не синхронізується — його зберігає сервер
+        let already_deleted = cur.as_ref().is_some_and(|c| c.2);
+        let deny = if op.kind == "study" && op.delete && !already_deleted && !crate::auth::take_delete_permit(&st, &op.key) {
+            Some("видалення без пароля на видалення не прийнято")
+        } else if op.kind == "shared" && op.key == "password" {
+            Some("пароль на видалення зберігає сервер")
+        } else {
+            None
+        };
+        if let Some(why) = deny {
+            results.push(OpResult { kind: op.kind.clone(), key: op.key.clone(), rev: cur.as_ref().map(|c| c.1).unwrap_or(0), overlap: vec![], denied: Some(why.into()) });
+            continue;
+        }
         let before: Option<Map<String, Value>> = cur.as_ref().and_then(|c| serde_json::from_str(&c.0).ok());
-        let (opname, after, deleted) = if let Some(patch) = &op.patch {
+        let (opname, mut after, deleted) = if let Some(patch) = &op.patch {
             let mut data = before.clone().unwrap_or_default();
             for (k, v) in patch {
                 if v.is_null() {
@@ -178,6 +204,15 @@ pub async fn post_changes(State(st): State<AppState>, user: User, Json(req): Jso
             let Some(b) = before.clone() else { return Err(ApiError::bad(format!("Запису {} немає.", op.key))) };
             ("restore", b, false)
         };
+        // однаковий ID з іншим невидаленим дослідженням того ж типу — хтось стає «-дублем» (src/ids.rs)
+        let mut extra_keys: Vec<String> = vec![];
+        if op.kind == "study"
+            && !deleted
+            && let Some((_, a, ren)) = crate::ids::resolve(&mut tx, &op.key, &mut after, &mut others).await?
+        {
+            extra_keys = a.keys().cloned().collect();
+            renamed.push(ren);
+        }
         let after_s = serde_json::to_string(&after).map_err(anyhow::Error::from)?;
         if after_s.len() > MAX_RECORD_BYTES {
             return Err(ApiError::bad(format!("Запис {} завеликий.", op.key)));
@@ -191,22 +226,29 @@ pub async fn post_changes(State(st): State<AppState>, user: User, Json(req): Jso
         };
         // У журнал пишемо лише змінені поля (до і після), а не весь запис: журнал не роздувається,
         // а будь-яке попереднє значення можна повернути.
-        let (log_before, log_after) = match &op.patch {
-            Some(patch) => {
-                let old = before.clone().unwrap_or_default();
-                let b: Map<String, Value> = patch.keys().filter_map(|k| old.get(k).map(|v| (k.clone(), v.clone()))).collect();
-                let a: Map<String, Value> = patch.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect();
-                if let Some((_, cur_rev, _)) = &cur
-                    && b == a
-                    && patch.values().all(|v| !v.is_null())
-                {
-                    // нічого не змінилося — нову зміну не створюємо
-                    results.push(OpResult { kind: op.kind.clone(), key: op.key.clone(), rev: *cur_rev, overlap });
-                    continue;
-                }
-                (cur.as_ref().map(|_| Value::Object(b).to_string()), Value::Object(a).to_string())
+        // У журнал пишемо лише змінені поля (до і після), а не весь запис: журнал не роздувається,
+        // а будь-яке попереднє значення можна повернути. Поля, які змінив сам сервер (ID-дубль), — теж.
+        let mut keys: Vec<String> = op.patch.as_ref().map(|p| p.keys().cloned().collect()).unwrap_or_default();
+        for k in extra_keys {
+            if !keys.contains(&k) {
+                keys.push(k);
             }
-            None => (None, "{}".to_string()),
+        }
+        let (log_before, log_after) = if keys.is_empty() {
+            (None, "{}".to_string())
+        } else {
+            let old = before.clone().unwrap_or_default();
+            let b: Map<String, Value> = keys.iter().filter_map(|k| old.get(k).map(|v| (k.clone(), v.clone()))).collect();
+            let a: Map<String, Value> = keys.iter().filter_map(|k| after.get(k).map(|v| (k.clone(), v.clone()))).collect();
+            if op.patch.is_some()
+                && let Some((_, cur_rev, _)) = &cur
+                && b == a
+            {
+                // нічого не змінилося — нову зміну не створюємо
+                results.push(OpResult { kind: op.kind.clone(), key: op.key.clone(), rev: *cur_rev, overlap, denied: None });
+                continue;
+            }
+            (cur.as_ref().map(|_| Value::Object(b).to_string()), Value::Object(a).to_string())
         };
         let rev = sqlx::query("INSERT INTO changes(kind, key, op, before, after, user_id, at) VALUES (?,?,?,?,?,?,?)")
             .bind(&op.kind)
@@ -232,15 +274,25 @@ pub async fn post_changes(State(st): State<AppState>, user: User, Json(req): Jso
         .bind(user.id)
         .bind(deleted)
         .execute(&mut *tx)
-        .await?;
-        results.push(OpResult { kind: op.kind.clone(), key: op.key.clone(), rev, overlap });
+        .await
+        .map_err(|e| match &e {
+            // остання гарантія: унікальний індекс (сюди не доходить — дублі вирішує ids::resolve вище)
+            sqlx::Error::Database(d) if d.is_unique_violation() => ApiError::new(axum::http::StatusCode::CONFLICT, format!("ID дослідження {} уже зайнятий.", op.key)),
+            _ => ApiError::from(e),
+        })?;
+        results.push(OpResult { kind: op.kind.clone(), key: op.key.clone(), rev, overlap, denied: None });
     }
     tx.commit().await?;
+    renamed.extend(others);
+    let mut study_keys: Vec<String> = results.iter().filter(|r| r.kind == "study").map(|r| r.key.clone()).chain(renamed.iter().map(|r| r.key.clone())).collect();
+    study_keys.sort();
+    study_keys.dedup();
+    crate::folders::sync_later(&st, study_keys);
     let rev = st.db.current_rev().await?;
     if rev != *st.rev_tx.borrow() {
         st.rev_tx.send_replace(rev);
     }
-    Ok(Json(PostResp { rev, results }))
+    Ok(Json(PostResp { rev, results, renamed }))
 }
 
 /// Постійний канал: одразу надсилає поточний номер зміни, далі — кожен новий.

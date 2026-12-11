@@ -53,10 +53,10 @@ async def main():
             pg.on("pageerror", lambda e: errs.append(str(e)))
             await pg.goto("http://127.0.0.1:8115/"); await pg.wait_for_selector("#ctSetup"); await pg.click("#ctSetupSkip")
             # Google тут не підключено — PDF «робить» заглушка (справжнє перетворення перевіряє e2e_site.py)
-            await pg.evaluate("""(()=>{window.__pdfCalls=0; window.__pdfOk=true; CTSync.toPdf = async (st)=>{ window.__pdfCalls++;
+            await pg.evaluate("""(()=>{window.__pdfCalls=0; window.__pdfOk=true; CTServices.provide('google', {files: {toPdf: async (st)=>{ window.__pdfCalls++;
                 if(!window.__pdfOk){ const e=new Error('щоб зробити PDF, потрібен вхід у Google (кнопка «Google»)'); e.retry=true; e.needLogin=true; throw e; }
-                return new Blob(['%PDF-1.4 mock '+st.id], {type:'application/pdf'}); };
-              window.__signIns=0; CTSync.signIn = async ()=>{ window.__signIns++; window.__pdfOk=true; return true; };})()""")
+                return new Blob(['%PDF-1.4 mock '+st.id], {type:'application/pdf'}); }}});
+              window.__signIns=0; CTServices.provide('google', {auth: {signIn: async ()=>{ window.__signIns++; window.__pdfOk=true; return true; }}});})()""")
             # ── налаштування ──
             await pg.click("#appMenuBtn"); await pg.click("#telegramBtn"); await pg.wait_for_selector(".tg-dialog")
             await pg.fill("#tgToken", "123:ABC"); await pg.click("#tgFind"); await pg.wait_for_selector(".tg-chat")
@@ -96,13 +96,14 @@ async def main():
             T.check("після додавання — один sendDocument у заданий чат, файл протоколу у форматі PDF", len(s) == 1 and s[0][1] == "123:ABC" and b'name="chat_id"\r\n\r\n-1001234' in s[0][2]
                     and b'filename="fixture_protocol.pdf"' in s[0][2] and b"Content-Type: application/pdf" in s[0][2], [len(s), s[0][2][:400]])
             cap = s[0][2].split(b'name="caption"\r\n\r\n')[1].split(b"\r\n--")[0].decode()
-            T.check("підпис: ID, дата, вид, ділянки, лікар; без клички й власника за замовчуванням",
-                    cap.startswith("🩻 Протокол 33564732-2393 · 14.11.2026") and "Кішка" in cap and "Голова, Шия" in cap and "Лікар: Тестова Т.Т." in cap
-                    and "Мурка" not in cap and "Петренко" not in cap, cap)
+            st = await pg.evaluate("(()=>{const s=studies.find(s=>s.id==='33564732-2393');return [s.patientName,s.owner]})()")
+            T.check("підпис — лише кличка й ПІБ власника, нічого більше (ні ID, ні дати, ні виду, ні лікаря, ні діагнозів)",
+                    cap.replace("\r\n", "\n") == "Кличка: " + st[0] + "\nВласник: " + st[1] and "33564732" not in cap and "Лікар" not in cap, [cap, st])
             T.check("у деталях: «Надіслано в Telegram» і кнопка «Надіслати ще раз»", "Надіслано в Telegram" in await pg.inner_text("#tgInfo")
                     and await pg.inner_text("#tgSendBtn") == "📨 Надіслати в Telegram ще раз")
             await pg.evaluate("document.querySelector('.protocol-file-block').scrollIntoView({block:'center'})")
             await (await pg.query_selector(".protocol-file-block")).screenshot(path="/tmp/tg_detail.png")
+            T.check("у таблиці біля клички — значок 📨 з лічильником 1", (await pg.inner_text("#studiesTable tbody tr[data-id='33564732-2393'] .name-tg")).strip() == "📨 1")
             T.check("позначка надсилання зберігається в досліджені", await pg.evaluate("!!studies.find(s=>s.id==='33564732-2393').tgSent"))
             # ── заміна файлу в деталях — НЕ надсилається ──
             async with pg.expect_file_chooser() as fc:
@@ -114,6 +115,9 @@ async def main():
             T.check("повторне ручне надсилання — з підтвердженням", "уже надсилався" in await pg.inner_text(".ui-dialog"))
             await pg.click(".ui-dialog .ui-ok"); await pg.wait_for_timeout(800)
             T.check("кнопка «Надіслати в Telegram» — надіслано PDF нового файлу", len(sends()) == 2 and b'filename="fixture_protocol2.pdf"' in sends()[-1][2])
+            await pg.wait_for_timeout(200)
+            T.check("лічильник надсилань: 📨 2 у таблиці й «усього 2 рази» в деталях", (await pg.inner_text("#studiesTable tbody tr[data-id='33564732-2393'] .name-tg")).strip() == "📨 2"
+                    and "усього 2 рази" in await pg.inner_text("#tgInfo"), await pg.inner_text("#tgInfo"))
             # ── прикріплення в деталях до дослідження без файлу — НЕ надсилається ──
             await T.fill_study(pg, "CT-0900", "Без протоколу", "2026-11-20")
             await pg.click("#studiesTable tbody tr[data-id='CT-0900']")

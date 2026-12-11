@@ -232,7 +232,7 @@ async function deleteStudy(id) {
     message: 'Буде видалено дослідження ' + id + (st.patientName ? ' (' + st.patientName + ')' : '') +
       ' разом із діагнозами та файлом заключення.\nВоно ' + TRASH_DAYS + ' днів лежатиме в «🗑 Кошику» — звідти його можна відновити (і на інших комп\'ютерах після «Зберегти»).',
     fields: [{ label: 'Пароль', type: 'password' }], okText: 'Видалити', danger: true,
-    validate: function(v) { return checkPassword(v[0]) ? '' : 'Невірний пароль.'; }
+    validate: function(v) { return passwordError(v[0], [st]); }
   });
   if (!r.ok) return;
   moveToTrash(id);

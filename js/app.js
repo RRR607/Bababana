@@ -270,6 +270,7 @@ function startApp() {
 
   var chPwdBtn = document.getElementById('changePasswordBtn');
   if (chPwdBtn) chPwdBtn.addEventListener('click', async function() {
+    if (window.CTServer && window.CTServer.setDeletePassword) { window.CTServer.setDeletePassword(); return; }   // зберігає сервер
     var r = await uiDialog({
       title: 'Змінити пароль',
       message: 'Цей пароль потрібен для видалення досліджень і діагнозів.',

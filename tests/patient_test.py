@@ -46,16 +46,16 @@ async def main():
                     "4 дослідження" in hist and "під наглядом 1 р 8 міс 16 дн" in hist and "вага 35 → 35 → 34 → 32 кг" in hist and "з контрастом: 2 з 4" in hist, hist[:300])
             items = await pg.evaluate("[...document.querySelectorAll('#patientHistory .hist li')].map(li=>[li.querySelector('.h-date').textContent, (li.querySelector('.h-id,.h-id-cur')||{}).textContent, li.classList.contains('cur'), li.querySelector('.h-gap').textContent, [...li.querySelectorAll('.h-dx span.new')].map(x=>x.textContent)])")
             T.check("хронологія від нового: поточне, інтервали, нові діагнози позначено",
-                    items == [["27.11.2026", "2391", True, "+6 міс 13 дн", ["● Метастазування в легені"]],
-                              ["14.05.2026", "2210", False, "+8 міс 12 дн", ["● Новоутворення селезінки"]],
-                              ["02.09.2025", "2034", False, "+5 міс 22 дн", ["● Отит"]],
-                              ["11.03.2025", "1876", False, "перше", []]], items)
+                    items == [["27.11.2026", "CT-2391", True, "+6 міс 13 дн", ["● Метастазування в легені"]],
+                              ["14.05.2026", "CT-2210", False, "+8 міс 12 дн", ["● Новоутворення селезінки"]],
+                              ["02.09.2025", "CT-2034", False, "+5 міс 22 дн", ["● Отит"]],
+                              ["11.03.2025", "CT-1876", False, "перше", []]], items)
             T.check("кішка з тією ж кличкою — не той пацієнт", "2303" not in hist)
             T.check("підказка «можливо, та сама тварина» — Рексі", await pg.locator("#patientHistory .hist-maybe").count() == 1 and "Рексі" in await pg.inner_text("#patientHistory .hist-maybe"))
             await pg.screenshot(path="/tmp/patient.png", full_page=True)
             # перехід за ID
             await pg.click("#patientHistory .hist a[data-goto='2034']"); await pg.wait_for_timeout(200)
-            T.check("клік по ID відкриває те дослідження", await pg.evaluate("selectedStudyId") == "2034" and await pg.locator("#patientHistory li.cur .h-id-cur").inner_text() == "2034")
+            T.check("клік по ID відкриває те дослідження", await pg.evaluate("selectedStudyId") == "2034" and await pg.locator("#patientHistory li.cur .h-id-cur").inner_text() == "CT-2034")
             # фільтр
             await pg.click("#patientHistory .hist-filter"); await pg.wait_for_timeout(200)
             ids = await pg.evaluate("[...document.querySelectorAll('#studiesTable tbody tr')].map(tr=>tr.dataset.id)")

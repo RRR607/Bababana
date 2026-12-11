@@ -148,16 +148,19 @@ async def main():
             chip = lambda pg: pg.evaluate("[document.getElementById('ctSyncChip').className, document.getElementById('ctSyncChip').innerText, document.getElementById('ctPill').style.display]")
             c = await chip(pa)
             check("індикатор біля «Зберегти»: синхронізовано щойно, плашка внизу схована", c[0] == "ct-chip ok" and "щойно" in c[1] and "Синхронізовано" in await pa.get_attribute("#ctSyncChip", "aria-label") and c[2] == "none", c)
+            check("на «Зберегти» зелена ✓ і повний стан у підказці", await pa.evaluate("[document.querySelector('#ctSaveBtn .ct-mark').className, document.querySelector('#ctSaveBtn .ct-mark').textContent]") == ["ct-mark ok", "✓"]
+                  and "Синхронізовано" in (await pa.get_attribute("#ctSaveBtn", "title")))
             check("індикатор стоїть одразу перед «Зберегти»", await pa.evaluate("document.getElementById('ctSaveBtn').previousElementSibling.id") == "ctSyncChip")
             await ctx_a.set_offline(True); await pa.wait_for_timeout(200)
             c = await chip(pa)
-            check("індикатор: немає мережі", c[0] == "ct-chip off" and "офлайн" in c[1], c)
+            check("індикатор: немає мережі, на «Зберегти» червоний !", c[0] == "ct-chip off" and "офлайн" in c[1]
+                  and await pa.evaluate("document.querySelector('#ctSaveBtn .ct-mark').className") == "ct-mark bad", c)
             await ctx_a.set_offline(False); await pa.wait_for_timeout(300)
             await pa.evaluate("(()=>{const st=CTSync.state(); st.meta.lastPull=st.meta.lastSync=new Date(Date.now()-7*60000).toISOString(); window.dispatchEvent(new Event('offline'))})()")
             c = await chip(pa)
             check("індикатор: «7 хв»", c[1].strip().endswith("7 хв"), c)
             check("ключ і токен збережено в localStorage",
-                  await pa.evaluate(f"JSON.parse(localStorage.ctGoogleClient).client_id === '{CLIENT_ID}' && !!localStorage.ctGoogleToken"))
+                  await pa.evaluate(f"JSON.parse(localStorage[CT_KEYS.googleClient]).client_id === '{CLIENT_ID}' && !!localStorage[CT_KEYS.googleToken]"))
             st = mock_state(); files = st["files"]
             doc = [k for k, v in files.items() if v["appProperties"].get("ctjournal") == "protocol" and not v["trashed"]]
             check("Протоколи/2026/11/18/CT-0101 — Google Документ",
@@ -179,7 +182,7 @@ async def main():
             st = mock_state(); tabs = st["sheets"][ss_id]; mt = st["meta"][ss_id]
             T_ = tabs["Дослідження"]
             check("«Дослідження»: рядок тварини + діагнози під ним",
-                  T_[1][0] == "CT-0101" and T_[1][11] == "▸ 2 діагнози: Новоутворення печінки, Метастазування в легені" and len(T_[0]) == 18 and T_[0][16:] == ["Лікар", "Дата заповнення"] and "№" not in T_[0] and "Категорія" not in T_[0]
+                  T_[1][0] == "CT-0101" and T_[1][11] == "▸ 2 діагнози: Новоутворення печінки, Метастазування в легені" and len(T_[0]) == 20 and T_[0][16:] == ["Лікар", "Дата заповнення", "Тип", "Опис рентгенограми"] and T_[1][18] == "КТ" and "№" not in T_[0] and "Категорія" not in T_[0]
                   and T_[2][:11] == [""] * 11 and T_[2][11] == "• Новоутворення печінки" and T_[2][12] == "права частка" and T_[3][11] == "• Метастазування в легені", T_[:4])
             check("діагнози згорнуті в групу", mt["Дослідження"]["groups"] == [{"range": {"dimension": "ROWS", "startIndex": 2, "endIndex": 4}, "depth": 1, "collapsed": True}], mt["Дослідження"]["groups"])
             D_ = tabs["Діагнози"]
@@ -216,7 +219,7 @@ async def main():
             await pa.wait_for_timeout(500)
             check("«Відкрити в браузері» — нова вкладка з Google Документом",
                   any(u.startswith("https://docs.google.com/document/d/" + doc[0]) for u in opened), opened)
-            check("файл прибрано з IndexedDB після вивантаження", await pa.evaluate("CTSync.state().files['CT-0101'].pending !== true"))
+            check("файл прибрано з IndexedDB після вивантаження", await pa.evaluate("CTSync.state().files[studies.find(s=>s.id==='CT-0101').uid].pending !== true"))
 
             # ── ПК-Б: той самий ключ — та сама база ─────────────────────
             ctx_b, pb = await new_pc()
@@ -232,7 +235,8 @@ async def main():
             # ── злиття ──────────────────────────────────────────────────
             await fill_study(pa, "CT-0102", "Мурка", "2026-11-19", species="Кішка", breed="Сфінкс")
             c = await pa.evaluate("[document.getElementById('ctSyncChip').className, document.getElementById('ctSyncChip').innerText]")
-            check("індикатор: «не збережено», лічильник 1 на «Зберегти»", c[0] == "ct-chip warn" and "не збережено" in c[1] and (await pa.inner_text("#ctSaveBtn .ct-badge")) == "1", c)
+            check("індикатор: «не збережено», лічильник 1 на «Зберегти»", c[0] == "ct-chip warn" and "не збережено" in c[1] and (await pa.inner_text("#ctSaveBtn .ct-badge")) == "1"
+                  and await pa.evaluate("getComputedStyle(document.querySelector('#ctSaveBtn .ct-mark')).display") == "none", c)
             await fill_study(pb, "CT-0103", "Бім", "2026-11-19", breed="Метис")
             await save(pa); await save(pb); await save(pa)
             ra, rb = sorted(await rows(pa)), sorted(await rows(pb))
@@ -380,7 +384,7 @@ async def main():
             # ── PDF для Telegram: DOCX → тимчасовий Google Doc → експорт PDF → тимчасовий видалено ──
             await fill_study(pa, "CT-0950", "Пдф", "2026-11-22")
             await pa.evaluate("""async ()=>{const b=await (await fetch('/tests/fixture_protocol.docx')).blob();
-                const st=studies.find(s=>s.id==='CT-0950'); st.protocolFile=await CTSync.storeFile('CT-0950', new File([b],'p.docx')); saveStudies();}""")
+                const st=studies.find(s=>s.id==='CT-0950'); saveStudies(); st.protocolFile=await CTSync.storeFile(st.uid, new File([b],'p.docx')); saveStudies();}""")
             n_before = len(mock_state()["files"])
             pdf = await pa.evaluate("""async ()=>{const b=await CTSync.toPdf(studies.find(s=>s.id==='CT-0950')); return new TextDecoder().decode((await b.arrayBuffer()).slice(0,12));}""")
             await pa.wait_for_timeout(300)
@@ -464,7 +468,7 @@ async def main():
             pr = await ctx_r.new_page()
             await pr.goto(ORIGIN + "/"); await pr.wait_for_timeout(1500)
             check("після перезапуску браузера ключ на місці, вікна налаштування немає",
-                  await pr.locator("#ctSetup").count() == 0 and await pr.evaluate("!!localStorage.ctGoogleClient"))
+                  await pr.locator("#ctSetup").count() == 0 and await pr.evaluate("!!localStorage[CT_KEYS.googleClient]"))
             await save(pr)
             check("після перезапуску «Зберегти» працює без повторного входу", await pr.evaluate("!window.__tokenRequests"))
             await ctx_r.close()
@@ -478,13 +482,13 @@ async def main():
                   await pc.is_checked("#ctRemember") and await pc.input_value("#ctClientSecret") == "mock-secret")
             text = await save(pc, "#ctSetupGo")
             check("перший вхід (код авторизації) і синхронізація", "Збережено в Google" in text and await pc.evaluate("window.__codeRequests") == 1, text)
-            check("refresh-токен збережено", await pc.evaluate("!!localStorage.ctGoogleRefresh"))
+            check("refresh-токен збережено", await pc.evaluate("!!localStorage[CT_KEYS.googleRefresh]"))
             # ПК-Б додає дослідження; ПК-В закривають на добу (токен прострочено)
             await fill_study(pb, "CT-0200", "Нове з ПК-Б", "2026-11-21"); await save(pb)
             st_c = await ctx_c.storage_state(indexed_db=True); await ctx_c.close()
             for o in st_c["origins"]:
                 for it in o["localStorage"]:
-                    if it["name"] == "ctGoogleToken":
+                    if it["name"] == "ct.google.token":
                         it["value"] = json.dumps({"token": "expired", "exp": 0})
             ctx_c2 = await b.new_context(viewport={"width": 1366, "height": 900}, storage_state=st_c)
             await ctx_c2.route("https://accounts.google.com/**", lambda r: r.abort())
@@ -500,7 +504,7 @@ async def main():
             check("«Зберегти» після перезапуску — без вікна входу", "Збережено в Google" in text and not await pc2.evaluate("window.__tokenRequests || window.__codeRequests"), text)
             await pc2.click("#appMenuBtn"); await pc2.click("#ctGoogleBtn"); await pc2.click("[data-a=logout]"); await pc2.wait_for_timeout(500)
             check("«Вийти з Google» видаляє постійний вхід і відкликає його",
-                  not await pc2.evaluate("!!localStorage.ctGoogleRefresh") and "REVOKED" in mock_state()["calls"])
+                  not await pc2.evaluate("!!localStorage[CT_KEYS.googleRefresh]") and "REVOKED" in mock_state()["calls"])
             await ctx_c2.close()
 
             # ── знімок черги змін: новий комп'ютер не читає чергу від початку ──

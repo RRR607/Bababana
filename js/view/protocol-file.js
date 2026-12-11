@@ -2,6 +2,7 @@
    Зберігання й конвертація файлу — через CTServices.files (js/services/index.js). */
 'use strict';
 
+function onServer() { return CTServices.backend() === 'server'; }
 function isPdf(f) { return /\.pdf$/i.test(f.name || '') || f.type === 'application/pdf'; }
 function updateProtocolFileUI() {
   var st = currentStudy();
@@ -15,12 +16,18 @@ function updateProtocolFileUI() {
   if (blockEl) {
     var hasF = !!(st && st.protocolFile);
     blockEl.classList.toggle('empty', !hasF);
-    blockEl.classList.toggle('ok', hasF && !!st.protocolFile.docUrl && !st.protocolFile.pendingUpload);
+    blockEl.classList.toggle('ok', hasF && (onServer() ? CTServices.files.state(st.protocolFile) === 'ready' : !!st.protocolFile.docUrl && !st.protocolFile.pendingUpload));
   }
   if (st && st.protocolFile) {
     var f = st.protocolFile;
     var attachedDate = f.attachedAt ? new Date(f.attachedAt).toLocaleString('uk-UA') : '-';
-    var status = f.docUrl && !f.pendingUpload
+    var fs = onServer() ? CTServices.files.state(f) : '';
+    var status = onServer()
+      ? (fs === 'ready' ? html`<div class="protocol-file-status ok">✓ На сервері — «Відкрити в браузері» покаже PDF.</div>`
+        : fs === 'pending' ? html`<div class="protocol-file-status wait">● Вивантажується на сервер…</div>`
+        : fs === 'error' ? html`<div class="protocol-file-status wait">⚠ Не вивантажено: ${f.uploadError}. Прикріпіть файл ще раз.</div>`
+        : html`<div class="protocol-file-status wait">● Протокол ще на Google Диску — його перенесення на сервер буде окремим кроком.</div>`)
+      : f.docUrl && !f.pendingUpload
       ? html`<div class="protocol-file-status ok">✓ На Google Диску — «Відкрити в браузері»${isPdf(f) ? '' : ', там його можна редагувати'}.</div>`
       : html`<div class="protocol-file-status wait">● Ще не на Google Диску — натисніть «💾 Зберегти» угорі.</div>`;
     setHtml(infoEl, html`<div class="protocol-file-attached"><div><strong>${isPdf(f) ? '📕 ' : '📄 '}${f.name}</strong></div><div class="protocol-file-meta">${f.size ? 'Розмір: ' + formatFileSize(f.size) + ' · ' : ''}Прикріплено: ${attachedDate}</div>${status}</div>`);
@@ -72,7 +79,7 @@ async function attachProtocolFile(file) {
     if (!saveStudies()) { st.protocolFile = prev; return; }
     renderDetail();
     renderStudiesTable();
-    notify('Файл «' + file.name + '» прикріплено до ' + st.id + '. На Google Диск він потрапить після «Зберегти».');
+    notify('Файл «' + file.name + '» прикріплено до ' + st.id + (onServer() ? '.' : '. На Google Диск він потрапить після «Зберегти».'));
   } catch (e) { uiAlert('Не вдалося прикріпити файл: ' + e.message); return; }
   if ((ext === 'docx' || ext === 'pdf') && geminiReady() && geminiCfg().auto) analyzeFileForStudy(file, st.id);
 }
@@ -80,6 +87,10 @@ async function openProtocolFile() {
   var st = currentStudy();
   if (!st || !st.protocolFile) return;
   var f = st.protocolFile;
+  if (onServer()) {
+    try { CTServices.files.open(st); } catch (e) { uiAlert(e.message); }
+    return;
+  }
   if (!f.docUrl || f.pendingUpload) {
     uiAlert('Файл ще не завантажено в Google. Натисніть «💾 Зберегти» угорі — після цього «Відкрити в браузері» відкриє його.');
     return;
@@ -97,7 +108,7 @@ async function downloadProtocolFile(asPdf) {
     var base = String(st.protocolFile.name || st.id).replace(/\.(docx?|pdf|rtf|odt)$/i, '');
     if (asPdf === true && !isPdf(st.protocolFile)) {
       notify('Готую PDF…');
-      blob = await CTServices.files.toPdf(st);          // DOCX → PDF через Google Диск
+      blob = await CTServices.files.toPdf(st);          // DOCX → PDF (Google Диск або сервер)
       name = base + '.pdf';
     } else {
       var got = await CTServices.files.download(st);
@@ -121,7 +132,8 @@ async function downloadProtocolFile(asPdf) {
 async function removeProtocolFile() {
   var st = currentStudy();
   if (!st || !st.protocolFile) return;
-  if (!(await uiConfirm('Видалити прикріплений файл «' + st.protocolFile.name + '»? Після «Зберегти» його буде перенесено в кошик Google Диска.', 'Видалити', true))) return;
+  var where = onServer() ? 'На сервері він лишиться в папці дослідження (у «_попередні»).' : 'Після «Зберегти» його буде перенесено в кошик Google Диска.';
+  if (!(await uiConfirm('Видалити прикріплений файл «' + st.protocolFile.name + '»? ' + where, 'Видалити', true))) return;
   st.protocolFile = null;
   saveStudies();
   renderDetail();

@@ -144,12 +144,13 @@ function schedRenderFoot() {
   if (!pi) return;
   var dirty = CTServices.pins.dirty();
   var m = schedView.pinsMsg;
+  var srv = window.CT_BACKEND === 'server', to = srv ? 'на сервер' : 'в Google';
   setHtml(pi, m === 'local' ? html`💻 Закріплені — лише в цьому браузері (Google не налаштовано)` :
     m === 'sync' ? html`☁️ Синхронізація…` :
-    m === 'login' ? html`${dirty ? '☁️ Зміни ще не записані в Google · ' : '☁️ '}<a href="#" id="schedLogin">увійти в Google</a>` :
-    m === 'err' ? html`⚠️ Не вдалося записати в Google · <a href="#" id="schedLogin">повторити</a>` :
+    m === 'login' ? html`${dirty ? '☁️ Зміни ще не записані ' + to + ' · ' : '☁️ '}<a href="#" id="schedLogin">${srv ? 'увійти' : 'увійти в Google'}</a>` :
+    m === 'err' ? html`⚠️ Не вдалося записати ${to} · <a href="#" id="schedLogin">повторити</a>` :
     m === 'nosheet' ? html`☁️ Таблиця з'явиться після першого «Зберегти»` :
-    dirty ? html`☁️ Записується…` : html`☁️ Закріплені збережено в Google Таблиці`);
+    dirty ? html`☁️ Записується…` : html`☁️ Закріплені збережено ${srv ? 'на сервері' : 'в Google Таблиці'}`);
   var a = document.getElementById('schedLogin');
   if (a) a.addEventListener('click', function(e) { e.preventDefault(); schedPinsSync(true); });
   schedRenderUpd();

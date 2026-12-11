@@ -18,6 +18,7 @@ async fn start() -> Srv {
     let st = app::AppState::new(app::Config { data: dir.path().to_path_buf(), insecure_cookie: true, ..Default::default() }).await.unwrap();
     auth::create_user_db(&st.db, "admin", "Адмін Тестовий", "admin", "admin-pass-1").await.unwrap();
     auth::create_user_db(&st.db, "doc", "Лікар Тестовий", "doctor", "doctor-pass-1").await.unwrap();
+    set_delete_password(&st).await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let router = app::router(st.clone());
@@ -25,7 +26,13 @@ async fn start() -> Srv {
     Srv { base: format!("http://{addr}"), st, _dir: dir }
 }
 
+/// Пароль на видалення в тестах — «delete-pass-1».
+async fn set_delete_password(st: &app::AppState) {
+    ct_server::admin::put_setting(st, "delete_password", &json!({"hash": auth::hash_password("delete-pass-1")}), None).await.unwrap();
+}
+
 fn client() -> Client {
+    ct_server::telegram::tls_init();
     Client::builder().cookie_store(true).build().unwrap()
 }
 
@@ -48,6 +55,11 @@ impl Srv {
         let (s, _) = self.post(&c, "/api/login", json!({"login": login, "password": pw})).await;
         assert_eq!(s, StatusCode::OK, "вхід {login}");
         c
+    }
+    /// Перевірити пароль на видалення для цих досліджень (як робить браузер перед видаленням).
+    async fn allow_delete(&self, c: &Client, keys: &[&str]) {
+        let (st, v) = self.post(c, "/api/delete-password/check", json!({"password": "delete-pass-1", "keys": keys})).await;
+        assert_eq!(st, StatusCode::OK, "{v}");
     }
     async fn put(&self, c: &Client, kind: &str, key: &str, base_rev: i64, patch: Value) -> (StatusCode, Value) {
         self.post(c, "/api/changes", json!({"ops": [{"kind": kind, "key": key, "base_rev": base_rev, "patch": patch}]})).await
@@ -262,6 +274,7 @@ async fn sync_merge_delete_restore() {
     assert!(ch["items"][0]["data"].get("owner").is_none());
 
     // кошик і відновлення
+    s.allow_delete(&pc1, &["CT-0001"]).await;
     let (_, r) = s.post(&pc1, "/api/changes", json!({"ops": [{"kind": "study", "key": "CT-0001", "delete": true}]})).await;
     let rev_del = r["rev"].as_i64().unwrap();
     let (_, ch) = s.get(&pc2, &format!("/api/changes?since={}", rev_del - 1)).await;
@@ -273,6 +286,7 @@ async fn sync_merge_delete_restore() {
 
     // помилки
     assert_eq!(s.put(&pc1, "secret", "x", 0, json!({"a": 1})).await.0, StatusCode::BAD_REQUEST);
+    s.allow_delete(&pc1, &["CT-9"]).await;
     let (st, _) = s.post(&pc1, "/api/changes", json!({"ops": [{"kind": "study", "key": "CT-9", "delete": true}]})).await;
     assert_eq!(st, StatusCode::BAD_REQUEST, "видалити неіснуючий");
     let (st, _) = s.post(&pc1, "/api/changes", json!({"ops": [{"kind": "study", "key": "CT-1", "patch": {}, "delete": true}]})).await;
@@ -284,6 +298,7 @@ async fn sync_is_atomic_and_paged() {
     let s = start().await;
     let c = s.login("doc", "doctor-pass-1").await;
     // пачка з помилкою в кінці — не записується нічого
+    s.allow_delete(&c, &["B"]).await;
     let (st, _) = s
         .post(&c, "/api/changes", json!({"ops": [
             {"kind": "study", "key": "A", "patch": {"x": 1}},
@@ -379,6 +394,11 @@ async fn files_upload_download_range() {
     assert!(r.headers()[header::CONTENT_DISPOSITION].to_str().unwrap().contains("filename*=UTF-8''%D0%9F"));
     assert!(r.headers()[header::CACHE_CONTROL].to_str().unwrap().contains("immutable"));
     assert_eq!(r.bytes().await.unwrap().to_vec(), body);
+    for q in ["?download=1", "?download=true"] {
+        let r = c.get(s.url(&format!("/api/files/{sha}{q}"))).send().await.unwrap();
+        assert_eq!(r.status(), StatusCode::OK, "{q}");
+        assert!(r.headers()[header::CONTENT_DISPOSITION].to_str().unwrap().starts_with("attachment"), "{q}");
+    }
     let r = c.get(s.url(&format!("/api/files/{sha}"))).header(header::RANGE, "bytes=1000-1999").send().await.unwrap();
     assert_eq!(r.status(), StatusCode::PARTIAL_CONTENT, "докачування");
     assert_eq!(r.bytes().await.unwrap().to_vec(), body[1000..2000].to_vec());
@@ -440,6 +460,7 @@ async fn start_pdf(soffice: &str) -> Srv {
     let cfg = app::Config { data: dir.path().to_path_buf(), insecure_cookie: true, soffice: Some(soffice.into()), ..Default::default() };
     let st = app::AppState::new(cfg).await.unwrap();
     auth::create_user_db(&st.db, "doc", "Лікар Тестовий", "doctor", "doctor-pass-1").await.unwrap();
+    set_delete_password(&st).await;
     ct_server::pdf::spawn_worker(st.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -580,4 +601,307 @@ async fn real_libreoffice_if_installed() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     panic!("LibreOffice не встиг");
+}
+
+/// Чекає, поки умова на диску справдиться (папки оновлюються у фоні після збереження).
+async fn wait_disk(what: &str, f: impl Fn() -> bool) {
+    for _ in 0..200 {
+        if f() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("не дочекались: {what}");
+}
+
+fn tree(root: &std::path::Path) -> Vec<String> {
+    fn walk(base: &std::path::Path, p: &std::path::Path, out: &mut Vec<String>) {
+        if let Ok(rd) = std::fs::read_dir(p) {
+            for e in rd.flatten() {
+                let path = e.path();
+                if path.is_dir() {
+                    walk(base, &path, out);
+                } else {
+                    out.push(path.strip_prefix(base).unwrap().display().to_string());
+                }
+            }
+        }
+    }
+    let mut out = vec![];
+    for r in ["Дослідження", "_кошик"] {
+        walk(root, &root.join(r), &mut out);
+    }
+    out.sort();
+    out
+}
+
+#[tokio::test]
+async fn study_folders_follow_records() {
+    use std::os::unix::fs::MetadataExt;
+    let tools = tempfile::tempdir().unwrap();
+    let s = start_pdf(&fake_soffice(tools.path())).await;
+    let c = s.login("doc", "doctor-pass-1").await;
+    let data = s.st.cfg.data.clone();
+    let upload = |b: Vec<u8>| {
+        let c = c.clone();
+        let url = s.url(&format!("/api/files/{}?name=p.docx", util::sha256_hex(&b)));
+        async move { c.put(url).header("x-ct", "1").body(b).send().await.unwrap() }
+    };
+    let v1 = fake_docx(2000);
+    let sha1 = util::sha256_hex(&v1);
+    upload(v1).await;
+
+    // нове КТ з протоколом
+    let st = json!({"id": "0123", "patientName": "Барсік", "date": "2026-03-05", "modality": "", "protocolFile": {"name": "p.docx", "sha256": sha1}});
+    let (code, _) = s.put(&c, "study", "u-1", 0, st).await;
+    assert_eq!(code, StatusCode::OK);
+    let dir = data.join("Дослідження/КТ/2026/CT-0123 Барсік");
+    wait_disk("DOCX і PDF у папці", || dir.join("CT-0123 Барсік.docx").exists() && dir.join("CT-0123 Барсік.pdf").exists()).await;
+    // жорстке посилання на сховище: та сама інформація на диску, місце не дублюється
+    let store: String = sqlx::query_scalar("SELECT path FROM files WHERE sha256 = ?").bind(&sha1).fetch_one(&s.st.db.read).await.unwrap();
+    assert_eq!(std::fs::metadata(dir.join("CT-0123 Барсік.docx")).unwrap().ino(), std::fs::metadata(data.join(&store)).unwrap().ino());
+
+    // змінили кличку і рік → папку перейменовано й перенесено, старі порожні теки прибрано
+    s.put(&c, "study", "u-1", 0, json!({"patientName": "Барсік Другий", "date": "2025-12-31"})).await;
+    let dir2 = data.join("Дослідження/КТ/2025/CT-0123 Барсік Другий");
+    wait_disk("перейменування", || dir2.join("CT-0123 Барсік Другий.docx").exists()).await;
+    assert!(dir2.join("CT-0123 Барсік Другий.pdf").exists());
+    assert!(!data.join("Дослідження/КТ/2026").exists(), "порожня тека року прибрана");
+
+    // нова версія протоколу → стара в _попередні/
+    let v2 = fake_docx(3000);
+    let sha2 = util::sha256_hex(&v2);
+    upload(v2).await;
+    s.put(&c, "study", "u-1", 0, json!({"protocolFile": {"name": "p2.docx", "sha256": sha2}})).await;
+    wait_disk("нова версія з PDF", || {
+        let t = tree(&data);
+        t.iter().filter(|p| p.contains("/_попередні/")).count() == 2 && dir2.join("CT-0123 Барсік Другий.pdf").exists()
+    })
+    .await;
+    let cur = std::fs::read(dir2.join("CT-0123 Барсік Другий.docx")).unwrap();
+    assert_eq!(util::sha256_hex(&cur), sha2, "поточна — нова версія");
+
+    // рентген: ID вже з приставкою — не дублюється; погані символи в кличці
+    s.put(&c, "study", "u-2", 0, json!({"id": "RG-0045", "patientName": "Рекс/../../x", "date": "2026-01-02", "modality": "xray"})).await;
+    wait_disk("папка рентгену", || data.join("Дослідження/Рентген/2026/RG-0045 Рекс_.._.._x").is_dir()).await;
+    // однаковий ID у двох рентгенів — сервер дає другому «-дубль», і папка в нього своя
+    s.put(&c, "study", "u-3", 0, json!({"id": "RG-0045", "patientName": "Рекс/../../x", "date": "2026-02-02", "modality": "xray"})).await;
+    wait_disk("друга папка", || data.join("Дослідження/Рентген/2026/RG-0045-дубль Рекс_.._.._x").is_dir()).await;
+    // без дати
+    s.put(&c, "study", "u-4", 0, json!({"id": "7", "patientName": "Бакс", "modality": "dysplasia"})).await;
+    wait_disk("дисплазія без дати", || data.join("Дослідження/Дисплазія/Без дати/DYS-7 Бакс").is_dir()).await;
+
+    // кошик і повернення
+    s.allow_delete(&c, &["u-1"]).await;
+    s.post(&c, "/api/changes", json!({"ops": [{"kind": "study", "key": "u-1", "delete": true}]})).await;
+    let trash = data.join("_кошик/КТ/2025/CT-0123 Барсік Другий");
+    wait_disk("у кошику", || trash.join("CT-0123 Барсік Другий.docx").exists()).await;
+    assert!(!dir2.exists());
+    s.post(&c, "/api/changes", json!({"ops": [{"kind": "study", "key": "u-1", "restore": true}]})).await;
+    wait_disk("повернуто", || dir2.join("CT-0123 Барсік Другий.docx").exists()).await;
+    assert!(dir2.join("_попередні").is_dir(), "попередні версії повернулись разом з папкою");
+    assert!(!data.join("_кошик/КТ").exists());
+
+    // повна перевірка нічого не змінює; зникла вручну папка відновлюється
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let before = tree(&data);
+    assert_eq!(ct_server::folders::sync_all(&s.st).await.unwrap(), 4);
+    assert_eq!(tree(&data), before);
+    std::fs::remove_dir_all(&dir2).unwrap();
+    ct_server::folders::sync_all(&s.st).await.unwrap();
+    assert!(dir2.join("CT-0123 Барсік Другий.docx").exists() && dir2.join("CT-0123 Барсік Другий.pdf").exists());
+
+    // протокол прибрали — файли не зникають, а йдуть у _попередні/
+    s.put(&c, "study", "u-1", 0, json!({"protocolFile": null})).await;
+    wait_disk("без протоколу", || !dir2.join("CT-0123 Барсік Другий.docx").exists()).await;
+    assert!(std::fs::read_dir(dir2.join("_попередні")).unwrap().count() >= 2);
+}
+
+#[test]
+fn folder_names_are_safe() {
+    use ct_server::folders::{clean, wanted_dir};
+    assert_eq!(clean("  a:b*c?\"d<e>f|g\\h/i  ", 80), "a_b_c__d_e_f_g_h_i");
+    assert_eq!(clean("...", 80), "");
+    assert_eq!(clean("a\nb   c", 80), "a_b c");
+    assert_eq!(wanted_dir(&json!({"id": "CT-5", "patientName": "Мурка"}), "u-x", false), "Дослідження/КТ/Без дати/CT-5 Мурка");
+    assert_eq!(wanted_dir(&json!({"id": "ct-5", "date": "2024-05-01"}), "u-x", true), "_кошик/КТ/2024/ct-5");
+    assert_eq!(wanted_dir(&json!({"patientName": ""}), "u-abcdef123456789", false), "Дослідження/КТ/Без дати/u-abcdef1234");
+}
+
+#[tokio::test]
+async fn study_ids_unique_per_type() {
+    let s = start().await;
+    let c = s.login("doc", "doctor-pass-1").await;
+    let study = |id: &str, m: &str| json!({"id": id, "modality": m, "patientName": "Барсік", "date": "2026-03-05"});
+    let id_of = |key: &'static str| {
+        let s = &s;
+        async move { sqlx::query_scalar::<_, String>("SELECT study_id FROM records WHERE key = ?").bind(key).fetch_one(&s.st.db.read).await.unwrap() }
+    };
+
+    s.put(&c, "study", "u-b", 0, study("CT-1", "")).await;
+    // старший ключ (u-a < u-b) з тим самим ID (інший регістр і пробіл) — ID лишається за ним, той, що в базі, стає дублем
+    let (code, r) = s.put(&c, "study", "u-a", 0, study(" ct-1", "ct")).await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(r["renamed"][0]["key"], "u-b", "{r}");
+    assert_eq!(id_of("u-b").await, "ct-1-дубль");
+    // молодший ключ — дублем стає він сам, наступний вільний номер
+    let (_, r) = s.put(&c, "study", "u-c", 0, study("CT-1", "")).await;
+    assert_eq!(r["renamed"][0]["key"], "u-c");
+    assert_eq!(r["renamed"][0]["was"], "CT-1");
+    assert_eq!(id_of("u-c").await, "ct-1-дубль2");
+    let data: String = sqlx::query_scalar("SELECT data FROM records WHERE key = 'u-c'").fetch_one(&s.st.db.read).await.unwrap();
+    let d: Value = serde_json::from_str(&data).unwrap();
+    assert_eq!(d["idClash"]["was"], "CT-1", "позначка для червоної смуги на сайті");
+    // інший тип — той самий номер дозволено
+    let (_, r) = s.put(&c, "study", "u-x", 0, study("CT-1", "xray")).await;
+    assert!(r.get("renamed").is_none(), "{r}");
+    // перейменування іншого запису — звичайна зміна від сервера, браузери її отримають
+    let (_, ch) = s.get(&c, "/api/changes?since=0").await;
+    assert!(ch["items"].as_array().unwrap().iter().any(|i| i["key"] == "u-b" && i["data"]["id"] == "ct-1-дубль"));
+    let sys: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM changes WHERE key = 'u-b' AND user_id IS NULL").fetch_one(&s.st.db.read).await.unwrap();
+    assert_eq!(sys, 1);
+
+    // кошик не рахується; відновлення в зайнятий ID — за тим самим правилом
+    s.allow_delete(&c, &["u-a"]).await;
+    s.post(&c, "/api/changes", json!({"ops": [{"kind": "study", "key": "u-a", "delete": true}]})).await;
+    let (_, r) = s.put(&c, "study", "u-d", 0, study("CT-1", "")).await;
+    assert!(r.get("renamed").is_none(), "ID у кошику вільний: {r}");
+    let (_, r) = s.post(&c, "/api/changes", json!({"ops": [{"kind": "study", "key": "u-a", "restore": true}]})).await;
+    assert_eq!(r["renamed"][0]["key"], "u-d", "старший відновлений запис повертає собі ID: {r}");
+    // зміна, що нічого не міняє, не створює дублів і нової зміни
+    let (_, r) = s.put(&c, "study", "u-a", 0, json!({"patientName": "Барсік"})).await;
+    assert!(r.get("renamed").is_none());
+
+    // база не дозволить двох однакових ID навіть в обхід сервера
+    let dup = sqlx::query("INSERT INTO records(kind, key, data, rev, updated_at, deleted) VALUES ('study', 'u-zz', '{\"id\":\"CT-1\"}', 1, 'x', 0)").execute(&s.st.db.write).await;
+    assert!(dup.is_err(), "унікальний індекс");
+    // пошук за датою й типом іде по індексу
+    let plan: Vec<(i64, i64, i64, String)> =
+        sqlx::query_as("EXPLAIN QUERY PLAN SELECT key FROM records WHERE kind = 'study' AND modality = 'ct' AND study_date >= '2026-01-01'").fetch_all(&s.st.db.read).await.unwrap();
+    assert!(plan.iter().any(|p| p.3.contains("USING INDEX records_study_modality_date")), "{plan:?}");
+    let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as("EXPLAIN QUERY PLAN SELECT key FROM records WHERE kind = 'study' AND owner = 'x'").fetch_all(&s.st.db.read).await.unwrap();
+    assert!(plan.iter().any(|p| p.3.contains("records_study_owner")), "{plan:?}");
+}
+
+#[tokio::test]
+async fn existing_duplicates_resolved_on_start() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let st = app::AppState::new(app::Config { data: dir.path().to_path_buf(), ..Default::default() }).await.unwrap();
+        // база зі старої версії: індексу ще не було, дублі є
+        sqlx::query("DROP INDEX records_study_id_uniq").execute(&st.db.write).await.unwrap();
+        for (k, id, m) in [("u-2", "0123", ""), ("id:0123", "0123", ""), ("u-1", "0123 ", "ct"), ("u-3", "0123", "xray"), ("u-4", "0123", "")] {
+            sqlx::query("INSERT INTO records(kind, key, data, rev, updated_at, deleted) VALUES ('study', ?, ?, 1, 'x', ?)")
+                .bind(k)
+                .bind(json!({"id": id, "modality": m}).to_string())
+                .bind(k == "u-4")
+                .execute(&st.db.write)
+                .await
+                .unwrap();
+        }
+    }
+    let st = app::AppState::new(app::Config { data: dir.path().to_path_buf(), ..Default::default() }).await.unwrap();
+    let ids: Vec<(String, String)> = sqlx::query_as("SELECT key, study_id FROM records ORDER BY key").fetch_all(&st.db.read).await.unwrap();
+    assert_eq!(
+        ids,
+        vec![
+            ("id:0123".into(), "0123".into()), // найстаріший лишає ID
+            ("u-1".into(), "0123-дубль".into()),
+            ("u-2".into(), "0123-дубль2".into()),
+            ("u-3".into(), "0123".into()),     // рентген — інший тип
+            ("u-4".into(), "0123".into()),     // у кошику — не рахується
+        ]
+    );
+    let idx: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_master WHERE name = 'records_study_id_uniq'").fetch_one(&st.db.read).await.unwrap();
+    assert_eq!(idx, 1);
+    let log: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM changes WHERE user_id IS NULL").fetch_one(&st.db.read).await.unwrap();
+    assert_eq!(log, 2, "перейменування — в журналі змін (дійдуть до браузерів)");
+}
+
+/// Браузер, що читає зміни під час чужих записів, отримує всі: номер у відповіді не «перестрибує» запис,
+/// збережений між вибіркою і відповіддю (інакше він губився для цього браузера назавжди).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn changes_not_lost_under_concurrent_writes() {
+    let s = std::sync::Arc::new(start().await);
+    let w = s.login("doc", "doctor-pass-1").await;
+    let r = s.login("doc", "doctor-pass-1").await;
+    let writers: Vec<_> = (0..4)
+        .map(|t| {
+            let (s, w) = (s.clone(), w.clone());
+            tokio::spawn(async move {
+                for i in 0..60 {
+                    let (st, _) = s.put(&w, "study", &format!("R-{t}-{i}"), 0, json!({"n": i})).await;
+                    assert_eq!(st, StatusCode::OK);
+                }
+            })
+        })
+        .collect();
+    let (mut rev, mut seen) = (0i64, std::collections::HashSet::new());
+    let read = async |rev: &mut i64, seen: &mut std::collections::HashSet<String>| {
+        let (_, ch) = s.get(&r, &format!("/api/changes?since={rev}")).await;
+        for it in ch["items"].as_array().unwrap() {
+            seen.insert(it["key"].as_str().unwrap().to_string());
+        }
+        *rev = ch["rev"].as_i64().unwrap();
+    };
+    while !writers.iter().all(|h| h.is_finished()) {
+        read(&mut rev, &mut seen).await;
+    }
+    for h in writers {
+        h.await.unwrap();
+    }
+    read(&mut rev, &mut seen).await;
+    assert_eq!(seen.len(), 240, "браузер пропустив {} змін", 240 - seen.len());
+}
+
+/// Пароль на видалення зберігає й перевіряє сервер: без нього дослідження не видалити навіть прямим запитом.
+#[tokio::test]
+async fn delete_needs_server_side_password() {
+    let s = start().await;
+    let doc = s.login("doc", "doctor-pass-1").await;
+    let adm = s.login("admin", "admin-pass-1").await;
+    s.put(&doc, "study", "d-1", 0, json!({"id": "CT-77", "patientName": "Тест"})).await;
+
+    // прямий запит на видалення без пароля — не прийнято, запис лишився
+    let (st, r) = s.post(&doc, "/api/changes", json!({"ops": [{"kind": "study", "key": "d-1", "delete": true}]})).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(r["results"][0]["denied"].is_string(), "{r}");
+    let del: bool = sqlx::query_scalar("SELECT deleted FROM records WHERE key = 'd-1'").fetch_one(&s.st.db.read).await.unwrap();
+    assert!(!del, "без пароля не видалено");
+
+    // невірний пароль; дозвіл лише на свої ключі й лише один раз
+    let (st, _) = s.post(&doc, "/api/delete-password/check", json!({"password": "wrong", "keys": ["d-1"]})).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    s.allow_delete(&doc, &["d-1"]).await;
+    let (_, r) = s.post(&doc, "/api/changes", json!({"ops": [{"kind": "study", "key": "d-1", "delete": true}]})).await;
+    assert!(r["results"][0].get("denied").is_none(), "з паролем видалено: {r}");
+    s.post(&doc, "/api/changes", json!({"ops": [{"kind": "study", "key": "d-1", "restore": true}]})).await;
+    let (_, r) = s.post(&doc, "/api/changes", json!({"ops": [{"kind": "study", "key": "d-1", "delete": true}]})).await;
+    assert!(r["results"][0]["denied"].is_string(), "дозвіл одноразовий: {r}");
+
+    // старий «спільний пароль» браузерів більше не приймається
+    let (_, r) = s.put(&doc, "shared", "password", 0, json!({"h": "x", "s": "y", "at": "2099-01-01T00:00:00.000Z"})).await;
+    assert!(r["results"][0]["denied"].is_string(), "{r}");
+
+    // змінює лише адміністратор; ключ назовні не віддається
+    assert_eq!(s.post(&doc, "/api/admin/delete-password", json!({})).await.0, StatusCode::METHOD_NOT_ALLOWED);
+    let r = doc.put(s.url("/api/admin/delete-password")).header("x-ct", "1").json(&json!({"password": "new-delete-77"})).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::FORBIDDEN);
+    let r = adm.put(s.url("/api/admin/delete-password")).header("x-ct", "1").json(&json!({"password": "short"})).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST, "слабкий пароль");
+    let r = adm.put(s.url("/api/admin/delete-password")).header("x-ct", "1").json(&json!({"password": "new-delete-77"})).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let (_, v) = s.get(&adm, "/api/admin/delete-password").await;
+    assert_eq!(v, json!({"set": true}));
+    let (st, _) = s.post(&doc, "/api/delete-password/check", json!({"password": "delete-pass-1", "keys": []})).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "старий пароль більше не діє");
+    let (st, _) = s.post(&doc, "/api/delete-password/check", json!({"password": "new-delete-77", "keys": []})).await;
+    assert_eq!(st, StatusCode::OK);
+
+    // підбір: після 10 невдалих спроб — пауза навіть для правильного
+    for _ in 0..10 {
+        s.post(&doc, "/api/delete-password/check", json!({"password": "nope", "keys": []})).await;
+    }
+    let (st, _) = s.post(&doc, "/api/delete-password/check", json!({"password": "new-delete-77", "keys": []})).await;
+    assert_eq!(st, StatusCode::TOO_MANY_REQUESTS);
 }

@@ -222,7 +222,7 @@ async def main():
             await pg.wait_for_timeout(600)
             T.check("авто вимкнено — Gemini не викликається", len(CALLS) == c0)
             # ── автоперемикання моделей ──
-            await pg.evaluate("GEMINI_RETRY_DELAYS = [50]; localStorage.removeItem('ctGeminiModels')")
+            await pg.evaluate("GEMINI_RETRY_DELAYS = [50]; localStorage.removeItem(CT_KEYS.geminiModels)")
             run = "geminiDiagnoses('Печінка збільшена').then(x=>[x.length, geminiLastModel], e=>['ERR', e.message])"
             urls = lambda c0: [c["url"].split("/models/")[1].split(":")[0] for c in CALLS[c0:]]
             c0 = len(CALLS); BEHAVE.clear(); BEHAVE["gemini-3.8-flash"] = [503, 503]
@@ -263,7 +263,7 @@ async def main():
             T.check("вручну вибрана модель — першою", urls(c0)[0] == "gemini-3.6-flash")
             await pg.evaluate("setGeminiCfg(Object.assign(geminiCfg(), {model: 'auto'}))")
             # ── облік використання й ліміти ──
-            await pg.evaluate("localStorage.removeItem('ctGeminiUsage'); delete CTSync.state().meta.gm; (()=>{const s=geminiState(); s.cool={}; s.lastOk=''; saveGeminiState(s)})()")
+            await pg.evaluate("localStorage.removeItem(CT_KEYS.geminiUsage); delete CTSync.state().meta.gm; (()=>{const s=geminiState(); s.cool={}; s.lastOk=''; saveGeminiState(s)})()")
             BEHAVE.clear()
             for _ in range(3): await pg.evaluate(run)
             T.check("кнопка показує кількість запитів сьогодні", "3 сьогодні" in await pg.inner_text("#geminiBtn"), await pg.inner_text("#geminiBtn"))

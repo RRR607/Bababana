@@ -30,7 +30,8 @@ var CT_KEYS = {
   schedule: 'ct.schedule',              // адреса графіка
   scheduleCols: 'ct.schedule.cols',
   schedulePass: 'ct.schedule.pass',
-  scheduleRules: 'ct.schedule.rules'
+  scheduleRules: 'ct.schedule.rules',
+  colors: 'ct.colors'                   // кольори груп і полів (js/colors.js)
 };
 var CT_LEGACY_KEYS = {
   password: 'vetCTJournalPassword', dicts: 'vetCTJournalCustomOptions', dictSync: 'ctDictSync',

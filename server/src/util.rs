@@ -61,6 +61,14 @@ pub fn escape_html(s: &str) -> String {
     o
 }
 
+/// Записати на диск саму теку (після створення чи перейменування файлу в ній), щоб файл не «зник» після
+/// раптового вимкнення живлення. Помилки ігноруються — це додатковий захист.
+pub fn fsync_dir(dir: &std::path::Path) {
+    if let Ok(d) = std::fs::File::open(dir) {
+        let _ = d.sync_all();
+    }
+}
+
 pub fn is_sha256_hex(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }

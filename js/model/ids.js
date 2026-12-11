@@ -67,25 +67,37 @@
     return res;
   };
 
-  /* Однакові ID у різних досліджень (різні uid) — так буває, коли на двох комп'ютерах до «Зберегти» внесли різні
-     дослідження з тим самим номером. Нічого не перезаписуємо: ID лишає запис із найменшим uid (старі записи
-     'id:…' завжди раніше нових 'u-…'), інші отримують «<ID>-дубль» («-дубль2»…) і позначку idClash для лікаря.
-     Правило однакове на всіх комп'ютерах — тож після обміну змінами всі приходять до того самого результату.
+  /* Однакові ID у різних досліджень (різні uid) — так буває, коли на двох комп'ютерах без зв'язку внесли різні
+     дослідження з тим самим номером. Правило однакове з сервером (server/src/ids.rs):
+       • порівнюються лише НЕвидалені дослідження одного типу (КТ 0123 і рентген 0123 — різні; кошик не рахується);
+       • без різниці великих/малих латинських літер і пробілів по краях («ct-1 » = «CT-1»);
+       • ID лишає запис із найменшим uid (старі записи 'id:…' завжди раніше нових 'u-…'), інші отримують
+         «<ID>-дубль» («-дубль2»…) і позначку idClash для лікаря.
+     Тож після обміну змінами всі комп'ютери й сервер приходять до того самого результату.
      Змінює записи; повертає перейменовані [{ study, was }]. */
+  function idNorm(id) { return String(id == null ? '' : id).replace(/^ +| +$/g, '').replace(/[a-z]/g, function (c) { return c.toUpperCase(); }); }
+  function modOf(s) { return s.modality && s.modality !== 'ct' ? s.modality : 'ct'; }
+  M.idNorm = idNorm;
   M.resolveIdClashes = function (list) {
-    var byId = {}, taken = {}, out = [];
-    list.forEach(function (s) { if (!s || s.id == null) return; taken[s.id] = 1; (byId[s.id] || (byId[s.id] = [])).push(s); });
-    Object.keys(byId).forEach(function (id) {
-      var g = byId[id];
+    var groups = {}, taken = {}, out = [];
+    list.forEach(function (s) {
+      if (!s || s.id == null || s.deletedAt || !idNorm(s.id)) return;
+      var k = modOf(s) + '|' + idNorm(s.id);
+      taken[k] = 1;
+      (groups[k] || (groups[k] = [])).push(s);
+    });
+    Object.keys(groups).forEach(function (k) {
+      var g = groups[k];
       if (g.length < 2) return;
       g.sort(function (a, b) { return String(a.uid) < String(b.uid) ? -1 : String(a.uid) > String(b.uid) ? 1 : 0; });
-      g.slice(1).forEach(function (s, i) {
-        var n = i + 1, cand;
-        do { cand = id + '-дубль' + (n > 1 ? n : ''); n++; } while (taken[cand]);
-        taken[cand] = 1;
-        s.idClash = { was: id, at: new Date().toISOString() };
+      var id = String(g[0].id).replace(/^ +| +$/g, ''), mod = k.slice(0, k.indexOf('|'));
+      g.slice(1).forEach(function (s) {
+        var n = 1, cand, was = s.id;
+        do { cand = id + '-дубль' + (n > 1 ? n : ''); n++; } while (taken[mod + '|' + idNorm(cand)]);
+        taken[mod + '|' + idNorm(cand)] = 1;
+        s.idClash = { was: was, at: new Date().toISOString() };
         s.id = cand;
-        out.push({ study: s, was: id });
+        out.push({ study: s, was: was });
       });
     });
     return out;

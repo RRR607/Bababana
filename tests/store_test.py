@@ -33,10 +33,10 @@ async def main():
             T.check("старі дані перенесено й видно в таблиці", await pg.evaluate("[...document.querySelectorAll('#studiesTable tbody tr')].map(t=>t.dataset.id)") == ["CT-0900"])
             T.check("працює через IndexedDB", await pg.evaluate("CTStore.mode()") == "idb")
             T.check("великі ключі прибрано з localStorage, дрібні лишились",
-                    await pg.evaluate("['vetCTJournal','ctSyncState','ctBackups'].every(k => localStorage.getItem(k) === null) && localStorage.getItem('ctGoogleSkip') === '1'"))
-            T.check("старий знімок перетворено на хеш, запис не став «незбереженим»",
-                    await pg.evaluate("CTStore.get('syncState').snap['CT-0900'].startsWith('#') && CTSync.unsaved() === 0"),
-                    await pg.evaluate("[CTStore.get('syncState').snap['CT-0900'], CTSync.unsaved()]"))
+                    await pg.evaluate("['vetCTJournal','ctSyncState','ctBackups'].every(k => localStorage.getItem(k) === null) && localStorage.getItem(CT_KEYS.googleSkip) === '1' && localStorage.getItem('ctGoogleSkip') === null"))
+            T.check("старий знімок перетворено на хеш (ключ — uid «id:CT-0900»), запис не став «незбереженим»",
+                    await pg.evaluate("CTStore.get('syncState').snap['id:CT-0900'].startsWith('#') && CTSync.unsaved() === 0"),
+                    await pg.evaluate("[CTStore.get('syncState').snap['id:CT-0900'], CTSync.unsaved()]"))
             T.check("резервні копії перенесено", await pg.evaluate("CTStore.get('backups').length") == 1)
             # нове дослідження → у базі після перезавантаження
             await T.fill_study(pg, "CT-0901", "Новий", "2026-11-21")

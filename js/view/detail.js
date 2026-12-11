@@ -26,13 +26,13 @@ function renderDetailInner() {
     ? html`<span class="tagc tag-yes">ТАК · ${study.contrastType || 'вид не вказано'}</span>`
     : html`<span class="tagc tag-no">НІ</span>`;
   var md = modalityDef(study);
-  setHtml(document.getElementById('studyDetails'), html`<div class="grp grp-patient"><div class="grp-h">🐾 Пацієнт <span class="id-cell grp-h-id">${studyIdLabel(study)}</span></div><div class="grp-kv">${[
+  setHtml(document.getElementById('studyDetails'), html`<div class="grp grp-patient"><div class="grp-h">🐾 Пацієнт ${ctPaintBtn('patient')}<span class="id-cell grp-h-id">${studyIdLabel(study)}</span></div><div class="grp-kv">${[
       kv('Кличка', e(study.patientName)), kv('Вид / порода', e(study.species) + ' · ' + e(study.breed)),
       kv('Вік', e(study.age)), kv('Вага', study.weight ? study.weight + ' кг' : '—'), kv('Стать', e(study.sex))]}</div></div>
-    <div class="grp grp-owner"><div class="grp-h">👤 Власник і дата</div><div class="grp-kv">${[
+    <div class="grp grp-owner"><div class="grp-h">👤 Власник і дата ${ctPaintBtn('owner')}</div><div class="grp-kv">${[
       kv('Власник', e(study.owner)), kv('Дата', e(uaDate(study.date))), kv('Лікар', e(study.doctor)),
       kv('Дата заповнення', study.protocolCreated ? fmtDateTimeUa(study.protocolCreated) : '—')]}</div></div>
-    <div class="grp grp-study"><div class="grp-h">🩻 Дослідження · ${md.name}</div><div class="grp-kv">${kv(md.partsLabel, parts)}${modalityCall(study, 'detailKv', study, kv, contrast) || ''}</div></div>
+    <div class="grp grp-study"><div class="grp-h">🩻 Дослідження · ${md.name} ${ctPaintBtn('study')}</div><div class="grp-kv">${kv(md.partsLabel, parts)}${modalityCall(study, 'detailKv', study, kv, contrast) || ''}</div></div>
     ${modalityCall(study, 'detailHtml', study) || ''}${patientHistoryHtml(study)}`);
   var n = (study.pathologies || []).length;
   var dxTitle = document.getElementById('dxGroupTitle');

@@ -78,10 +78,16 @@ function uiDialog(o) {
     var finish = function(ok) {
       if (ok && o.validate) {
         var err = o.validate(values());
-        if (err) { var e = m.$('.ui-err'); e.textContent = err; e.hidden = false; return; }
+        if (err && typeof err.then === 'function') {   // перевірка на сервері: чекаємо, кнопку блокуємо
+          var btn = m.$('.ui-ok'); btn.disabled = true;
+          err.then(function(e2) { btn.disabled = false; if (e2) show(e2); else done(); }, function(e2) { btn.disabled = false; show(e2 && e2.message || 'Помилка перевірки.'); });
+          return;
+        }
+        if (err) { show(err); return; }
       }
-      result = { ok: ok, values: values() };
-      m.close();
+      done();
+      function done() { result = { ok: ok, values: values() }; m.close(); }
+      function show(t) { var e = m.$('.ui-err'); e.textContent = t; e.hidden = false; }
     };
     var result = null;
     m = uiModal({ title: o.title || 'Журнал КТ', cls: o.cls,

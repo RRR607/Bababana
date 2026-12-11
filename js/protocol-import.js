@@ -25,7 +25,7 @@ async function attachImportedProtocol(st, file) {
     saveStudies();
     renderStudiesTable();
     renderDetail();
-    notify('Створено ' + st.id + ', протокол прикріплено. Щоб відправити в Google — «💾 Зберегти».');
+    notify('Створено ' + st.id + ', протокол прикріплено.' + (CTServices.backend() === 'server' ? '' : ' Щоб відправити в Google — «💾 Зберегти».'));
     if (typeof tgAuto === 'function') tgAuto(st, file, false);
   } catch (e) { uiAlert('Дослідження створено, але протокол не прикріпився: ' + e.message + '\nПрикріпіть його вручну в деталях дослідження.'); }
 }

@@ -32,7 +32,7 @@
   var KEYS = Object.keys(LEGACY);
 
   // що стискати (у пам'яті — звичайні об'єкти; у базі — gzip)
-  var COMPRESS = { backups: 1, learning: 1, ptHistory: 1, scheduleData: 1 };
+  var COMPRESS = { serverState: 1, backups: 1, learning: 1, ptHistory: 1, scheduleData: 1 };
   var GZ_MIN = 4096;             // дрібне не стискаємо
   var canGz = typeof CompressionStream === 'function' && typeof DecompressionStream === 'function' && typeof Response === 'function';
 
@@ -234,6 +234,13 @@
     onError: function (fn) { errorHandlers.push(fn); },
     onChange: function (fn) { changeHandlers.push(fn); },
     mode: function () { return mode; },
+    // вихід із журналу на сервері: дані лишаються лише на сервері (після цього сторінку перезавантажують)
+    wipe: function () {
+      clearTimeout(flushTimer); flushTimer = null; dirty = {};
+      Object.keys(cache).forEach(function (k) { cache[k] = undefined; });
+      if (mode !== 'idb') { Object.keys(LEGACY).forEach(function (k) { try { localStorage.removeItem(LEGACY[k]); } catch (e) {} }); return Promise.resolve(); }
+      return Promise.all([tx(KV, 'readwrite', function (os) { return os.clear(); }), tx(BLOBS, 'readwrite', function (os) { return os.clear(); })]);
+    },
     // файли протоколів до вивантаження
     blobPut: function (k, v) { return tx(BLOBS, 'readwrite', function (os) { return os.put(v, k); }); },
     blobGet: function (k) { return tx(BLOBS, 'readonly', function (os) { return os.get(k); }); },

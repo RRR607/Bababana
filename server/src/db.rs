@@ -18,7 +18,9 @@ impl Db {
         let opts = SqliteConnectOptions::from_str(&format!("sqlite://{}", path.display()))?
             .create_if_missing(true)
             .journal_mode(SqliteJournalMode::Wal)
-            .synchronous(SqliteSynchronous::Normal) // у WAL безпечно: після збою губиться щонайбільше остання мить
+            // FULL: після відповіді «збережено» зміна гарантовано на диску, навіть якщо за мить зникне світло.
+            // Записів у журналі небагато — сповільнення не помітне.
+            .synchronous(SqliteSynchronous::Full)
             .foreign_keys(true)
             .busy_timeout(Duration::from_secs(10))
             .pragma("temp_store", "memory")

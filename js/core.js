@@ -68,10 +68,16 @@ function setPassword(p) {
   CTServices.settings.changed('password');
 }
 function passwordHint() { return ''; }
-async function requirePassword(a) {
-  var r = await uiDialog({ title: 'Потрібен пароль', message: 'Введіть пароль для дії: ' + a + '.', fields: [{ label: 'Пароль', type: 'password' }],
+/* Пароль на видалення: '' — правильний, інакше текст помилки. З власним сервером його зберігає й перевіряє сервер
+   (Promise), і для studies видає дозвіл на видалення — без нього сервер видалення не прийме. */
+function passwordError(p, studies) {
+  if (window.CTServer && window.CTServer.checkDeletePassword) return window.CTServer.checkDeletePassword(p, studies || []);
+  return checkPassword(p) ? '' : 'Невірний пароль.';
+}
+async function requirePassword(a, studies) {
+  var r = await uiDialog({ title: 'Потрібен пароль', message: 'Введіть пароль на видалення для дії: ' + a + '.', fields: [{ label: 'Пароль', type: 'password' }],
     okText: 'Підтвердити',
-    validate: function(v) { return checkPassword(v[0]) ? '' : 'Невірний пароль.'; } });
+    validate: function(v) { return passwordError(v[0], studies); } });
   return r.ok;
 }
 

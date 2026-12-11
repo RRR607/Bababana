@@ -36,13 +36,17 @@ async def main():
             T.check("блок статистики між формою й списком", await pg.evaluate("document.getElementById('stats-section').nextElementSibling.id") == "study-list-section"
                     and await pg.evaluate("document.getElementById('stats-section').previousElementSibling.id") == "study-form-section")
             t = await tiles(pg)
-            T.check("рік = поточний календарний (з 1 січня; грудень минулого року не входить): 5 плиток, порівняння з тим самим періодом минулого року",
+            T.check("рік: журнал почали вести після початку минулого року — порівняння немає, а не захмарні відсотки",
                     [x[:2] for x in t] == [["Досліджень", 7], ["З контрастом", 4], ["Без контрасту", 3], ["Собаки", 3], ["Коти", 3]]
-                    and t[0][2] == "за той самий період минулого року: 2 · ▲ 250%" and t[4][2] == "за той самий період минулого року: 0 · ▲ нові" and t[3][2] == "за той самий період минулого року: 2 · ▲ 50%", t)
+                    and all(x[2] == "немає даних для порівняння · журнал з 12.10.2025" for x in t), t)
             await pg.click("#statsPeriods [data-p='month']"); await pg.wait_for_timeout(100)
             t = await tiles(pg)
             T.check("місяць: лише останні 30 днів; «Кіт» і «Кішка» — коти; порівняння з попереднім місяцем",
-                    [x[1] for x in t] == [4, 2, 2, 1, 2] and t[0][2] == "за попередній місяць: 2 · ▲ 100%" and t[3][2] == "за попередній місяць: 2 · ▼ 50%", t)
+                    [x[1] for x in t] == [4, 2, 2, 1, 2] and t[0][2] == "за попередній місяць: 2 · ▲ +2" and t[3][2] == "за попередній місяць: 2 · ▼ −1", t)
+            await pg.evaluate("(()=>{for(let i=0;i<10;i++)studies.push({id:'P'+i,date:'2026-10-20',species:'Собака',bodyParts:[],pathologies:[]}); renderStats();})()")
+            t2 = await tiles(pg)
+            T.check("від 10 досліджень у попередньому періоді — ще й відсоток", t2[0][2] == "за попередній місяць: 12 · ▼ −8 (−67%)", t2)
+            await pg.evaluate("(()=>{for(let i=0;i<10;i++)studies.pop(); renderStats();})()")
             await pg.click("#statsPeriods [data-p='all']"); await pg.wait_for_timeout(100)
             t = await tiles(pg)
             T.check("усе: без порівняння, частка від усіх", [x[1] for x in t] == [9, 4, 5, 5, 3] and t[0][2] == "усього в журналі" and t[1][2] == "44% від усіх"
@@ -63,8 +67,15 @@ async def main():
                  cards: [...d.querySelectorAll('.st-card h3')].map(h=>h.firstChild.textContent),
                  sp: [...d.querySelectorAll('[data-f=species]')].map(r=>[r.dataset.v, +r.querySelector('.n').textContent])}})()""")
             T.check("розгорнуто: місяці (січ–гру поточного року = 12), вид, ділянки, топ-10; кошик не враховано",
-                    await pg.is_visible("#statsDetails") and det["cols"] == 12 and det["cards"] == ["Досліджень за місяць", "Вид тварини", "Ділянки тіла", "Топ-10 діагнозів"]
+                    await pg.is_visible("#statsDetails") and det["cols"] == 12 and det["cards"] == ["Досліджень за місяць", "Вид тварини", "Ділянки тіла", "Топ-10 діагнозів", "Навантаження за днями тижня"]
                     and det["sp"] == [["Кішка", 2], ["Собака", 2], ["Кіт", 1], ["Кролик", 1]], det)
+            wd = await pg.evaluate("[...document.querySelectorAll('#statsDetails .wd-v')].map(b=>b.textContent)")
+            T.check("розгорнуто: середнє навантаження за днями тижня (досл. / кількість таких днів)", wd == ["менше 1", "—", "менше 1", "менше 1", "—", "менше 1", "—"] and "Навантаження за днями тижня" in await pg.inner_text("#statsDetails"), wd)
+            await pg.evaluate("(()=>{window.__keep=studies.slice(); studies.length=0; ['2026-11-30','2026-12-01','2026-12-01','2026-12-02'].forEach((d,i)=>studies.push({id:'W'+i,date:d,species:'Собака',bodyParts:[],pathologies:[]})); renderStats();})()")
+            wd2 = await pg.evaluate("[...document.querySelectorAll('#statsDetails .wd-v')].map(b=>b.textContent)")
+            lead = await pg.inner_text("#statsDetails .wd-lead")
+            T.check("журнал почали вести недавно: дні до першого дослідження не занижують середнє", wd2 == ["≈ 1", "≈ 2", "≈ 1", "—", "—", "—", "—"] and "у вівторок: приблизно 2 за день" in lead, [wd2, lead])
+            await pg.evaluate("(()=>{studies.length=0; window.__keep.forEach(s=>studies.push(s)); renderStats();})()")
             await pg.hover("#statsDetails .cols .c >> nth=-1"); await pg.wait_for_timeout(100)
             T.check("підказка при наведенні на стовпчик", await pg.is_visible("#statsDetails .cols .c:last-child .tip"))
             await pg.screenshot(path="/tmp/stats_open.png", full_page=True)

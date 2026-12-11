@@ -41,6 +41,8 @@ impl Assets {
         for path in Site::iter() {
             let file = Site::get(&path).expect("вбудований файл");
             let raw = file.data.into_owned();
+            // сайт, відкритий з сервера, працює з сервером, а не з Google (js/backend.js на GitHub — 'google')
+            let raw = if path == "js/backend.js" { b"window.CT_BACKEND = 'server';\n".to_vec() } else { raw };
             let mime = if path.ends_with(".webmanifest") {
                 "application/manifest+json".to_string()
             } else {

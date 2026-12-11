@@ -1,6 +1,6 @@
 //! Збирає сервер: стан, маршрути, захисні заголовки.
 
-use crate::{assets::Assets, auth, db::Db, error::ApiError, files, pdf, sync, util};
+use crate::{admin, assets::Assets, auth, db::Db, error::ApiError, files, pdf, sync, telegram, util};
 use axum::{
     extract::{DefaultBodyLimit, Request, State},
     http::{header, HeaderName, HeaderValue, Method},
@@ -34,6 +34,12 @@ pub struct Config {
     pub allow_ts_users: Vec<String>,
     /// Програма LibreOffice для DOCX→PDF (зазвичай «soffice»). None — перетворення вимкнено.
     pub soffice: Option<String>,
+    /// Сокет служби ct-helper (дії з дисками). None — типовий /run/ct-helper/helper.sock.
+    pub helper_socket: Option<PathBuf>,
+    /// Для перевірки без дисків: робити копії просто в цю теку (без ct-helper).
+    pub backup_dir: Option<PathBuf>,
+    /// Адреса Telegram Bot API (None — https://api.telegram.org). Інша — лише для тестів.
+    pub telegram_api: Option<String>,
 }
 
 #[derive(Clone)]
@@ -48,6 +54,14 @@ pub struct AppState {
     pub rev_tx: Arc<watch::Sender<i64>>,
     /// Будить робітника черги PDF, коли з'явився новий DOCX.
     pub pdf_wake: Arc<tokio::sync::Notify>,
+    /// Дозволи на видалення: ключ дослідження → коли перевірено пароль на видалення (auth::check_delete_password).
+    pub del_permits: Arc<std::sync::Mutex<std::collections::HashMap<String, Instant>>>,
+    /// Будить робітника черги Telegram.
+    pub tg_wake: Arc<tokio::sync::Notify>,
+    /// Папки досліджень оновлюються по одній (перейменування не мають перетинатися).
+    pub folders_lock: Arc<tokio::sync::Mutex<()>>,
+    /// Одна резервна копія за раз.
+    pub backup_lock: Arc<tokio::sync::Mutex<()>>,
     pub assets: Assets,
     pub started: Instant,
 }
@@ -56,6 +70,8 @@ impl AppState {
     pub async fn new(cfg: Config) -> anyhow::Result<AppState> {
         tokio::fs::create_dir_all(&cfg.data).await?;
         let db = Db::open(&cfg.data.join("journal.db")).await?;
+        // однакові ID, що вже є в базі, → «-дубль»; далі унікальність гарантує індекс
+        crate::ids::ensure_unique(&db).await?;
         let rev = db.current_rev().await?;
         Ok(AppState {
             cfg: Arc::new(cfg),
@@ -65,6 +81,10 @@ impl AppState {
             dummy_hash: tokio::task::spawn_blocking(|| auth::hash_password(&util::random_hex::<16>())).await?,
             rev_tx: Arc::new(watch::channel(rev).0),
             pdf_wake: Arc::new(tokio::sync::Notify::new()),
+            tg_wake: Arc::new(tokio::sync::Notify::new()),
+            del_permits: Default::default(),
+            folders_lock: Arc::new(tokio::sync::Mutex::new(())),
+            backup_lock: Arc::new(tokio::sync::Mutex::new(())),
             assets: Assets::load(),
             started: Instant::now(),
         })
@@ -104,10 +124,10 @@ async fn tailnet_guard(State(st): State<AppState>, req: Request, next: Next) -> 
 }
 
 /// Політика вмісту: скрипти лише з самого сервера (і бібліотеки з cdnjs), без вбудованих скриптів у сторінці;
-/// запити — лише до сервера й потрібних сервісів (Gemini, Telegram, графік). Доповнює екранування html`…` на сайті.
+/// запити — лише до сервера й потрібних сервісів (Gemini, графік). Telegram — з сервера, не з браузера. Доповнює екранування html`…` на сайті.
 const CSP: &str = "default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com https://accounts.google.com; \
     style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; \
-    connect-src 'self' https://generativelanguage.googleapis.com https://api.telegram.org https://gbal7848.github.io https://cdnjs.cloudflare.com \
+    connect-src 'self' https://generativelanguage.googleapis.com https://gbal7848.github.io https://cdnjs.cloudflare.com \
     https://www.googleapis.com https://sheets.googleapis.com https://oauth2.googleapis.com; worker-src 'self' blob: https://cdnjs.cloudflare.com; \
     frame-src https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
@@ -205,6 +225,20 @@ pub fn router(st: AppState) -> Router {
         .route("/api/admin/users", get(auth::list_users).post(auth::create_user))
         .route("/api/admin/users/{id}", patch(auth::patch_user))
         .route("/api/admin/logins", get(auth::list_logins))
+        .route("/api/admin/backup", get(admin::get_backup).put(admin::put_backup))
+        .route("/api/admin/backup/run", post(admin::run_now))
+        .route("/api/admin/backup/verify", post(admin::verify_now))
+        .route("/api/admin/backup/snapshots", get(admin::snapshots))
+        .route("/api/admin/disks", get(admin::disks))
+        .route("/api/admin/disks/format", post(admin::format_disk))
+        .route("/api/admin/disks/smart", get(admin::smart))
+        .route("/api/delete-password/check", post(auth::check_delete_password))
+        .route("/api/admin/delete-password", get(auth::get_delete_password).put(auth::put_delete_password))
+        .route("/api/telegram", get(telegram::status))
+        .route("/api/telegram/send", post(telegram::send))
+        .route("/api/admin/telegram", get(telegram::get_settings).put(telegram::put_settings))
+        .route("/api/admin/telegram/find", post(telegram::find_chats))
+        .route("/api/admin/telegram/test", post(telegram::test_message))
         .route("/healthz", get(healthz))
         .layer(DefaultBodyLimit::max(8 * 1024 * 1024))
         // Стиснення відповідей API (JSON синхронізації). Файли сайту вже стиснуті заздалегідь,
@@ -227,7 +261,8 @@ pub fn router(st: AppState) -> Router {
         .layer(h("strict-transport-security", "max-age=31536000"))
         .layer(h("content-security-policy", CSP))
         .layer(h("permissions-policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()"))
-        .layer(h("cross-origin-opener-policy", "same-origin"))
+        // allow-popups: вікно входу Google (перенесення протоколів з Диска) має повернути відповідь сторінці
+        .layer(h("cross-origin-opener-policy", "same-origin-allow-popups"))
         .layer(h("x-content-type-options", "nosniff"))
         .layer(h("referrer-policy", "same-origin"))
         .layer(h("x-frame-options", "DENY"))

@@ -80,7 +80,7 @@ async def main():
             await pa.wait_for_timeout(200)
             T.check("видно, коли графік оновлено (дата файлу на сайті графіка) і коли перевірено", "Графік оновлено: 05.12.2026 о 18:40" in await pa.inner_text("#schedUpd") and "перевірено" in await pa.inner_text("#schedUpd"))
             T.check("графік завантажено й розшифровано; пароль збережено в браузері",
-                    await pa.evaluate("localStorage.ctSchedulePass") == make_schedule.PASSWORD and fetches and fetches[0].startswith(SCHED_URL + "schedule.enc?t="))
+                    await pa.evaluate("localStorage[CT_KEYS.schedulePass]") == make_schedule.PASSWORD and fetches and fetches[0].startswith(SCHED_URL + "schedule.enc?t="))
             T.check("за замовчуванням: поточний місяць, 1 графік у рядку, порожній стан",
                     await pa.inner_text("#schedMonth") == "Грудень 2026" and not await pa.evaluate("document.getElementById('schedDrawer').classList.contains('two')")
                     and "Немає закріплених" in await pa.inner_text("#schedBody"))

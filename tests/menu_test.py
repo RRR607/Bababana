@@ -21,7 +21,7 @@ async def main():
             T.check("меню сховане", not await pg.is_visible("#appMenu"))
             await pg.click("#appMenuBtn")
             items = await pg.evaluate("[...document.querySelectorAll('#appMenu .am-item')].map(b=>b.id)")
-            T.check("в меню: Gemini, Telegram, Google, пароль, діагнози .md, оновити", items == ["geminiBtn", "telegramBtn", "ctGoogleBtn", "changePasswordBtn", "menuDxExport", "hardReloadBtn"], items)
+            T.check("в меню: Gemini, Telegram, Google, пароль, пропущені номери, діагнози .md, експорт журналу, оновити", items == ["geminiBtn", "telegramBtn", "ctGoogleBtn", "changePasswordBtn", "idGapsBtn", "menuDxExport", "menuTransfer", "hardReloadBtn"], items)
             T.check("статуси сервісів у меню", "не налаштовано" in await pg.inner_text("#ctGoogleBtn") and "не налаштовано" in await pg.inner_text("#geminiBtn")
                     and await pg.get_attribute("#appMenuBtn", "aria-expanded") == "true")
             await pg.keyboard.press("ArrowDown")

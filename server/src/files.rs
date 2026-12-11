@@ -113,6 +113,7 @@ pub async fn put_file(
     let dest = st.cfg.data.join(&rel);
     tokio::fs::create_dir_all(dest.parent().unwrap()).await?;
     tokio::fs::rename(&tmp, &dest).await?;
+    util::fsync_dir(dest.parent().unwrap());
     let pdf_status = if ext == "docx" { Some("queued") } else { None };
     sqlx::query(
         "INSERT INTO files(sha256, name, mime, size, path, created_at, created_by, pdf_status) VALUES (?,?,?,?,?,?,?,?)
@@ -130,6 +131,10 @@ pub async fn put_file(
     .await?;
     if pdf_status.is_some() {
         st.pdf_wake.notify_one();
+    }
+    // запис дослідження з цим протоколом міг прийти раніше за сам файл — покласти файл у його папку
+    if let Ok(keys) = crate::folders::keys_with_file(&st, &sha).await {
+        crate::folders::sync_later(&st, keys);
     }
     let m = meta(&st, &sha).await?.ok_or_else(ApiError::not_found)?;
     Ok((StatusCode::CREATED, Json(m)).into_response())
@@ -151,8 +156,15 @@ pub async fn file_meta(State(st): State<AppState>, _u: User, Path(sha): Path<Str
 
 #[derive(Deserialize)]
 pub struct GetQ {
+    /// «1» або «true» — завантажити файлом, інакше показати в браузері.
     #[serde(default)]
-    pub download: bool,
+    pub download: Option<String>,
+}
+
+impl GetQ {
+    fn download(&self) -> bool {
+        matches!(self.download.as_deref(), Some("1" | "true" | "yes"))
+    }
 }
 
 /// Ім'я для заголовка Content-Disposition (RFC 5987, щоб кирилиця не ламалась).
@@ -181,7 +193,7 @@ pub async fn get_file(
         .fetch_optional(&st.db.read)
         .await?;
     let Some((name, mime, rel)) = row else { return Err(ApiError::not_found()) };
-    serve_stored(&st, &rel, &mime, &name, q.download, req).await
+    serve_stored(&st, &rel, &mime, &name, q.download(), req).await
 }
 
 /// Віддає збережений файл потоком (з докачуванням) під іменем `name`.

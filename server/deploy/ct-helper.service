@@ -1,0 +1,30 @@
+# Службова програма з правами системи для сервера журналу: диски й резервні копії.
+# Робить лише короткий список дій (src/helper.rs); сервер журналу звертається до неї через сокет,
+# доступний тільки групі ct. Встановлюється скриптом deploy/install.sh.
+[Unit]
+Description=Журнал КТ — диски й резервні копії (ct-helper)
+After=local-fs.target
+
+[Service]
+Type=simple
+# Тека даних (на SSD) і очікування на його монтування — у ct-*.service.d/data.conf (створює install.sh)
+Environment=CT_DATA=/srv/ct/data
+ExecStart=/usr/local/bin/ct-server helper --socket /run/ct-helper/helper.sock --group ct
+RuntimeDirectory=ct-helper
+RuntimeDirectoryMode=0750
+Group=ct
+Restart=always
+RestartSec=3
+# Права root потрібні для mount/umount і підготовки дисків; решту обмежуємо.
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+RestrictRealtime=yes
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

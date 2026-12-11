@@ -8,7 +8,8 @@ Wants=network-online.target
 Type=simple
 User=ct
 Group=ct
-Environment=CT_DATA=/var/lib/ct-server
+# Тека даних (на SSD) і очікування на його монтування — у ct-*.service.d/data.conf (створює install.sh)
+Environment=CT_DATA=/srv/ct/data
 Environment=CT_LISTEN=127.0.0.1:8080
 # Лише ці облікові записи Tailscale (через кому). Порожньо — усі пристрої вашої мережі Tailscale.
 #Environment=CT_ALLOW_TS_USERS=likar1@gmail.com,likar2@gmail.com
@@ -30,7 +31,7 @@ ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
-ReadWritePaths=/var/lib/ct-server
+ReadWritePaths=-/srv/ct/data
 # сервер ~50 МБ + LibreOffice під час перетворення ~300–400 МБ
 MemoryMax=1G
 

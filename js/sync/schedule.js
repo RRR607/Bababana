@@ -3,6 +3,7 @@
    локальна копія — CTStore «schedulePins» {list:[{name, at}], dirty}. Поки зміну не записано (dirty),
    локальний список головніший; інакше береться той, що в таблиці. */
 (function () {
+  if (window.CT_BACKEND === 'server') return;   // з власного сервера — Google-синхронізація не працює (js/server/client.js)
   'use strict';
   var CT_ = window.__ctSync || (window.__ctSync = {});
   var TAB = 'Кеш графіка', HEADERS = ['Порядок', 'Лікар', 'Закріплено'];

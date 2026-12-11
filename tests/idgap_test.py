@@ -87,6 +87,28 @@ async def main():
             T.check("той самий лікар уже в журналі — береться його написання (без дублів у списку)", same == "Альошина В. С.", same)
             gap = await pg.evaluate("checkIdGaps('X-5')")
             T.check("перше дослідження з новим префіксом — без попереджень", gap is None, gap)
+            # ☰ → «🔢 Пропущені номери» — усі прогалини журналу
+            await pg.evaluate("""(()=>{studies.length=0; trash.length=0; localStorage.removeItem(IDGAP_IGNORE_KEY);
+              [['2384','2026-11-12'],['2386','2026-11-12'],['2390','2026-11-14'],['2394','2026-11-15'],['2395','2026-11-16'],['3001','2026-12-01'],['CT-0007','2026-11-01'],['CT-0009','2026-11-02']]
+                .forEach(([id,d],i)=>studies.push({id,date:d,patientName:'Т'+i,species:'Собака',bodyParts:[],pathologies:[]}));
+              trash.push({id:'2392',date:'2026-11-14',patientName:'Кошик',species:'Кіт',bodyParts:[],pathologies:[],deletedAt:new Date().toISOString()});
+              renderStudiesTable();})()""")
+            await pg.click("#appMenuBtn")
+            T.check("у меню ☰ — «🔢 Пропущені номери» з лічильником", "Пропущені номери" in await pg.inner_text("#idGapsBtn") and "⚠ 7" in await pg.inner_text("#idGapsBtn"), await pg.inner_text("#idGapsBtn"))
+            await pg.click("#idGapsBtn"); await pg.wait_for_selector(".idgaps-dialog")
+            rows = await pg.evaluate("[...document.querySelectorAll('.idgaps-dialog tbody tr:not(.ig-jump) .ig-id')].map(t=>t.textContent)")
+            T.check("пропуски по всьому журналу (кошик — зайнятий номер), свіжіші зверху, з префіксом і нулями",
+                    rows == ["2393", "2391", "2387–23893 номери", "2385", "CT-0008"], rows)
+            T.check("великий розрив — окремим рядком, не пропуск", "2395 → 3001" in await pg.inner_text(".idgaps-dialog .ig-jump"))
+            T.check("кнопок «Додати» немає, є «Не пропуск»", await pg.locator(".idgaps-dialog .ig-skip").count() == 5 and "Додати" not in await pg.inner_text(".idgaps-dialog"))
+            await pg.click(".idgaps-dialog tbody tr:not(.ig-jump) >> nth=3 >> .ig-skip")
+            T.check("«Не пропуск» прибирає рядок і запам'ятовується", "2385" not in await pg.inner_text(".idgaps-dialog tbody") and "Позначено «не пропуск»: 1" in await pg.inner_text(".idgaps-dialog"))
+            await pg.click(".idgaps-dialog .ig-show")
+            T.check("«повернути всі»", "2385" in await pg.inner_text(".idgaps-dialog tbody"))
+            await pg.click(".idgaps-dialog .ig-skipj")
+            T.check("розрив можна сховати", await pg.locator(".idgaps-dialog .ig-jump").count() == 0)
+            await pg.keyboard.press("Escape")
+            T.check("Esc закриває", await pg.locator(".idgaps-dialog").count() == 0)
             T.check("без помилок JS", not errs, errs)
     finally:
         web.terminate()

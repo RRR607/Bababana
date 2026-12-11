@@ -518,6 +518,80 @@ pub async fn patch_user(
     Ok(Json(serde_json::json!({"ok": true})))
 }
 
+// ── Пароль на видалення: знає лише адміністратор, зберігає й перевіряє сервер ──
+// Видалити дослідження (у кошик) можна, лише ввівши його: браузер спершу просить сервер перевірити пароль
+// для конкретних досліджень і отримує дозвіл; без дозволу сервер видалення не приймає (sync::post_changes).
+
+const DELETE_PW: &str = "delete_password";
+/// Скільки діє дозвіл: зазвичай видалення доходить за секунди, запас — на перебої зв'язку.
+const PERMIT_TTL: Duration = Duration::from_secs(24 * 3600);
+
+#[derive(Serialize, Deserialize, Default)]
+struct DeletePw {
+    #[serde(default)]
+    hash: String,
+}
+
+pub async fn get_delete_password(State(st): State<AppState>, _a: Admin) -> Result<Json<serde_json::Value>, ApiError> {
+    let s: DeletePw = crate::admin::get_setting(&st, DELETE_PW).await?;
+    Ok(Json(serde_json::json!({"set": !s.hash.is_empty()})))
+}
+
+#[derive(Deserialize)]
+pub struct SetDeletePw {
+    pub password: String,
+}
+
+pub async fn put_delete_password(State(st): State<AppState>, Admin(a): Admin, Json(req): Json<SetDeletePw>) -> Result<Json<serde_json::Value>, ApiError> {
+    check_new_password(&req.password)?;
+    let pw = req.password.clone();
+    let hash = tokio::task::spawn_blocking(move || hash_password(&pw)).await.map_err(anyhow::Error::from)?;
+    crate::admin::put_setting(&st, DELETE_PW, &DeletePw { hash }, Some(a.id)).await?;
+    sqlx::query("UPDATE settings SET secret = 1 WHERE key = ?").bind(DELETE_PW).execute(&st.db.write).await?;
+    Ok(Json(serde_json::json!({"ok": true})))
+}
+
+#[derive(Deserialize)]
+pub struct CheckDeletePw {
+    pub password: String,
+    /// Дослідження, які збираються видалити (ключі записів); порожньо — лише перевірка (напр. видалення діагнозу).
+    #[serde(default)]
+    pub keys: Vec<String>,
+}
+
+pub async fn check_delete_password(State(st): State<AppState>, user: User, Json(req): Json<CheckDeletePw>) -> Result<Json<serde_json::Value>, ApiError> {
+    if req.keys.len() > 1000 || req.keys.iter().any(|k| k.is_empty() || k.len() > 200) {
+        return Err(ApiError::bad("Неправильний список досліджень."));
+    }
+    let s: DeletePw = crate::admin::get_setting(&st, DELETE_PW).await?;
+    if s.hash.is_empty() {
+        return Err(ApiError::conflict("Пароль на видалення ще не задано: адміністратор задає його в ☰ → «🔑 Пароль на видалення»."));
+    }
+    // підбір: як і для входу — після 10 невдалих спроб пауза 15 хв (для цього користувача)
+    let key = format!("del:{}", user.id);
+    if let Some(left) = st.throttle.ip_locked(&key) {
+        return Err(ApiError::too_many(format!("Забагато невдалих спроб. Спробуйте через {} хв.", left.as_secs().div_ceil(60))));
+    }
+    let pw: String = req.password.chars().take(256).collect();
+    if !check_password_limited(&st, pw, s.hash).await {
+        st.throttle.fail(std::slice::from_ref(&key));
+        tracing::warn!("невірний пароль на видалення: користувач «{}»", user.login);
+        return Err(ApiError::bad("Невірний пароль."));
+    }
+    st.throttle.ok(std::slice::from_ref(&key));
+    let mut p = st.del_permits.lock().unwrap();
+    p.retain(|_, at| at.elapsed() < PERMIT_TTL);
+    for k in req.keys {
+        p.insert(k, Instant::now());
+    }
+    Ok(Json(serde_json::json!({"ok": true})))
+}
+
+/// Чи є чинний дозвіл на видалення цього дослідження (і забрати його).
+pub fn take_delete_permit(st: &AppState, key: &str) -> bool {
+    st.del_permits.lock().unwrap().remove(key).is_some_and(|at| at.elapsed() < PERMIT_TTL)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

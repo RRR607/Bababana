@@ -28,7 +28,7 @@ function openTrash() {
       populateBreedFilter(); renderStudiesTable(); renderDetail(); render();
       notify('Дослідження ' + id + ' відновлено.');
     } else if (e.target.closest('.tr-forever')) {
-      if (!await requirePassword('остаточного видалення ' + id)) return;
+      if (!await requirePassword('остаточного видалення ' + id, [findTrashed(id)].filter(Boolean))) return;
       deleteForever(id);
       renderStudiesTable(); render();
       notify('Дослідження ' + id + ' видалено назавжди.');

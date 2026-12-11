@@ -30,6 +30,8 @@ async def main():
 
             ctx, pg = await page()
             T.check("браузер уміє стискати", await pg.evaluate("CTStore.compressed()"))
+            await pg.wait_for_timeout(300)
+            T.check("попросили браузер зберігати базу постійно (navigator.storage.persist)", await pg.evaluate("typeof CTStore.persistent") == "boolean")
             await pg.evaluate(FILL)
             plain = await pg.evaluate("JSON.stringify(CTStore.get('learning')).length")
             lr = await pg.evaluate(RAW, "learning")

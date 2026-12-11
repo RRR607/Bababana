@@ -11,6 +11,8 @@
      files:   store(uid, blob)      зберегти файл протоколу дослідження (за його uid) → метадані для study.protocolFile
               download(study)       → { blob, name } — оригінал (Google Документ — як DOCX)
               toPdf(study, blob?)   → Blob PDF
+              open(study)           відкрити у вкладці (необов'язково; без нього — docUrl Google)
+              state(protocolFile)   'ready' | 'pending' | 'error' | 'google' (необов'язково)
      auth:    signIn()              увійти (може відкрити вікно входу)
               setup()               відкрити налаштування підключення
      shared:  geminiEvent(ev), geminiQuota(day), protoKey(text), protoGet(key), protoPut(rec), protoRefresh(),
@@ -18,6 +20,7 @@
      settings: changed(key)         змінено спільне налаштування (напр. пароль) — синхронізувати
      dicts:    changed()             змінено довідники (ділянки, діагнози, перейменування)
      pins:     list(), set(list), dirty(), configured(), sync(interactive)   закріплені працівники графіка
+   Постачальники: 'google' (js/sync/*, сайт на GitHub Pages) і 'server' (js/server/client.js, сайт з Raspberry Pi).
    Обов'язкові (files, auth, journal.save) без постачальника кидають помилку; необов'язкові повертають «порожнє». */
 'use strict';
 
@@ -52,7 +55,9 @@ var CTServices = (function () {
     files: {
       store: required('files', 'store'),
       download: required('files', 'download'),
-      toPdf: required('files', 'toPdf')
+      toPdf: required('files', 'toPdf'),
+      open: optional('files', 'open', null),
+      state: optional('files', 'state', '')
     },
     auth: {
       signIn: required('auth', 'signIn'),
