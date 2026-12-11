@@ -644,6 +644,10 @@
     if (!r.ok) throw stopErr('Google відповів ' + r.status + '.');
     var blob = await r.blob();
     var name = isDoc ? String(pf.name || s.id).replace(/\.[^.]*$/, '') + '.docx' : String(pf.name || '');
+    await putGoogleFile(k, pf, blob, name);
+  }
+  /* Файл протоколу (з Google або скачаний вручну) → сервер → protocolFile дослідження з ключем k. */
+  async function putGoogleFile(k, pf, blob, name) {
     if (!/\.(docx|pdf)$/i.test(name)) throw new Error('сервер приймає лише DOCX і PDF, а це «' + name + '»');
     if (!(window.crypto && crypto.subtle)) throw stopErr('Браузер не рахує контрольні суми на цій адресі — відкрийте журнал через https-адресу Tailscale.');
     var sha = hex(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
@@ -651,8 +655,71 @@
     // за час завантаження запис міг замінитися змінами з іншого ПК — оновлюємо той, що зараз у журналі
     var cur = findLocal(k);
     if (cur && cur.protocolFile && cur.protocolFile.docId === pf.docId && !cur.protocolFile.sha256) {
-      cur.protocolFile = { name: name, size: blob.size, type: isDoc ? DOCX : (blob.type || 'application/pdf'), sha256: sha, attachedAt: pf.attachedAt || new Date().toISOString() };
+      cur.protocolFile = { name: name, size: blob.size, type: /\.pdf$/i.test(name) ? 'application/pdf' : DOCX, sha256: sha, attachedAt: pf.attachedAt || new Date().toISOString() };
     }
+  }
+  /* Ручне перенесення: на Google Диску протокол названо за ID дослідження («CT-0123.docx», «CT-0123.pdf»,
+     після архіву Диска буває «CT-0123(1).docx»). Зіставляє імена файлів з дослідженнями, чий протокол ще на Google.
+     → { pairs: [{ file, key }], unknown: [імена], twice: [імена], ambiguous: [ID] } */
+  function matchGoogleFiles(files, list) {
+    var byId = {}, ambiguous = {};
+    list.forEach(function (s) {
+      var id = String(s.id).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim().toLowerCase();   // як protoFileId у js/transfer.js
+      if (byId[id]) ambiguous[id] = 1; else byId[id] = keyOf(s);
+    });
+    var pairs = [], unknown = [], twice = [], used = {};
+    files.forEach(function (f) {
+      var base = String(f.name).replace(/\.[^.]*$/, '').replace(/\s*\(\d+\)$/, '').trim().toLowerCase();
+      var k = byId[base];
+      if (!k || ambiguous[base]) { (ambiguous[base] ? twice : unknown).push(f.name); return; }
+      if (used[k]) { twice.push(f.name); return; }
+      used[k] = 1;
+      pairs.push({ file: f, key: k });
+    });
+    return { pairs: pairs, unknown: unknown, twice: twice, ambiguous: Object.keys(ambiguous) };
+  }
+  function migrateFromFolder() {
+    if (migrating) return;
+    var inp = document.createElement('input');
+    inp.type = 'file'; inp.multiple = true; inp.webkitdirectory = true;
+    inp.addEventListener('change', async function () {
+      var files = Array.prototype.filter.call(inp.files, function (f) { return !/^\./.test(f.name); });
+      if (!files.length) return;
+      var m = matchGoogleFiles(files, onGoogle()), done = 0, failed = [], stopped = '';
+      if (!m.pairs.length) { uiAlert('Серед ' + files.length + ' файлів немає жодного з назвою як ID дослідження, чий протокол ще на Google.', 'Протоколи з файлів'); return; }
+      if (!(await uiConfirm('Знайдено протоколів: ' + m.pairs.length + ' (файлів у теці: ' + files.length + '). Відправити на сервер?', 'Відправити', false, 'Протоколи з файлів'))) return;
+      migrating = true;
+      try {
+        for (var i = 0; i < m.pairs.length; i++) {
+          var p = m.pairs[i], s = findLocal(p.key);
+          if (!s || !s.protocolFile || s.protocolFile.sha256 || !s.protocolFile.docId) continue;
+          toast('Відправляю протоколи: ' + (i + 1) + ' з ' + m.pairs.length + '…', 'busy');
+          var ext = (/\.[^.]+$/.exec(p.file.name) || [''])[0].toLowerCase();
+          try {
+            await putGoogleFile(p.key, s.protocolFile, p.file, String(s.protocolFile.name || s.id).replace(/\.[^.]*$/, '') + ext);
+            done++;
+            if (done % 20 === 0) window.saveStudies();
+          } catch (e) {
+            if (e.stop || e.status === 0 || e.status === 401 || e.status >= 500) { stopped = e.message; break; }
+            failed.push(p.file.name + ': ' + e.message);
+          }
+        }
+      } finally {
+        migrating = false;
+        if (done) window.saveStudies();
+      }
+      var left = onGoogle().length;
+      function few(a) { return a.slice(0, 15).join(', ') + (a.length > 15 ? '…' : ''); }
+      toast(done ? 'Відправлено протоколів: ' + done + '.' : 'Протоколи не відправлено.', left ? 'warn' : 'ok');
+      uiAlert('Відправлено на сервер: ' + done + '.' +
+        (failed.length ? '\n\nНе вдалося (' + failed.length + '): ' + few(failed) : '') +
+        (m.twice.length ? '\n\nПовтори, пропущено (' + m.twice.length + '): ' + few(m.twice) : '') +
+        (m.ambiguous.length ? '\n\nКілька досліджень з однаковим ID — додайте протокол вручну в самому дослідженні: ' + few(m.ambiguous) : '') +
+        (m.unknown.length ? '\n\nНе схожі на протоколи з Google (' + m.unknown.length + '): ' + few(m.unknown) : '') +
+        (stopped ? '\n\nЗупинено: ' + stopped : '') +
+        (left ? '\n\nЩе на Google Диску: ' + left + '.' : '\n\nУсі протоколи тепер на сервері.'), 'Протоколи з файлів');
+    });
+    inp.click();
   }
   async function migrateFromGoogle() {
     if (migrating) return;
@@ -868,7 +935,9 @@
         ${n ? html`<p>Ще не на сервері: ${n}${files ? html` (з них протоколів: ${files})` : ''}.</p>` : html`<p>Усе збережено на сервері.</p>`}
         ${lastError ? html`<p class="ui-err">${lastError}</p>` : ''}
         <p class="srv-acc"><button type="button" class="srv-pw">🔑 Змінити пароль</button><button type="button" class="srv-out-all">Вийти на всіх пристроях</button></p>
-        ${onG ? html`<p>Протоколів ще на Google Диску: <strong>${onG}</strong>. <button type="button" class="srv-gmove">${migrating ? 'Переношу…' : 'Перенести з Google'}</button></p>
+        ${onG ? html`<p>Протоколів ще на Google Диску: <strong>${onG}</strong>. <button type="button" class="srv-gmove">${migrating ? 'Переношу…' : 'Перенести з Google'}</button>
+          <button type="button" class="srv-fmove">📁 З теки</button></p>
+          <p style="opacity:.75;font-size:.9em">«З теки» — якщо скачали теку протоколів з Google Диска вручну (файли названо за ID дослідження).</p>
           <p style="opacity:.75;font-size:.9em">Потрібен той самий файл ключа Google, що й на сайті з GitHub. У Google Cloud → Clients → цей ключ →
           «Authorized JavaScript origins» додайте адресу ${location.origin}.</p>` : ''}`,
       footer: html`<span><button type="button" class="srv-logout">Вийти</button></span><span><button type="button" class="srv-now primary-ct">Зберегти зараз</button></span>`
@@ -882,6 +951,8 @@
     });
     var gm = m.$('.srv-gmove');
     if (gm) gm.addEventListener('click', function () { m.close(); migrateFromGoogle(); });
+    var fm = m.$('.srv-fmove');
+    if (fm) fm.addEventListener('click', function () { m.close(); migrateFromFolder(); });
   }
   function save() {
     try { if (window.beforeCTSave && window.beforeCTSave() === false) return Promise.resolve(); } catch (e) { console.error(e); }
